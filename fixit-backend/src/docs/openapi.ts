@@ -152,17 +152,11 @@ export const openApiSpec = {
           message: { type: 'string' },
         },
       },
-      ApplianceCategory: {
-        type: 'string',
-        enum: ['WASHING_MACHINE', 'REFRIGERATOR'],
-        description:
-          'Legacy database enum retained for existing records only; categories are not accepted or returned by the appliance API.',
-      },
       ApplianceDto: {
         type: 'object',
         additionalProperties: false,
         description:
-          'Public appliance fields only. Ownership data and the legacy category/nickname columns are never returned.',
+          'Public appliance fields only. Appliances of any type are supported; there is no appliance type/category field. Ownership data and the legacy nickname column are never returned.',
         required: ['id', 'brand', 'modelNumber', 'createdAt', 'updatedAt'],
         properties: {
           id: { type: 'string', format: 'uuid' },
@@ -190,7 +184,7 @@ export const openApiSpec = {
         additionalProperties: false,
         required: ['brand'],
         description:
-          'brand is required; modelNumber is optional and blank strings normalize to null. category, nickname, id, userId and timestamps are not accepted.',
+          'brand is required; modelNumber is optional and blank strings normalize to null. Unknown keys (for example category, nickname, id, userId and timestamps) are stripped by the server and ignored.',
         properties: {
           brand: { type: 'string', minLength: 1, maxLength: 120, description: 'Trimmed by the server.' },
           modelNumber: { type: 'string', nullable: true, maxLength: 80, description: 'Trimmed by the server.' },
@@ -202,7 +196,7 @@ export const openApiSpec = {
         additionalProperties: false,
         minProperties: 1,
         description:
-          'Provide at least one editable field. Omitted fields are preserved; explicit null clears modelNumber. category and nickname are legacy columns and are not editable. id, userId and timestamps are not accepted.',
+          'Provide at least one editable field. Omitted fields are preserved; explicit null clears modelNumber. Unknown keys (for example category, nickname, id, userId and timestamps) are stripped and ignored; a body with only unknown keys is rejected because no editable field remains.',
         properties: {
           brand: { type: 'string', minLength: 1, maxLength: 120, description: 'Trimmed by the server.' },
           modelNumber: { type: 'string', nullable: true, maxLength: 80, description: 'Trimmed by the server.' },
@@ -588,7 +582,7 @@ export const openApiSpec = {
         type: 'object',
         additionalProperties: false,
         description:
-          'Provide exactly one identification path: applianceId (an existing appliance owned by the caller) or inline brand with optional modelNumber. Inline identification creates a new owned appliance. symptom is required. errorCode is an optional user-entered text clue, persisted directly; no internal error-code id or client user id is accepted. No knowledge lookup occurs at creation.',
+          'The single diagnosis intake contract for every input path (manual entry now; model-sticker scanning later fills the same fields after the user reviews them). Appliances of any type are supported and no appliance type/category is required. Provide exactly one identification path: applianceId (an existing appliance owned by the caller) or inline brand (required on this path) with an optional, strongly encouraged modelNumber. Inline identification creates a new owned appliance. symptom is required. errorCode is an optional user-entered text clue, persisted directly. Blank optional values become null. Unknown keys (for example category, userId and errorCodeId) are stripped and ignored. No knowledge lookup or AI call occurs at creation.',
         required: ['symptom'],
         oneOf: [{ required: ['applianceId'] }, { required: ['brand'] }],
         properties: {
@@ -1475,7 +1469,7 @@ export const openApiSpec = {
         tags: ['Appliance'],
         summary: 'Create a saved appliance',
         description:
-          'Creates an appliance owned by the authenticated user with a brand and optional model number. Category and nickname are legacy database columns and are not accepted or returned. The owner id comes from the access token. Write requests are rate limited.',
+          'Creates an appliance owned by the authenticated user with a brand and optional model number. Appliances of any type are supported; there is no category field, and unknown keys such as category are stripped and ignored. The owner id comes from the access token. Write requests are rate limited.',
         security: [{ bearerAuth: [] }],
         requestBody: {
           required: true,

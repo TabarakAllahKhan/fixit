@@ -22,29 +22,6 @@ export function listSessionMessages(
   return apiRequest<Paginated<DiagnosisMessage>>(withQuery(path, 1, limit), { accessToken });
 }
 
-/**
- * The initial user message is `symptom` followed by `errorCode` on a new line
- * when both were supplied; with no symptom, the single line is the error code.
- * This mirrors session.service.ts and avoids inventing a code from symptom text.
- */
-export function extractErrorCode(session: DiagnosisSession, firstMessage: string | null): string | null {
-  if (!firstMessage) return null;
-
-  const lines = firstMessage
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean);
-  if (lines.length === 0) return null;
-
-  const symptom = session.symptom?.trim();
-  if (symptom) {
-    if (lines.length > 1 && lines[0] === symptom) return lines[lines.length - 1];
-    return null;
-  }
-
-  return lines[0];
-}
-
 export function getApplianceDisplayName(appliance: Appliance | undefined): string | null {
   if (!appliance) return null;
   return appliance.nickname?.trim() || appliance.brand.trim() || null;

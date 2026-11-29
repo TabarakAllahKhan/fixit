@@ -85,7 +85,7 @@ describe('createApplianceSchema', () => {
     ).toEqual(VALID_CREATE);
   });
 
-  it('strips legacy category and nickname', () => {
+  it('strips a client-sent category and the legacy nickname (no category exists)', () => {
     expect(
       createApplianceSchema.parse({
         ...VALID_CREATE,

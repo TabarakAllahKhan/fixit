@@ -4,11 +4,12 @@ import { z } from 'zod';
 Identity resolver for saved appliances of any type.
 
 It combines the trusted appliance row with USER-authored messages to resolve a
-model number and (only when a legacy category is known) a category-specific
-configuration scope. AI-generated identity claims are never accepted.
+model number and an explicit configuration scope. There is no appliance
+type/category: the kind of appliance is inferred by the AI as an unverified
+working assumption and never becomes identity. AI-generated identity claims
+are never accepted.
 */
 
-export const trustedApplianceCategorySchema = z.enum(['WASHING_MACHINE', 'REFRIGERATOR']);
 export const trustedModelScopeSchema = z.enum([
   'TOP_LOAD',
   'FRONT_LOAD',
@@ -29,7 +30,6 @@ export const persistedTrustedApplianceIdentitySchema = z.strictObject({
   scopeConflict: z.boolean().optional(),
 });
 
-export type ApplianceCategory = z.infer<typeof trustedApplianceCategorySchema>;
 export type TrustedModelScope = z.infer<typeof trustedModelScopeSchema>;
 export type TrustedModelSource = z.infer<typeof trustedModelSourceSchema>;
 export type TrustedScopeSource = z.infer<typeof trustedScopeSourceSchema>;
@@ -39,8 +39,6 @@ export type PersistedTrustedApplianceIdentity = z.infer<
 
 export type TrustedApplianceIdentity = {
   version: 1;
-  // Null for new appliances: no category is inferred from a brand or model.
-  category: ApplianceCategory | null;
   brand: string;
   modelNumber: string | null;
   modelSource: TrustedModelSource | null;
@@ -54,7 +52,6 @@ export type TrustedApplianceIdentity = {
 
 export type ResolveTrustedApplianceIdentityInput = {
   appliance: {
-    category: ApplianceCategory | null;
     brand: string;
     modelNumber: string | null;
   };
@@ -139,28 +136,23 @@ export function extractExplicitUserModelNumbers(text: string): string[] {
   return collectMatches(text, EXPLICIT_MODEL_PATTERN, 1);
 }
 
-const SCOPE_PATTERNS: Record<ApplianceCategory, ReadonlyArray<[TrustedModelScope, RegExp]>> = {
-  WASHING_MACHINE: [
-    ['TOP_LOAD', /\btop[\s-]?load(?:er)?\b/i],
-    ['FRONT_LOAD', /\bfront[\s-]?load(?:er)?\b/i],
+// One appliance-agnostic scope vocabulary. Each scope names a concrete
+// configuration, so a claim for one kind of configuration can never satisfy a
+// knowledge record scoped to another: lookup requires an exact scope match.
+const SCOPE_PATTERNS: ReadonlyArray<[TrustedModelScope, RegExp]> = [
+  ['TOP_LOAD', /\btop[\s-]?load(?:er)?\b/i],
+  ['FRONT_LOAD', /\bfront[\s-]?load(?:er)?\b/i],
+  [
+    'FRENCH_DOOR_BOTTOM_FREEZER',
+    /\b(?:french[\s-]?door[^.!?]{0,40}bottom[\s-]?freezer|bottom[\s-]?freezer[^.!?]{0,40}french[\s-]?door)\b/i,
   ],
-  REFRIGERATOR: [
-    [
-      'FRENCH_DOOR_BOTTOM_FREEZER',
-      /\b(?:french[\s-]?door[^.!?]{0,40}bottom[\s-]?freezer|bottom[\s-]?freezer[^.!?]{0,40}french[\s-]?door)\b/i,
-    ],
-  ],
-};
+];
 
 // A model number never establishes configuration scope. Only these explicit
-// USER-authored configuration statements may do so, and the patterns are
-// category-specific so a fridge claim cannot set a washer scope. With no
-// trusted category there is no scope vocabulary, so no scope can be claimed.
-export function extractUserModelScopes(text: string, category: ApplianceCategory | null): TrustedModelScope[] {
-  if (!category) return [];
-  return SCOPE_PATTERNS[category]
-    .filter(([, pattern]) => pattern.test(text))
-    .map(([scope]) => scope);
+// USER-authored configuration statements may do so. Several different scopes
+// in USER text are a conflict (see resolveSingle), never a silent choice.
+export function extractUserModelScopes(text: string): TrustedModelScope[] {
+  return SCOPE_PATTERNS.filter(([, pattern]) => pattern.test(text)).map(([scope]) => scope);
 }
 
 type SingleResolution<T> = { value: T | null; conflict: boolean };
@@ -229,15 +221,8 @@ function resolveUserScope(
   persisted: PersistedTrustedApplianceIdentity | null,
   userMessages: readonly string[],
   currentUserContent: string,
-  category: ApplianceCategory | null,
 ): ScopeResolution {
-  // A category-less appliance has no scope vocabulary. Persisted scope claims
-  // from another category are never promoted, while an unresolved persisted
-  // conflict is retained rather than silently cleared.
-  if (!category) {
-    return { value: null, source: null, conflict: Boolean(persisted?.scopeConflict) };
-  }
-  const currentScopes = extractUserModelScopes(currentUserContent, category);
+  const currentScopes = extractUserModelScopes(currentUserContent);
   const persistedConflict = Boolean(persisted?.scopeConflict);
   const currentCorrection = persistedConflict && currentScopes.length > 0;
   const claims = currentCorrection
@@ -246,7 +231,7 @@ function resolveUserScope(
         ...(persisted?.scopeSource === 'USER_MESSAGE' && persisted.modelScope && !persistedConflict
           ? [persisted.modelScope]
           : []),
-        ...userMessages.flatMap((message) => extractUserModelScopes(message, category)),
+        ...userMessages.flatMap((message) => extractUserModelScopes(message)),
         ...currentScopes,
       ];
   const resolved = resolveSingle(
@@ -266,7 +251,6 @@ export function resolveTrustedApplianceIdentity(
   input: ResolveTrustedApplianceIdentityInput,
 ): TrustedApplianceIdentity {
   const persisted = parsePersistedTrustedApplianceIdentity(input.persisted);
-  const category = input.appliance.category;
   const brand = input.appliance.brand.trim();
   // Always re-read from the supplied fresh row. A persisted APPLIANCE-source
   // value is never promoted when the registered model changes or is cleared.
@@ -275,16 +259,10 @@ export function resolveTrustedApplianceIdentity(
   const model = registeredModel
     ? { value: registeredModel, source: 'APPLIANCE' as const, conflict: false }
     : resolveUserModel(persisted, input.userMessages, input.currentUserContent);
-  const scope = resolveUserScope(
-    persisted,
-    input.userMessages,
-    input.currentUserContent,
-    category,
-  );
+  const scope = resolveUserScope(persisted, input.userMessages, input.currentUserContent);
 
   return {
     version: 1,
-    category,
     brand,
     modelNumber: model.value,
     modelSource: model.source,

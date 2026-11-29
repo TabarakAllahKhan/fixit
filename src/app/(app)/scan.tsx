@@ -3,9 +3,13 @@ import { View, Text, Button, Image, StyleSheet } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
 
 export default function Scan() {
   const insets=useSafeAreaInsets();
+  const router = useRouter();
+  // Sticker OCR is not available yet; manual entry is the supported path.
+  const enterManually = () => router.push('/diagnose/new');
   const [permission, requestPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView>(null);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
@@ -17,6 +21,7 @@ export default function Scan() {
       <View style={styles.center}>
         <Text style={styles.msg}>We need the camera to read your appliance sticker.</Text>
         <Button title="Allow camera" onPress={requestPermission} />
+        <Button title="Enter details manually" onPress={enterManually} />
       </View>
     );
   }
@@ -39,6 +44,7 @@ export default function Scan() {
       <View style={[styles.center, { paddingBottom: insets.bottom + 16 }]}>
         <Image source={{ uri: photoUri }} style={styles.preview} resizeMode="contain" />
         <Button title="Retake" onPress={() => setPhotoUri(null)} />
+        <Button title="Enter details manually" onPress={enterManually} />
         {/* Next step: "Use this photo" will upload it */}
       </View>
     );
@@ -50,6 +56,7 @@ export default function Scan() {
       <View style={[styles.bar, { paddingBottom: insets.bottom + 16 }]}>
         <Button title="Gallery" onPress={pickFromGallery} />
         <Button title="Take photo" onPress={takePhoto} />
+        <Button title="Enter manually" onPress={enterManually} />
       </View>
     </View>
   );

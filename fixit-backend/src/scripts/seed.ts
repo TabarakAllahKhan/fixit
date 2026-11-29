@@ -80,7 +80,6 @@ const seedPrisma = new PrismaClient({
  * also refuses to overwrite a human-edited review status or a conflicting meaning.
  */
 
-type Category = "WASHING_MACHINE" | "REFRIGERATOR";
 type SafetyClass = "USER_SAFE" | "TECHNICIAN_ONLY";
 type Difficulty = "EASY" | "MODERATE" | "HARD";
 type ModelScope =
@@ -224,8 +223,10 @@ type SeedStep = {
   sourceKey?: SourceKey;
 };
 
+// There is no appliance-category column. The same brand + code can appear for
+// different appliances (e.g. Samsung 5E on a washer and on a fridge); the
+// source and modelScope keep those records distinct.
 type SeedCode = {
-  category: Category;
   brand: string;
   code: string;
   modelScope: ModelScope;
@@ -651,7 +652,6 @@ const HAIER_FRIDGE_DEFROST_STEPS = [
 // ---------------------------------------------------------------------------
 
 function codeGroup(
-  category: Category,
   brand: string,
   codes: string[],
   modelScope: ModelScope,
@@ -659,13 +659,12 @@ function codeGroup(
   sourceKey: SourceKey,
   steps: SeedStep[],
 ): SeedCode[] {
-  return codes.map((code) => ({ category, brand, code, modelScope, meaning, sourceKey, steps }));
+  return codes.map((code) => ({ brand, code, modelScope, meaning, sourceKey, steps }));
 }
 
 const CODES: SeedCode[] = [
   // Samsung washing machines
   ...codeGroup(
-    "WASHING_MACHINE",
     "SAMSUNG",
     ["4C", "4E"],
     "UNSPECIFIED",
@@ -674,7 +673,6 @@ const CODES: SeedCode[] = [
     SAMSUNG_WASHER_WATER_INLET_STEPS,
   ),
   ...codeGroup(
-    "WASHING_MACHINE",
     "SAMSUNG",
     ["5C", "5E"],
     "UNSPECIFIED",
@@ -683,7 +681,6 @@ const CODES: SeedCode[] = [
     SAMSUNG_WASHER_DRAIN_STEPS,
   ),
   ...codeGroup(
-    "WASHING_MACHINE",
     "SAMSUNG",
     ["dC", "dE"],
     "UNSPECIFIED",
@@ -692,7 +689,6 @@ const CODES: SeedCode[] = [
     SAMSUNG_WASHER_DOOR_STEPS,
   ),
   ...codeGroup(
-    "WASHING_MACHINE",
     "SAMSUNG",
     ["Ub", "UE"],
     "UNSPECIFIED",
@@ -701,7 +697,6 @@ const CODES: SeedCode[] = [
     SAMSUNG_WASHER_UNBALANCE_STEPS,
   ),
   ...codeGroup(
-    "WASHING_MACHINE",
     "SAMSUNG",
     ["OC", "OE", "OF"],
     "UNSPECIFIED",
@@ -712,7 +707,6 @@ const CODES: SeedCode[] = [
 
   // LG washing machines (the cited guide is explicitly top-load)
   ...codeGroup(
-    "WASHING_MACHINE",
     "LG",
     ["IE"],
     "TOP_LOAD",
@@ -721,7 +715,6 @@ const CODES: SeedCode[] = [
     LG_WASHER_INLET_STEPS,
   ),
   ...codeGroup(
-    "WASHING_MACHINE",
     "LG",
     ["OE"],
     "TOP_LOAD",
@@ -730,7 +723,6 @@ const CODES: SeedCode[] = [
     LG_WASHER_DRAIN_STEPS,
   ),
   ...codeGroup(
-    "WASHING_MACHINE",
     "LG",
     ["UE"],
     "TOP_LOAD",
@@ -739,7 +731,6 @@ const CODES: SeedCode[] = [
     LG_WASHER_UNBALANCE_STEPS,
   ),
   ...codeGroup(
-    "WASHING_MACHINE",
     "LG",
     ["dE"],
     "TOP_LOAD",
@@ -748,7 +739,6 @@ const CODES: SeedCode[] = [
     LG_WASHER_DOOR_STEPS,
   ),
   ...codeGroup(
-    "WASHING_MACHINE",
     "LG",
     ["LE", "LE1"],
     "TOP_LOAD",
@@ -757,7 +747,6 @@ const CODES: SeedCode[] = [
     LG_WASHER_MOTOR_STEPS,
   ),
   ...codeGroup(
-    "WASHING_MACHINE",
     "LG",
     ["FE"],
     "TOP_LOAD",
@@ -766,7 +755,6 @@ const CODES: SeedCode[] = [
     LG_WASHER_OVERFILL_STEPS,
   ),
   ...codeGroup(
-    "WASHING_MACHINE",
     "LG",
     ["tE"],
     "TOP_LOAD",
@@ -777,7 +765,6 @@ const CODES: SeedCode[] = [
 
   // Whirlpool washing machines (front-load source only)
   ...codeGroup(
-    "WASHING_MACHINE",
     "WHIRLPOOL",
     ["F8 E1", "LO FL"],
     "FRONT_LOAD",
@@ -786,7 +773,6 @@ const CODES: SeedCode[] = [
     WHIRLPOOL_WASHER_LOW_WATER_STEPS,
   ),
   ...codeGroup(
-    "WASHING_MACHINE",
     "WHIRLPOOL",
     ["F9 E1"],
     "FRONT_LOAD",
@@ -795,7 +781,6 @@ const CODES: SeedCode[] = [
     WHIRLPOOL_WASHER_DRAIN_STEPS,
   ),
   ...codeGroup(
-    "WASHING_MACHINE",
     "WHIRLPOOL",
     ["F7 E1"],
     "FRONT_LOAD",
@@ -804,7 +789,6 @@ const CODES: SeedCode[] = [
     WHIRLPOOL_WASHER_MOTOR_STEPS,
   ),
   ...codeGroup(
-    "WASHING_MACHINE",
     "WHIRLPOOL",
     ["F8 E2"],
     "FRONT_LOAD",
@@ -813,7 +797,6 @@ const CODES: SeedCode[] = [
     WHIRLPOOL_WASHER_DISPENSER_STEPS,
   ),
   ...codeGroup(
-    "WASHING_MACHINE",
     "WHIRLPOOL",
     ["F5 E2"],
     "FRONT_LOAD",
@@ -824,7 +807,6 @@ const CODES: SeedCode[] = [
 
   // Bosch washing machines
   ...codeGroup(
-    "WASHING_MACHINE",
     "BOSCH",
     ["E17", "F17", "F29"],
     "UNSPECIFIED",
@@ -833,7 +815,6 @@ const CODES: SeedCode[] = [
     BOSCH_WASHER_INLET_STEPS,
   ),
   ...codeGroup(
-    "WASHING_MACHINE",
     "BOSCH",
     ["E18", "F18"],
     "UNSPECIFIED",
@@ -842,7 +823,6 @@ const CODES: SeedCode[] = [
     BOSCH_WASHER_DRAIN_STEPS,
   ),
   ...codeGroup(
-    "WASHING_MACHINE",
     "BOSCH",
     ["E16"],
     "UNSPECIFIED",
@@ -853,7 +833,6 @@ const CODES: SeedCode[] = [
 
   // Haier washing machines (cited top-load troubleshooting page)
   ...codeGroup(
-    "WASHING_MACHINE",
     "HAIER",
     ["E1"],
     "TOP_LOAD",
@@ -862,7 +841,6 @@ const CODES: SeedCode[] = [
     HAIER_WASHER_DRAIN_STEPS,
   ),
   ...codeGroup(
-    "WASHING_MACHINE",
     "HAIER",
     ["E2"],
     "TOP_LOAD",
@@ -871,7 +849,6 @@ const CODES: SeedCode[] = [
     HAIER_WASHER_LID_STEPS,
   ),
   ...codeGroup(
-    "WASHING_MACHINE",
     "HAIER",
     ["E3"],
     "TOP_LOAD",
@@ -880,7 +857,6 @@ const CODES: SeedCode[] = [
     HAIER_WASHER_SPIN_STEPS,
   ),
   ...codeGroup(
-    "WASHING_MACHINE",
     "HAIER",
     ["E4"],
     "TOP_LOAD",
@@ -889,7 +865,6 @@ const CODES: SeedCode[] = [
     HAIER_WASHER_INLET_STEPS,
   ),
   ...codeGroup(
-    "WASHING_MACHINE",
     "HAIER",
     ["FA"],
     "TOP_LOAD",
@@ -898,7 +873,6 @@ const CODES: SeedCode[] = [
     HAIER_WASHER_WATER_LEVEL_SENSOR_STEPS,
   ),
   ...codeGroup(
-    "WASHING_MACHINE",
     "HAIER",
     ["FC2"],
     "TOP_LOAD",
@@ -907,7 +881,6 @@ const CODES: SeedCode[] = [
     HAIER_WASHER_COMMUNICATION_STEPS,
   ),
   ...codeGroup(
-    "WASHING_MACHINE",
     "HAIER",
     ["F2"],
     "TOP_LOAD",
@@ -918,7 +891,6 @@ const CODES: SeedCode[] = [
 
   // Samsung refrigerators
   ...codeGroup(
-    "REFRIGERATOR",
     "SAMSUNG",
     ["21E"],
     "UNSPECIFIED",
@@ -927,7 +899,6 @@ const CODES: SeedCode[] = [
     SAMSUNG_FRIDGE_FREEZER_FAN_STEPS,
   ),
   ...codeGroup(
-    "REFRIGERATOR",
     "SAMSUNG",
     ["22E", "22C"],
     "UNSPECIFIED",
@@ -936,7 +907,6 @@ const CODES: SeedCode[] = [
     SAMSUNG_FRIDGE_REFRIGERATOR_FAN_STEPS,
   ),
   ...codeGroup(
-    "REFRIGERATOR",
     "SAMSUNG",
     ["5E"],
     "UNSPECIFIED",
@@ -945,7 +915,6 @@ const CODES: SeedCode[] = [
     SAMSUNG_FRIDGE_DEFROST_SENSOR_STEPS,
   ),
   ...codeGroup(
-    "REFRIGERATOR",
     "SAMSUNG",
     ["8E"],
     "UNSPECIFIED",
@@ -954,7 +923,6 @@ const CODES: SeedCode[] = [
     SAMSUNG_FRIDGE_ICE_MAKER_SENSOR_STEPS,
   ),
   ...codeGroup(
-    "REFRIGERATOR",
     "SAMSUNG",
     ["14E"],
     "UNSPECIFIED",
@@ -963,7 +931,6 @@ const CODES: SeedCode[] = [
     SAMSUNG_FRIDGE_ICE_MAKER_SENSOR_STEPS,
   ),
   ...codeGroup(
-    "REFRIGERATOR",
     "SAMSUNG",
     ["33E"],
     "UNSPECIFIED",
@@ -972,7 +939,6 @@ const CODES: SeedCode[] = [
     SAMSUNG_FRIDGE_ICE_PIPE_HEATER_STEPS,
   ),
   ...codeGroup(
-    "REFRIGERATOR",
     "SAMSUNG",
     ["83E", "85E", "86E"],
     "UNSPECIFIED",
@@ -983,7 +949,6 @@ const CODES: SeedCode[] = [
 
   // LG refrigerators
   ...codeGroup(
-    "REFRIGERATOR",
     "LG",
     ["Er FF", "E FF"],
     "UNSPECIFIED",
@@ -992,7 +957,6 @@ const CODES: SeedCode[] = [
     LG_FRIDGE_FREEZER_FAN_STEPS,
   ),
   ...codeGroup(
-    "REFRIGERATOR",
     "LG",
     ["Er rF", "E rF"],
     "UNSPECIFIED",
@@ -1003,7 +967,6 @@ const CODES: SeedCode[] = [
 
   // Whirlpool refrigerators (French Door Bottom Freezer source only)
   ...codeGroup(
-    "REFRIGERATOR",
     "WHIRLPOOL",
     ["PO"],
     "FRENCH_DOOR_BOTTOM_FREEZER",
@@ -1014,7 +977,6 @@ const CODES: SeedCode[] = [
 
   // Bosch refrigerators
   ...codeGroup(
-    "REFRIGERATOR",
     "BOSCH",
     ["E02"],
     "UNSPECIFIED",
@@ -1023,7 +985,6 @@ const CODES: SeedCode[] = [
     BOSCH_FRIDGE_ICEMAKER_STEPS,
   ),
   ...codeGroup(
-    "REFRIGERATOR",
     "BOSCH",
     ["E03"],
     "UNSPECIFIED",
@@ -1034,7 +995,6 @@ const CODES: SeedCode[] = [
 
   // Haier refrigerators
   ...codeGroup(
-    "REFRIGERATOR",
     "HAIER",
     ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "FR", "Eh"],
     "UNSPECIFIED",
@@ -1043,7 +1003,6 @@ const CODES: SeedCode[] = [
     HAIER_FRIDGE_SENSOR_STEPS,
   ),
   ...codeGroup(
-    "REFRIGERATOR",
     "HAIER",
     ["E0"],
     "UNSPECIFIED",
@@ -1052,7 +1011,6 @@ const CODES: SeedCode[] = [
     HAIER_FRIDGE_COMMUNICATION_STEPS,
   ),
   ...codeGroup(
-    "REFRIGERATOR",
     "HAIER",
     ["E1", "E2", "E6", "E9"],
     "UNSPECIFIED",
@@ -1061,7 +1019,6 @@ const CODES: SeedCode[] = [
     HAIER_FRIDGE_FAN_STEPS,
   ),
   ...codeGroup(
-    "REFRIGERATOR",
     "HAIER",
     ["Er"],
     "UNSPECIFIED",
@@ -1070,7 +1027,6 @@ const CODES: SeedCode[] = [
     HAIER_FRIDGE_ICE_MAKER_STEPS,
   ),
   ...codeGroup(
-    "REFRIGERATOR",
     "HAIER",
     ["Ec", "Ed", "Fd", "Rd", "Hd"],
     "UNSPECIFIED",
@@ -1088,7 +1044,6 @@ const CODES: SeedCode[] = [
  */
 const SKIPPED_CONDITIONAL_CODES = [
   {
-    category: "REFRIGERATOR" as const,
     brand: "LG",
     code: "F",
     reason:
@@ -1100,7 +1055,6 @@ const SKIPPED_CONDITIONAL_CODES = [
 // In-memory validation (runs before any database write)
 // ---------------------------------------------------------------------------
 
-const VALID_CATEGORIES = new Set<Category>(["WASHING_MACHINE", "REFRIGERATOR"]);
 const VALID_BRANDS = new Set(["SAMSUNG", "LG", "WHIRLPOOL", "BOSCH", "HAIER"]);
 const VALID_MODEL_SCOPES = new Set<ModelScope>([
   "UNSPECIFIED",
@@ -1110,6 +1064,10 @@ const VALID_MODEL_SCOPES = new Set<ModelScope>([
 ]);
 const VALID_SAFETY_CLASSES = new Set<SafetyClass>(["USER_SAFE", "TECHNICIAN_ONLY"]);
 const VALID_DIFFICULTIES = new Set<Difficulty>(["EASY", "MODERATE", "HARD"]);
+
+function seedCodeLabel(record: Pick<SeedCode, "brand" | "code" | "modelScope" | "sourceKey">): string {
+  return `${record.brand}/${record.code}/${record.modelScope}/${record.sourceKey}`;
+}
 
 function validateSeedData(): void {
   const errors: string[] = [];
@@ -1140,11 +1098,8 @@ function validateSeedData(): void {
   const seenCodes = new Set<string>();
 
   for (const record of CODES) {
-    const label = `${record.category}/${record.brand}/${record.code}/${record.modelScope}`;
+    const label = seedCodeLabel(record);
 
-    if (!VALID_CATEGORIES.has(record.category)) {
-      errors.push(`${label}: unsupported appliance category.`);
-    }
     if (!VALID_BRANDS.has(record.brand)) {
       errors.push(`${label}: brand must be one of ${[...VALID_BRANDS].join(", ")}.`);
     }
@@ -1172,7 +1127,8 @@ function validateSeedData(): void {
       errors.push(`${label}: every error code must have at least one repair step.`);
     }
 
-    const key = `${record.category}\u0000${record.brand}\u0000${record.code}\u0000${record.modelScope}`;
+    // Mirrors the database unique key (brand, code, modelScope, sourceId).
+    const key = `${record.brand}\u0000${record.code}\u0000${record.modelScope}\u0000${record.sourceKey}`;
     if (seenCodes.has(key)) {
       errors.push(`${label}: duplicate error-code record in the seed data.`);
     }
@@ -1334,13 +1290,17 @@ async function getOrCreateSource(tx: SeedTx, key: SourceKey) {
 }
 
 async function getOrCreateErrorCode(tx: SeedTx, seed: SeedCode, sourceId: string) {
+  // The source is part of the unique key, so the same brand + code from two
+  // different sources (e.g. a washer page and a fridge page) are separate
+  // rows. Duplicate keys inside the seed data are rejected by
+  // validateSeedData() before any write.
   const existing = await tx.errorCode.findUnique({
     where: {
-      category_brand_code_modelScope: {
-        category: seed.category,
+      brand_code_modelScope_sourceId: {
         brand: seed.brand,
         code: seed.code,
         modelScope: seed.modelScope,
+        sourceId,
       },
     },
   });
@@ -1348,12 +1308,7 @@ async function getOrCreateErrorCode(tx: SeedTx, seed: SeedCode, sourceId: string
   if (existing) {
     if (existing.meaning !== seed.meaning) {
       throw new SeedConflictError(
-        `Error code ${seed.category}/${seed.brand}/${seed.code}/${seed.modelScope} already exists with a different meaning. Review the conflict instead of overwriting it.`,
-      );
-    }
-    if (existing.sourceId !== sourceId) {
-      throw new SeedConflictError(
-        `Error code ${seed.category}/${seed.brand}/${seed.code}/${seed.modelScope} already exists with a different source. Review the conflict instead of overwriting it.`,
+        `Error code ${seedCodeLabel(seed)} already exists with a different meaning. Review the conflict instead of overwriting it.`,
       );
     }
     counts.errorCodes.reused += 1;
@@ -1362,7 +1317,6 @@ async function getOrCreateErrorCode(tx: SeedTx, seed: SeedCode, sourceId: string
 
   const created = await tx.errorCode.create({
     data: {
-      category: seed.category,
       brand: seed.brand,
       code: seed.code,
       modelScope: seed.modelScope,
@@ -1542,7 +1496,7 @@ function printSummary(): void {
   if (SKIPPED_CONDITIONAL_CODES.length > 0) {
     console.log("\nConditional records intentionally skipped:");
     for (const skipped of SKIPPED_CONDITIONAL_CODES) {
-      console.log(`  - ${skipped.category}/${skipped.brand}/${skipped.code}: ${skipped.reason}`);
+      console.log(`  - ${skipped.brand}/${skipped.code}:${skipped.reason}`);
     }
   }
 }

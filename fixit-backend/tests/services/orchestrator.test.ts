@@ -61,7 +61,7 @@ const partsResult: PartsDto = {
 
 function identity(overrides: Partial<Parameters<typeof resolveTrustedApplianceIdentity>[0]> = {}) {
   return resolveTrustedApplianceIdentity({
-    appliance: { category: 'WASHING_MACHINE', brand: 'TestBrand', modelNumber: null },
+    appliance: { brand: 'TestBrand', modelNumber: null },
     userMessages: [],
     currentUserContent: '',
     ...overrides,
@@ -240,7 +240,7 @@ describe('runDiagnosisTurn policy', () => {
 
   it('does not accept NEEDS_PART without a named component, even with a trusted model', async () => {
     const trustedIdentity = identity({
-      appliance: { category: 'WASHING_MACHINE', brand: 'TestBrand', modelNumber: 'MODEL-1' },
+      appliance: { brand: 'TestBrand', modelNumber: 'MODEL-1' },
     });
     createInteractionMock.mockResolvedValueOnce(
       completion(
@@ -309,7 +309,7 @@ describe('runDiagnosisTurn policy', () => {
 
     expect(getRepairStepsMock).toHaveBeenCalledWith(
       approvedSequence().errorCodeId,
-      expect.objectContaining({ category: 'WASHING_MACHINE', brand: 'TestBrand' }),
+      expect.objectContaining({ brand: 'TestBrand' }),
       false,
     );
     expect(result.progress.outcome).toBe('READY_FOR_CONFIRMATION');
@@ -345,7 +345,7 @@ describe('runDiagnosisTurn policy', () => {
     };
     const partsSearch = vi.fn().mockResolvedValue(evidencedParts);
     const trustedIdentity = identity({
-      appliance: { category: 'WASHING_MACHINE', brand: 'TestBrand', modelNumber: 'MODEL-1' },
+      appliance: { brand: 'TestBrand', modelNumber: 'MODEL-1' },
     });
     createInteractionMock
       .mockResolvedValueOnce(
@@ -455,7 +455,7 @@ describe('runDiagnosisTurn policy', () => {
 
   it('does not infer configuration scope from a trusted model number', async () => {
     const trustedIdentity = identity({
-      appliance: { category: 'WASHING_MACHINE', brand: 'TestBrand', modelNumber: 'MODEL-1' },
+      appliance: { brand: 'TestBrand', modelNumber: 'MODEL-1' },
       currentUserContent: 'MODEL-1 shows FE',
     });
     searchErrorCodesMock.mockResolvedValue(knowledgeWithCodes({ code: 'FE' }));
@@ -468,7 +468,7 @@ describe('runDiagnosisTurn policy', () => {
     await runDiagnosisTurn(input({ identity: trustedIdentity }));
 
     expect(searchErrorCodesMock).toHaveBeenCalledWith(
-      expect.objectContaining({ category: 'WASHING_MACHINE', brand: 'TestBrand', modelScope: undefined }),
+      expect.objectContaining({ brand: 'TestBrand', modelScope: undefined }),
       expect.anything(),
       false,
     );
@@ -510,7 +510,7 @@ describe('runDiagnosisTurn policy', () => {
 
   it('degrades safely when the parts provider fails', async () => {
     const trustedIdentity = identity({
-      appliance: { category: 'WASHING_MACHINE', brand: 'TestBrand', modelNumber: 'MODEL-1' },
+      appliance: { brand: 'TestBrand', modelNumber: 'MODEL-1' },
     });
     const partsSearch = vi.fn().mockRejectedValue(new HttpError(503, 'AI_RATE_LIMITED', 'rate limited'));
     createInteractionMock
@@ -561,6 +561,36 @@ describe('runDiagnosisTurn policy', () => {
     expect(String(params.systemInstruction)).toMatch(/technician/i);
     expect(String(params.systemInstruction)).toMatch(/Trusted appliance identity/i);
   });
+
+  it('keeps the persisted intake error code and symptom in the prompt after history is bounded', async () => {
+    const snapshots: Array<{ systemInstruction?: unknown }> = [];
+    createInteractionMock.mockImplementation(async (params: { systemInstruction?: unknown }) => {
+      snapshots.push({ systemInstruction: params.systemInstruction });
+      return completion('submit_diagnosis_outcome', { reply: 'Understood.', outcome: 'NEEDS_CLARIFICATION' });
+    });
+    // The original intake message is long gone from this bounded history.
+    const history = Array.from({ length: 20 }, (_, index) => ({
+      id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+      sessionId: '00000000-0000-4000-8000-000000000001',
+      role: index % 2 === 0 ? ('USER' as const) : ('ASSISTANT' as const),
+      content: `later-turn-${index}`,
+      createdAt: new Date(),
+    }));
+
+    await runDiagnosisTurn(
+      input({
+        identity: identity({ appliance: { brand: 'Dyson', modelNumber: null } }),
+        history,
+        sessionErrorCode: 'E2',
+        sessionSymptom: 'Dyson V15 vacuum pulses on and off',
+      }),
+    );
+
+    const system = String(snapshots[0]!.systemInstruction);
+    expect(system).toContain('User-entered intake (user-authored, unverified)');
+    expect(system).toContain('"errorCode":"E2"');
+    expect(system).toContain('Dyson V15 vacuum pulses on and off');
+  });
 });
 
 describe('get_repair_steps backend code resolution', () => {
@@ -587,7 +617,7 @@ describe('get_repair_steps backend code resolution', () => {
 
     expect(getRepairStepsMock).toHaveBeenCalledWith(
       approvedSequence().errorCodeId,
-      expect.objectContaining({ category: 'WASHING_MACHINE', brand: 'TestBrand' }),
+      expect.objectContaining({ brand: 'TestBrand' }),
       false,
     );
   });
@@ -601,7 +631,7 @@ describe('get_repair_steps backend code resolution', () => {
     expect(result.issueFixChallenge).toBe(false);
     expect(result.knowledge.repairSteps).toEqual([]);
     expect(searchErrorCodesMock).toHaveBeenCalledWith(
-      expect.objectContaining({ category: 'WASHING_MACHINE', brand: 'TestBrand' }),
+      expect.objectContaining({ brand: 'TestBrand' }),
       ['WW80T3040WW'],
       false,
     );
@@ -614,7 +644,7 @@ describe('get_repair_steps backend code resolution', () => {
     const result = await runRepairStepsCall(uuid, knowledgeWithCodes({ code: 'FE' }));
 
     expect(searchErrorCodesMock).toHaveBeenCalledWith(
-      expect.objectContaining({ category: 'WASHING_MACHINE', brand: 'TestBrand' }),
+      expect.objectContaining({ brand: 'TestBrand' }),
       [uuid],
       false,
     );
@@ -644,28 +674,26 @@ describe('get_repair_steps backend code resolution', () => {
     expect(result.issueFixChallenge).toBe(false);
   });
 
-  it('cannot resolve repair guidance for a category-less appliance', async () => {
+  it('cannot resolve repair guidance for a code with several meanings for this brand', async () => {
     createInteractionMock
-      .mockResolvedValueOnce(completion('get_repair_steps', { errorCode: 'FE' }, 'call-repair'))
+      .mockResolvedValueOnce(completion('get_repair_steps', { errorCode: '5E' }, 'call-repair'))
       .mockResolvedValueOnce(
         completion(
           'submit_diagnosis_outcome',
-          { reply: 'No category-specific guidance is available.', outcome: 'UNRESOLVED' },
+          { reply: 'That code means different things on different appliances.', outcome: 'NEEDS_CLARIFICATION' },
           'call-final',
         ),
       );
-    // Mirrors the real knowledge service's null-category short circuit.
-    searchErrorCodesMock.mockResolvedValue(emptyKnowledge);
+    // Mirrors the knowledge service: ambiguous candidates come back untrusted.
+    searchErrorCodesMock.mockResolvedValue(
+      knowledgeWithCodes({ code: '5E', trusted: false }, { code: '5E', trusted: false }),
+    );
 
     const result = await runDiagnosisTurn(
-      input({ identity: identity({ appliance: { category: null, brand: 'TestBrand', modelNumber: null } }) }),
+      input({ identity: identity({ appliance: { brand: 'Samsung', modelNumber: null } }) }),
     );
 
-    expect(searchErrorCodesMock).toHaveBeenCalledWith(
-      expect.objectContaining({ category: null, brand: 'TestBrand' }),
-      ['FE'],
-      false,
-    );
+    expect(searchErrorCodesMock).toHaveBeenCalledWith({ brand: 'Samsung', modelScope: undefined }, ['5E'], false);
     expect(getRepairStepsMock).not.toHaveBeenCalled();
     expect(result.errorCodeId).toBeUndefined();
     expect(result.issueFixChallenge).toBe(false);
@@ -680,7 +708,7 @@ describe('get_repair_steps backend code resolution', () => {
     expect(result.issueFixChallenge).toBe(false);
   });
 
-  // Brand/category and exact model-scope filtering happen in searchErrorCodes()
+  // Brand and exact model-scope filtering happen in searchErrorCodes()
   // before candidates reach the orchestrator; a non-matching candidate is
   // surfaced as trusted:false and must never be resolved.
   const mismatchedCases: Array<[string, { code: string; trusted: boolean; modelScope?: ModelScope }]> = [
@@ -1012,7 +1040,7 @@ describe('Gemini multi-turn tool history', () => {
   it('never sends identity-bearing or invented model fields as tool arguments', async () => {
     const partsSearch = vi.fn().mockResolvedValue(partsResult);
     const trustedIdentity = identity({
-      appliance: { category: 'WASHING_MACHINE', brand: 'TestBrand', modelNumber: 'MODEL-1' },
+      appliance: { brand: 'TestBrand', modelNumber: 'MODEL-1' },
     });
     createInteractionMock
       .mockResolvedValueOnce(

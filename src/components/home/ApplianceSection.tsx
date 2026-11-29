@@ -3,7 +3,6 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { colors, fontFamily, homeClassName, radius, spacing } from '@/constants/theme';
 import type { HomeSection } from '@/hooks/useHomeData';
-import { getCategoryLabel } from '@/lib/home-presentation';
 import type { Appliance } from '@/types/home';
 
 interface Props {
@@ -21,10 +20,10 @@ function displayName(appliance: Appliance): string {
 
 function displayMeta(appliance: Appliance): string {
   const model = appliance.modelNumber?.trim();
-  return model ? `${appliance.brand} · Model ${model}` : getCategoryLabel(appliance.category);
+  return model ? `${appliance.brand} · Model ${model}` : 'Model not added';
 }
 
-/** Horizontal saved-appliance cards with a leading category badge. */
+/** Saved-appliance cards with a neutral appliance badge (any appliance type). */
 export function ApplianceSection({ section, onAdd, onSeeAll, onRetry }: Props) {
   const visible = section.items.slice(0, VISIBLE_COUNT);
 
@@ -102,11 +101,7 @@ export function ApplianceSection({ section, onAdd, onSeeAll, onRetry }: Props) {
               style={({ pressed }) => (pressed ? styles.cardPressed : undefined)}
             >
               <View style={styles.badge}>
-                <MaterialCommunityIcons
-                  name={appliance.category === 'REFRIGERATOR' ? 'fridge-outline' : 'washing-machine'}
-                  size={22}
-                  color={colors.forest}
-                />
+                <MaterialCommunityIcons name="power-plug-outline" size={22} color={colors.forest} />
               </View>
               <View style={styles.copy}>
                 <Text style={styles.cardTitle} numberOfLines={1}>

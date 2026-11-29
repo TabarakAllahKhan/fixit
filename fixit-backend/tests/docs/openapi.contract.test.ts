@@ -114,7 +114,15 @@ describe('request schemas match the validators', () => {
     expect(create.properties.errorCode.maxLength).toBe(64);
     expect(create.description).toMatch(/exactly one identification path/i);
     expect(create.description).toMatch(/symptom is required/i);
-    expect(create.description).toMatch(/no internal error-code id or client user id is accepted/i);
+    // Matches the validator: unknown keys are stripped, not rejected.
+    expect(create.description).toMatch(/unknown keys \(for example category, userId and errorCodeId\) are stripped and ignored/i);
+    expect(create.description).toMatch(/single diagnosis intake contract/i);
+    expect(create.description).toMatch(/no appliance type\/category is required/i);
+    expect(create.description).toMatch(/brand \(required on this path\)/i);
+    expect(create.properties.category).toBeUndefined();
+    expect(createSessionSchema.parse({ brand: 'LG', symptom: 'x', category: 'WASHING_MACHINE' })).not.toHaveProperty(
+      'category',
+    );
 
     expect(createSessionSchema.safeParse({ applianceId: 'not-a-uuid', symptom: 'x' }).success).toBe(false);
     expect(createSessionSchema.safeParse({ applianceId: crypto.randomUUID() }).success).toBe(false);

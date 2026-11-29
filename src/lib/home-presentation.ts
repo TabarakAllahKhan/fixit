@@ -1,4 +1,4 @@
-import type { ApplianceCategory, DiagnosisStatus, DiagnosisVerdict } from '@/types/home';
+import type { DiagnosisStatus, DiagnosisVerdict } from '@/types/home';
 
 /** Device-local greeting; the hour comes from the user's own clock. */
 export function getGreeting(now: Date = new Date()): string {
@@ -23,10 +23,6 @@ export function getInitials(username: string | null | undefined): string {
   const parts = value.split(/[^a-z0-9]+/i).filter(Boolean);
   if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
   return parts[0].slice(0, 2).toUpperCase();
-}
-
-export function getCategoryLabel(category: ApplianceCategory): string {
-  return category === 'REFRIGERATOR' ? 'Refrigerator' : 'Washing machine';
 }
 
 export function getStatusLabel(status: DiagnosisStatus): string {

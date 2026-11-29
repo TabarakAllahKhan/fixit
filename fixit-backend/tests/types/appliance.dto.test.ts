@@ -1,16 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { ApplianceCategory } from '../../src/generated/prisma/enums.js';
 import { applianceDtoSelect, toApplianceDto } from '../../src/types/appliance.dto.js';
 
 const createdAt = new Date('2026-11-20T00:00:00.000Z');
 const updatedAt = new Date('2026-11-20T01:00:00.000Z');
 
-// A raw row may still carry legacy columns and ownership data; the DTO select
+// A raw row may still carry the legacy nickname column and ownership data; the DTO select
 // and mapper must never copy either into an appliance API response.
 const rawAppliance = {
   id: '00000000-0000-7000-8000-000000000001',
   userId: 'secret-user-id',
-  category: ApplianceCategory.WASHING_MACHINE,
   brand: 'Bosch',
   modelNumber: 'WGG244Z0GB',
   nickname: 'Main washer',
@@ -42,9 +40,8 @@ describe('toApplianceDto', () => {
     expect(Object.keys(mapped)).toEqual([...PUBLIC_FIELDS]);
   });
 
-  it('never exposes the legacy category or nickname columns', () => {
-    // The underlying row still has both legacy values; the selected DTO has neither.
-    expect(rawAppliance.category).toBe(ApplianceCategory.WASHING_MACHINE);
+  it('never exposes a category or the legacy nickname column', () => {
+    // The underlying row still has a legacy nickname; the selected DTO does not.
     expect(rawAppliance.nickname).toBe('Main washer');
     const mapped = toApplianceDto(dtoInput);
 
@@ -52,7 +49,6 @@ describe('toApplianceDto', () => {
     expect(mapped).not.toHaveProperty('nickname');
     expect(applianceDtoSelect).not.toHaveProperty('category');
     expect(applianceDtoSelect).not.toHaveProperty('nickname');
-    expect(JSON.stringify(mapped)).not.toContain('WASHING_MACHINE');
     expect(JSON.stringify(mapped)).not.toContain('Main washer');
     expect(JSON.stringify(mapped)).not.toContain('"category"');
     expect(JSON.stringify(mapped)).not.toContain('"nickname"');

@@ -5,7 +5,9 @@
 **Prepared:** 14 November 2026\
 **Purpose:** Implementation handoff for OpenCode to build an idempotent
 Prisma seed script for the existing Fixit knowledge schema.\
-**Appliance categories:** `WASHING_MACHINE`, `REFRIGERATOR`\
+**Appliances covered:** washing machines and refrigerators (descriptive
+only; the schema has no appliance category since
+`20261129120000_remove_appliance_category`)\
 **Brands:** `SAMSUNG`, `LG`, `WHIRLPOOL`, `BOSCH`, `HAIER`
 
 ------------------------------------------------------------------------
@@ -17,7 +19,6 @@ not change the schema to fit this document.
 
 ### Required schema enums
 
--   `ApplianceCategory`: `WASHING_MACHINE`, `REFRIGERATOR`
 -   `SourceKind`: `MANUAL`, `MANUFACTURER_PAGE`, `OTHER`, `TEST_FIXTURE`
 -   `ReviewStatus`: `UNREVIEWED`, `APPROVED`, `REJECTED`
 -   `SafetyClass`: `USER_SAFE`, `TECHNICIAN_ONLY`
@@ -37,7 +38,7 @@ not change the schema to fit this document.
 4.  Preserve the error-code spelling and capitalization shown by the
     manufacturer. Examples: `dE`, `Er`, `FR`, `PO`, `22C`.
 5.  A code is not universal across a brand. The same code may mean
-    something different on another model, series, or appliance category.
+    something different on another model, series, or kind of appliance.
 6.  `modelScope` is a required string. Use the exact scope stated below:
     -   `TOP_LOAD` or `FRONT_LOAD` only where the cited manufacturer
         page explicitly identifies that family.
@@ -75,7 +76,6 @@ not change the schema to fit this document.
 Each code must map to one `ErrorCode` record and one or more
 `RepairStep` records linked through `ErrorCodeRepairStep`.
 
--   `ErrorCode.category`: one of the two `ApplianceCategory` values.
 -   `ErrorCode.brand`: uppercase brand name exactly as listed,
     e.g. `SAMSUNG`.
 -   `ErrorCode.code`: exact manufacturer code string.
@@ -192,7 +192,6 @@ general page and do not wildcard-match it.
 
 #### Code: `4C`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `SAMSUNG`
 -   `code`: `4C`
 -   `modelScope`: `UNSPECIFIED`
@@ -226,7 +225,6 @@ Repair steps, in order:
 
 #### Code: `5C`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `SAMSUNG`
 -   `code`: `5C`
 -   `modelScope`: `UNSPECIFIED`
@@ -252,7 +250,6 @@ Repair steps:
 
 #### Code: `dC`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `SAMSUNG`
 -   `code`: `dC`
 -   `modelScope`: `UNSPECIFIED`
@@ -276,7 +273,6 @@ Repair steps:
 
 #### Code: `Ub`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `SAMSUNG`
 -   `code`: `Ub`
 -   `modelScope`: `UNSPECIFIED`
@@ -302,7 +298,6 @@ Repair steps:
 
 #### Code: `OC`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `SAMSUNG`
 -   `code`: `OC`
 -   `modelScope`: `UNSPECIFIED`
@@ -340,7 +335,6 @@ guide.
 
 #### Code: `IE`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `LG`
 -   `code`: `IE`
 -   `modelScope`: `TOP_LOAD`
@@ -360,7 +354,6 @@ Repair steps:
 
 #### Code: `OE`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `LG`
 -   `code`: `OE`
 -   `modelScope`: `TOP_LOAD`
@@ -378,7 +371,6 @@ Repair steps:
 
 #### Code: `UE`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `LG`
 -   `code`: `UE`
 -   `modelScope`: `TOP_LOAD`
@@ -395,7 +387,6 @@ Repair steps:
 
 #### Code: `dE`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `LG`
 -   `code`: `dE`
 -   `modelScope`: `TOP_LOAD`
@@ -411,7 +402,6 @@ Repair steps:
 
 #### Code: `LE`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `LG`
 -   `code`: `LE`
 -   `modelScope`: `TOP_LOAD`
@@ -436,7 +426,6 @@ Repair steps:
 
 #### Code: `FE`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `LG`
 -   `code`: `FE`
 -   `modelScope`: `TOP_LOAD`
@@ -452,7 +441,6 @@ Repair steps:
 
 #### Code: `tE`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `LG`
 -   `code`: `tE`
 -   `modelScope`: `TOP_LOAD`
@@ -479,7 +467,6 @@ the exact model's manual before approval.
 
 #### Code: `F8 E1`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `WHIRLPOOL`
 -   `code`: `F8 E1`
 -   `modelScope`: `FRONT_LOAD`
@@ -506,7 +493,6 @@ Repair steps:
 
 #### Code: `F9 E1`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `WHIRLPOOL`
 -   `code`: `F9 E1`
 -   `modelScope`: `FRONT_LOAD`
@@ -527,7 +513,6 @@ Repair steps:
 
 #### Code: `F7 E1`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `WHIRLPOOL`
 -   `code`: `F7 E1`
 -   `modelScope`: `FRONT_LOAD`
@@ -545,7 +530,6 @@ Repair steps:
 
 #### Code: `F8 E2`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `WHIRLPOOL`
 -   `code`: `F8 E2`
 -   `modelScope`: `FRONT_LOAD`
@@ -563,7 +547,6 @@ Repair steps:
 
 #### Code: `F5 E2`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `WHIRLPOOL`
 -   `code`: `F5 E2`
 -   `modelScope`: `FRONT_LOAD`
@@ -589,7 +572,6 @@ verification.
 
 #### Code: `E17`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `BOSCH`
 -   `code`: `E17`
 -   `modelScope`: `UNSPECIFIED`
@@ -620,7 +602,6 @@ Repair steps:
 
 #### Code: `E18`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `BOSCH`
 -   `code`: `E18`
 -   `modelScope`: `UNSPECIFIED`
@@ -647,7 +628,6 @@ Repair steps:
 
 #### Code: `E16`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `BOSCH`
 -   `code`: `E16`
 -   `modelScope`: `UNSPECIFIED`
@@ -675,7 +655,6 @@ be separately reviewed before broader reuse.
 
 #### Code: `E1`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `HAIER`
 -   `code`: `E1`
 -   `modelScope`: `TOP_LOAD`
@@ -698,7 +677,6 @@ Repair steps:
 
 #### Code: `E2`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `HAIER`
 -   `code`: `E2`
 -   `modelScope`: `TOP_LOAD`
@@ -715,7 +693,6 @@ Repair steps:
 
 #### Code: `E3`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `HAIER`
 -   `code`: `E3`
 -   `modelScope`: `TOP_LOAD`
@@ -732,7 +709,6 @@ Repair steps:
 
 #### Code: `E4`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `HAIER`
 -   `code`: `E4`
 -   `modelScope`: `TOP_LOAD`
@@ -752,7 +728,6 @@ Repair steps:
 
 #### Code: `FA`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `HAIER`
 -   `code`: `FA`
 -   `modelScope`: `TOP_LOAD`
@@ -766,7 +741,6 @@ Repair steps:
 
 #### Code: `FC2`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `HAIER`
 -   `code`: `FC2`
 -   `modelScope`: `TOP_LOAD`
@@ -782,7 +756,6 @@ Repair steps:
 
 #### Code: `F2`
 
--   `category`: `WASHING_MACHINE`
 -   `brand`: `HAIER`
 -   `code`: `F2`
 -   `modelScope`: `TOP_LOAD`
@@ -818,7 +791,6 @@ wildcard-match.
 
 #### Code: `21E`
 
--   `category`: `REFRIGERATOR`
 -   `brand`: `SAMSUNG`
 -   `code`: `21E`
 -   `modelScope`: `UNSPECIFIED`
@@ -842,7 +814,6 @@ Repair steps:
 
 #### Code: `22E`
 
--   `category`: `REFRIGERATOR`
 -   `brand`: `SAMSUNG`
 -   `code`: `22E`
 -   `modelScope`: `UNSPECIFIED`
@@ -867,7 +838,6 @@ Repair steps:
 
 #### Code: `5E`
 
--   `category`: `REFRIGERATOR`
 -   `brand`: `SAMSUNG`
 -   `code`: `5E`
 -   `modelScope`: `UNSPECIFIED`
@@ -882,7 +852,6 @@ Repair steps:
 
 #### Code: `8E`
 
--   `category`: `REFRIGERATOR`
 -   `brand`: `SAMSUNG`
 -   `code`: `8E`
 -   `modelScope`: `UNSPECIFIED`
@@ -896,7 +865,6 @@ Repair steps:
 
 #### Code: `14E`
 
--   `category`: `REFRIGERATOR`
 -   `brand`: `SAMSUNG`
 -   `code`: `14E`
 -   `modelScope`: `UNSPECIFIED`
@@ -910,7 +878,6 @@ Repair steps:
 
 #### Code: `33E`
 
--   `category`: `REFRIGERATOR`
 -   `brand`: `SAMSUNG`
 -   `code`: `33E`
 -   `modelScope`: `UNSPECIFIED`
@@ -924,7 +891,6 @@ Repair steps:
 
 #### Code: `83E`
 
--   `category`: `REFRIGERATOR`
 -   `brand`: `SAMSUNG`
 -   `code`: `83E`
 -   `modelScope`: `UNSPECIFIED`
@@ -968,7 +934,6 @@ unless a specific model/series is confirmed.
 
 #### Code: `Er FF`
 
--   `category`: `REFRIGERATOR`
 -   `brand`: `LG`
 -   `code`: `Er FF`
 -   `modelScope`: `UNSPECIFIED`
@@ -1004,7 +969,6 @@ Repair steps:
 
 #### Code: `Er rF`
 
--   `category`: `REFRIGERATOR`
 -   `brand`: `LG`
 -   `code`: `Er rF`
 -   `modelScope`: `UNSPECIFIED`
@@ -1036,7 +1000,6 @@ Whirlpool refrigerator families without their own source.
 
 #### Code: `PO`
 
--   `category`: `REFRIGERATOR`
 -   `brand`: `WHIRLPOOL`
 -   `code`: `PO`
 -   `modelScope`: `FRENCH_DOOR_BOTTOM_FREEZER`
@@ -1071,7 +1034,6 @@ the exact Bosch refrigerator model is checked against its manual.
 
 #### Code: `E02`
 
--   `category`: `REFRIGERATOR`
 -   `brand`: `BOSCH`
 -   `code`: `E02`
 -   `modelScope`: `UNSPECIFIED`
@@ -1094,7 +1056,6 @@ Repair steps:
 
 #### Code: `E03`
 
--   `category`: `REFRIGERATOR`
 -   `brand`: `BOSCH`
 -   `code`: `E03`
 -   `modelScope`: `UNSPECIFIED`
@@ -1128,7 +1089,6 @@ Create one `ErrorCode` record for each code.
 
 Shared fields:
 
--   `category`: `REFRIGERATOR`
 -   `brand`: `HAIER`
 -   `modelScope`: `UNSPECIFIED`
 -   `meaning`: Refrigerator sensor error; exact sensor and diagnosis
@@ -1144,7 +1104,6 @@ Repair step:
 
 #### Code: `E0`
 
--   `category`: `REFRIGERATOR`
 -   `brand`: `HAIER`
 -   `code`: `E0`
 -   `modelScope`: `UNSPECIFIED`
@@ -1162,7 +1121,6 @@ Create one `ErrorCode` record for each code.
 
 Shared fields:
 
--   `category`: `REFRIGERATOR`
 -   `brand`: `HAIER`
 -   `modelScope`: `UNSPECIFIED`
 -   `meaning`: Refrigerator fan error; exact fan and cause depend on the
@@ -1177,7 +1135,6 @@ Repair step:
 
 #### Code: `Er`
 
--   `category`: `REFRIGERATOR`
 -   `brand`: `HAIER`
 -   `code`: `Er`
 -   `modelScope`: `UNSPECIFIED`
@@ -1195,7 +1152,6 @@ Create one `ErrorCode` record for each code.
 
 Shared fields:
 
--   `category`: `REFRIGERATOR`
 -   `brand`: `HAIER`
 -   `modelScope`: `UNSPECIFIED`
 -   `meaning`: Defrost-system error.
@@ -1243,10 +1199,12 @@ is not automatically production-approved merely because it appears here.
                                                   `Fd`, `Rd`, `Hd`
   -----------------------------------------------------------------------
 
-**Important:** Similar code strings across different brands or appliance
-categories are separate records. For example, Samsung washing machine
-`5E` and Samsung refrigerator `5E` must never be merged; the composite
-uniqueness key includes `category`, `brand`, `code`, and `modelScope`.
+**Important:** Similar code strings across different brands or kinds of
+appliance are separate records. For example, Samsung washing machine
+`5E` and Samsung refrigerator `5E` must never be merged; they come from
+different sources, and the composite uniqueness key is `brand`, `code`,
+`modelScope` and `sourceId`. At lookup time, a brand + code with
+different meanings is ambiguous and returned untrusted.
 
 ------------------------------------------------------------------------
 
@@ -1260,7 +1218,7 @@ seed conventions before editing.
 
 1.  Create or find `KnowledgeSource` records.
 2.  Create or find `ErrorCode` records using the composite unique key:
-    `category_brand_code_modelScope`.
+    `brand_code_modelScope_sourceId`.
 3.  Create or find `RepairStep` records.
 4.  Create or find `ErrorCodeRepairStep` links using the composite
     primary key: `errorCodeId_repairStepId`.
@@ -1283,8 +1241,9 @@ seed conventions before editing.
 -   Use a transaction for logically related records/links where
     appropriate.
 -   Do not invent or hard-code UUIDs; use Prisma-generated IDs.
--   If an existing matching code has a different meaning/source, do not
-    silently overwrite it. Report the conflict and fail the seed so a
+-   If an existing code with the same unique key (brand, code,
+    modelScope, source) has a different meaning, do not silently
+    overwrite it. Report the conflict and fail the seed so a
     human can review it.
 -   If a matching code exists with the same meaning, reuse it without
     changing its review status.
@@ -1344,8 +1303,10 @@ A record may be used for user-facing repair guidance only when all of
 these conditions are satisfied:
 
 1.  `ErrorCode.reviewStatus === APPROVED`.
-2.  The appliance category matches.
-3.  The brand matches after consistent normalization.
+2.  The code is not ambiguous for this brand: if the same brand + code
+    has different meanings (different appliances), only an approved
+    exact-scope match that leaves a single meaning may be used.
+3.  The brand matches after consistent normalization (case-insensitive).
 4.  The error code matches exactly after safe normalization that
     preserves meaningful characters/case.
 5.  The appliance's model is confirmed compatible with `modelScope`;

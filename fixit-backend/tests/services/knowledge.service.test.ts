@@ -28,7 +28,6 @@ const source = {
 };
 
 const context = {
-  category: 'WASHING_MACHINE' as const,
   brand: 'TestBrand',
   modelScope: 'TOP_LOAD' as const,
 };
@@ -74,14 +73,14 @@ describe('searchErrorCodes', () => {
 
     expect(findManyMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({
-          category: 'WASHING_MACHINE',
-          brand: 'TestBrand',
+        where: {
+          brand: { equals: 'TestBrand', mode: 'insensitive' },
           code: { in: ['FE', 'E1'], mode: 'insensitive' },
           reviewStatus: { in: [ReviewStatus.APPROVED] },
-        }),
+        },
       }),
     );
+    expect(findManyMock.mock.calls[0]?.[0].where).not.toHaveProperty('category');
     expect(result.unverified).toBe(false);
     expect(result.errorCodes[0]).toMatchObject({ code: 'FE', trusted: true });
     expect(result.errorCodes[1]).toMatchObject({ code: 'E1', trusted: false });
@@ -133,12 +132,115 @@ describe('searchErrorCodes', () => {
     expect(result.errorCodes).toEqual([]);
   });
 
-  it('returns no category-specific candidates when the category is unknown', async () => {
-    const result = await searchErrorCodes({ ...context, category: null }, ['FE'], true);
+  it('matches a user-typed brand case-insensitively ("Samsung" finds "SAMSUNG")', async () => {
+    findManyMock.mockResolvedValue([
+      {
+        id: '00000000-0000-4000-8000-000000000010',
+        brand: 'SAMSUNG',
+        code: '4C',
+        meaning: 'Water is not being supplied.',
+        modelScope: 'UNSPECIFIED',
+        reviewStatus: ReviewStatus.APPROVED,
+        source,
+      },
+    ]);
 
-    expect(findManyMock).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ errorCodes: [], repairSteps: [], unverified: false });
-    expect(result.note).toMatch(/no trusted appliance category/i);
+    const result = await searchErrorCodes({ brand: 'Samsung' }, ['4c'], false);
+
+    expect(findManyMock.mock.calls[0]?.[0].where.brand).toEqual({ equals: 'Samsung', mode: 'insensitive' });
+    expect(result.errorCodes).toHaveLength(1);
+    // UNSPECIFIED is never authoritative, even when approved.
+    expect(result.errorCodes[0]).toMatchObject({ code: '4C', trusted: false });
+  });
+
+  describe('same brand and code with different meanings', () => {
+    const washerSource = { title: 'Samsung -- Washing machine information codes', url: 'https://example.invalid/washer', kind: SourceKind.MANUFACTURER_PAGE };
+    const fridgeSource = { title: 'Samsung -- Refrigerator Error Codes', url: 'https://example.invalid/fridge', kind: SourceKind.MANUFACTURER_PAGE };
+    const washer5E = {
+      id: '00000000-0000-4000-8000-000000000021',
+      code: '5E',
+      meaning: 'Water is not draining from the washing machine.',
+      modelScope: 'UNSPECIFIED',
+      reviewStatus: ReviewStatus.APPROVED,
+      source: washerSource,
+    };
+    const fridge5E = {
+      id: '00000000-0000-4000-8000-000000000022',
+      code: '5E',
+      meaning: 'Refrigerator defrost sensor error.',
+      modelScope: 'UNSPECIFIED',
+      reviewStatus: ReviewStatus.APPROVED,
+      source: fridgeSource,
+    };
+
+    it('returns every candidate untrusted with its own source and an explanatory note', async () => {
+      findManyMock.mockResolvedValue([washer5E, fridge5E]);
+
+      const result = await searchErrorCodes({ brand: 'Samsung' }, ['5E'], false);
+
+      expect(result.errorCodes).toHaveLength(2);
+      for (const candidate of result.errorCodes) {
+        expect(candidate.trusted).toBe(false);
+        expect(candidate.reason).toMatch(/different things on different appliances/i);
+      }
+      expect(result.errorCodes.map((candidate) => candidate.source.title)).toEqual([
+        washerSource.title,
+        fridgeSource.title,
+      ]);
+      expect(result.errorCodes.map((candidate) => candidate.modelScope)).toEqual(['UNSPECIFIED', 'UNSPECIFIED']);
+      expect(result.note).toMatch(/mean different things on different appliances/i);
+    });
+
+    it('keeps every candidate untrusted when several meanings match the exact scope', async () => {
+      findManyMock.mockResolvedValue([
+        { ...washer5E, modelScope: 'TOP_LOAD' },
+        { ...fridge5E, modelScope: 'TOP_LOAD' },
+      ]);
+
+      const result = await searchErrorCodes({ brand: 'SAMSUNG', modelScope: 'TOP_LOAD' }, ['5E'], false);
+
+      expect(result.errorCodes.every((candidate) => !candidate.trusted)).toBe(true);
+      expect(result.errorCodes.every((candidate) => /different things/i.test(candidate.reason ?? ''))).toBe(true);
+    });
+
+    it('trusts only the approved exact-scope meaning when the scope singles it out', async () => {
+      findManyMock.mockResolvedValue([
+        { ...washer5E, modelScope: 'TOP_LOAD' },
+        { ...fridge5E, modelScope: 'FRENCH_DOOR_BOTTOM_FREEZER' },
+      ]);
+
+      const result = await searchErrorCodes({ brand: 'SAMSUNG', modelScope: 'TOP_LOAD' }, ['5E'], false);
+
+      expect(result.errorCodes[0]).toMatchObject({ id: washer5E.id, trusted: true });
+      expect(result.errorCodes[0]).not.toHaveProperty('reason');
+      expect(result.errorCodes[1]).toMatchObject({ id: fridge5E.id, trusted: false });
+      expect(result.errorCodes[1]?.reason).toMatch(/different things on different appliances/i);
+    });
+
+    it('does not trust an unapproved exact-scope meaning', async () => {
+      findManyMock.mockResolvedValue([
+        { ...washer5E, modelScope: 'TOP_LOAD', reviewStatus: ReviewStatus.UNREVIEWED },
+        fridge5E,
+      ]);
+
+      const result = await searchErrorCodes({ brand: 'SAMSUNG', modelScope: 'TOP_LOAD' }, ['5E'], true);
+
+      expect(result.errorCodes.every((candidate) => !candidate.trusted)).toBe(true);
+      expect(result.note).toMatch(/different things/i);
+      expect(result.note).toMatch(/must not be treated as authoritative/i);
+    });
+  });
+
+  it('does not flag codes with one meaning as ambiguous', async () => {
+    findManyMock.mockResolvedValue([
+      { id: '00000000-0000-4000-8000-000000000031', code: 'FE', meaning: 'Drain issue', modelScope: 'TOP_LOAD', reviewStatus: ReviewStatus.APPROVED, source },
+      { id: '00000000-0000-4000-8000-000000000032', code: 'E1', meaning: 'Inlet issue', modelScope: 'TOP_LOAD', reviewStatus: ReviewStatus.APPROVED, source },
+    ]);
+
+    const result = await searchErrorCodes(context, ['FE', 'E1'], false);
+
+    expect(result.errorCodes.every((candidate) => candidate.trusted)).toBe(true);
+    expect(result.note).toBeUndefined();
   });
 });
 
@@ -155,7 +257,6 @@ describe('getApprovedRepairSequence', () => {
   } = {}) {
     return {
       id: errorCodeId,
-      category: 'WASHING_MACHINE',
       brand: 'TestBrand',
       code: 'FE',
       meaning: 'Drain issue',
@@ -210,22 +311,31 @@ describe('getApprovedRepairSequence', () => {
     expect(result.reason).toMatch(reason);
   });
 
-  it('rejects a code from another appliance category or brand', async () => {
+  it('rejects a code from another brand', async () => {
     findUniqueMock.mockResolvedValue({ ...codeWithSteps(), brand: 'OtherBrand' });
 
     const result = await getApprovedRepairSequence(errorCodeId, context, false);
 
     expect(result.eligible).toBe(false);
+    expect(result.steps).toEqual([]);
     expect(result.reason).toMatch(/not applicable/i);
   });
 
-  it('never returns repair guidance without a trusted category', async () => {
+  it('compares the brand case-insensitively', async () => {
+    findUniqueMock.mockResolvedValue({ ...codeWithSteps(), brand: 'TESTBRAND' });
+
+    const result = await getApprovedRepairSequence(errorCodeId, { ...context, brand: 'testbrand' }, false);
+
+    expect(result.eligible).toBe(true);
+  });
+
+  it('never returns repair guidance without a confirmed scope', async () => {
     findUniqueMock.mockResolvedValue(codeWithSteps());
 
-    const result = await getApprovedRepairSequence(errorCodeId, { ...context, category: null }, true);
+    const result = await getApprovedRepairSequence(errorCodeId, { brand: 'TestBrand' }, true);
 
     expect(result.eligible).toBe(false);
     expect(result.steps).toEqual([]);
-    expect(result.reason).toMatch(/not applicable/i);
+    expect(result.reason).toMatch(/model scope/i);
   });
 });

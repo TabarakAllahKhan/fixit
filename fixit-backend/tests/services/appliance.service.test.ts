@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApplianceCategory, Prisma } from '../../src/generated/prisma/client.js';
+import { Prisma } from '../../src/generated/prisma/client.js';
 import { applianceDtoSelect, toApplianceDto } from '../../src/types/appliance.dto.js';
 import { HttpError } from '../../src/utils/httpError.js';
 import type { CreateApplianceInput, UpdateApplianceInput } from '../../src/validators/appliance.validator.js';
@@ -49,12 +49,11 @@ const updatedAt = new Date('2026-11-20T01:00:00.000Z');
 
 const DTO_KEYS = ['id', 'brand', 'modelNumber', 'createdAt', 'updatedAt'];
 
-// The mocked row deliberately carries the legacy category/nickname columns:
-// raw Prisma records may contain them, but no DTO may expose them.
+// The mocked row deliberately carries the legacy nickname column: raw Prisma
+// records may contain it, but no DTO may expose it.
 const applianceRecord = {
   id: applianceId,
   userId,
-  category: ApplianceCategory.WASHING_MACHINE,
   brand: 'Bosch',
   modelNumber: 'WGG244Z0GB',
   nickname: 'Main washer',
@@ -129,7 +128,7 @@ describe('createAppliance', () => {
     expect(JSON.stringify(result)).not.toContain('must-not-leak');
   });
 
-  it('never exposes the legacy category or nickname columns', async () => {
+  it('never exposes a category or the legacy nickname column', async () => {
     const result = await createAppliance(userId, input);
 
     expect(result).not.toHaveProperty('category');
@@ -141,7 +140,7 @@ describe('createAppliance', () => {
   it('ignores client-supplied id, userId, timestamps and legacy fields', async () => {
     const forged = {
       ...input,
-      category: ApplianceCategory.REFRIGERATOR,
+      category: 'REFRIGERATOR',
       nickname: 'Forged nickname',
       id: foreignApplianceId,
       userId: otherUserId,
@@ -304,7 +303,7 @@ describe('updateAppliance', () => {
   it('never lets server-managed or legacy fields reach Prisma', async () => {
     const forged = {
       brand: 'Updated Brand',
-      category: ApplianceCategory.REFRIGERATOR,
+      category: 'REFRIGERATOR',
       nickname: 'Forged nickname',
       id: foreignApplianceId,
       userId: otherUserId,

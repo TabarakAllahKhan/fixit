@@ -14,15 +14,18 @@ import { colors, fontFamily, homeClassName, radius } from '@/constants/theme';
 
 interface Props {
   onScan: () => void;
-  onAddAppliance: () => void;
+  onEnterDetails: () => void;
 }
 
 const SCAN_DURATION = 2400;
 const SCAN_TOP = 8;
 const SCAN_BOTTOM = 82;
 
-/** Hero with a row-based heading/visual area and two equal action buttons. */
-export function ScanHero({ onScan, onAddAppliance }: Props) {
+/**
+ * Diagnosis entry point: scan the model sticker, or enter the details by hand.
+ * Both paths end in the same diagnosis intake.
+ */
+export function ScanHero({ onScan, onEnterDetails }: Props) {
   const scan = useAnimatedValue(0);
   const [reduceMotion, setReduceMotion] = useState<boolean | null>(null);
 
@@ -96,13 +99,13 @@ export function ScanHero({ onScan, onAddAppliance }: Props) {
       <View style={styles.top}>
         <View style={styles.copy}>
           <Text style={styles.kicker}>DIAGNOSIS</Text>
-          <Text style={styles.title}>Start with an error code.</Text>
+          <Text style={styles.title}>Start with the model sticker.</Text>
           <Text style={styles.subtitle}>
-            Photograph the sticker or display so we can identify the fault.
+            Scan the brand and model, or type them in, then tell us what is wrong.
           </Text>
         </View>
 
-        <View style={styles.viewfinder} accessible accessibilityLabel="Example error code E4">
+        <View style={styles.viewfinder} accessible accessibilityLabel="Model sticker scanning frame">
           {reduceMotion === false && (
             <Animated.View
               pointerEvents="none"
@@ -116,8 +119,8 @@ export function ScanHero({ onScan, onAddAppliance }: Props) {
             <View style={[styles.bracket, styles.bracketTopRight]} />
           </View>
           <View style={styles.viewfinderCenter}>
-            <Text style={styles.code}>E4</Text>
-            <Text style={styles.codeCaption}>ERROR CODE</Text>
+            <Ionicons name="barcode-outline" size={30} color={colors.lime} />
+            <Text style={styles.codeCaption}>MODEL STICKER</Text>
           </View>
           <View style={styles.bracketRow}>
             <View style={[styles.bracket, styles.bracketBottomLeft]} />
@@ -129,24 +132,24 @@ export function ScanHero({ onScan, onAddAppliance }: Props) {
       <View style={styles.actions}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Scan error code"
+          accessibilityLabel="Scan model sticker"
           onPress={onScan}
           className={`${homeClassName.heroAction} ${homeClassName.heroPrimary}`}
           style={({ pressed }) => (pressed ? styles.primaryPressed : undefined)}
         >
           <Ionicons name="scan-outline" size={15} color={colors.ink} />
-          <Text style={styles.primaryActionText}>Scan error code</Text>
+          <Text style={styles.primaryActionText}>Scan model sticker</Text>
         </Pressable>
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Add appliance"
-          onPress={onAddAppliance}
+          accessibilityLabel="Enter details"
+          onPress={onEnterDetails}
           className={`${homeClassName.heroAction} ${homeClassName.heroSecondary}`}
           style={({ pressed }) => (pressed ? styles.secondaryPressed : undefined)}
         >
-          <Ionicons name="add" size={15} color={colors.white} style={styles.actionIcon} />
-          <Text style={styles.secondaryActionText}>Add appliance</Text>
+          <Ionicons name="create-outline" size={15} color={colors.white} style={styles.actionIcon} />
+          <Text style={styles.secondaryActionText}>Enter details</Text>
         </Pressable>
       </View>
     </View>
@@ -209,8 +212,7 @@ const styles = StyleSheet.create({
   bracketTopRight: { borderLeftWidth: 0, borderBottomWidth: 0, borderTopRightRadius: 4 },
   bracketBottomLeft: { borderRightWidth: 0, borderTopWidth: 0, borderBottomLeftRadius: 4 },
   bracketBottomRight: { borderLeftWidth: 0, borderTopWidth: 0, borderBottomRightRadius: 4 },
-  viewfinderCenter: { alignItems: 'center', justifyContent: 'center' },
-  code: { fontFamily: fontFamily.bold, fontSize: 26, lineHeight: 30, color: colors.lime },
+  viewfinderCenter: { alignItems: 'center', justifyContent: 'center', gap: 2 },
   codeCaption: {
     fontFamily: fontFamily.semiBold,
     fontSize: 8,

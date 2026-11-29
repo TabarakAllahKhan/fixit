@@ -55,3 +55,59 @@ describe('createSessionSchema symptom', () => {
     ).toBe(false);
   });
 });
+
+describe('createSessionSchema universal intake (no appliance category)', () => {
+  it.each([
+    ['Dyson V15 vacuum', { brand: 'Dyson', modelNumber: 'V15 Detect', symptom: 'Vacuum pulses on and off' }],
+    ['Philips air fryer', { brand: 'Philips', modelNumber: 'HD9252', errorCode: 'E2', symptom: 'Air fryer stops heating' }],
+    ['Kenwood kettle', { brand: 'Kenwood', symptom: 'Kettle switches off before boiling' }],
+    ['brand with no model number', { brand: 'Haier', symptom: 'Makes a loud noise' }],
+    ['Unicode brand', { brand: 'Électrolux Ünïcode 海尔', symptom: 'Ne démarre pas' }],
+  ])('accepts an arbitrary appliance: %s', (_label, body) => {
+    const parsed = createSessionSchema.safeParse(body);
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.brand).toBe(body.brand);
+  });
+
+  it('strips a client-sent category instead of requiring or storing it', () => {
+    const parsed = createSessionSchema.parse({
+      brand: 'Samsung',
+      symptom: 'Not cooling',
+      category: 'REFRIGERATOR',
+    });
+    expect(parsed).not.toHaveProperty('category');
+    expect(parsed).toEqual({ brand: 'Samsung', symptom: 'Not cooling' });
+  });
+
+  it('treats model number and error code as optional and blank values as null', () => {
+    expect(createSessionSchema.parse({ brand: 'LG', symptom: 'Not draining' })).toEqual({
+      brand: 'LG',
+      symptom: 'Not draining',
+    });
+    expect(
+      createSessionSchema.parse({ brand: 'LG', modelNumber: '   ', errorCode: '', symptom: 'Not draining' }),
+    ).toEqual({ brand: 'LG', modelNumber: null, errorCode: null, symptom: 'Not draining' });
+    expect(
+      createSessionSchema.parse({ brand: 'LG', modelNumber: null, errorCode: null, symptom: 'Not draining' }),
+    ).toEqual({ brand: 'LG', modelNumber: null, errorCode: null, symptom: 'Not draining' });
+  });
+
+  it('rejects a missing or blank symptom', () => {
+    expect(createSessionSchema.safeParse({ brand: 'LG' }).success).toBe(false);
+    expect(createSessionSchema.safeParse({ brand: 'LG', symptom: '   ' }).success).toBe(false);
+  });
+
+  it('rejects a body with neither brand nor applianceId, or a blank brand', () => {
+    expect(createSessionSchema.safeParse({ symptom: 'Not draining' }).success).toBe(false);
+    expect(createSessionSchema.safeParse({ brand: '  ', symptom: 'Not draining' }).success).toBe(false);
+  });
+
+  it('parses manual and OCR-reviewed payloads with the same values to an identical input', () => {
+    // Manual entry, typed by the user.
+    const manual = { brand: 'Bosch', modelNumber: 'WGG244Z0GB', errorCode: 'E18', symptom: 'Not draining' };
+    // Future sticker OCR: extracted values after user review/correction, with
+    // the same shape and the same endpoint (surrounding whitespace from OCR).
+    const ocrReviewed = { brand: ' Bosch ', modelNumber: ' WGG244Z0GB', errorCode: 'E18 ', symptom: 'Not draining\n' };
+    expect(createSessionSchema.parse(ocrReviewed)).toEqual(createSessionSchema.parse(manual));
+  });
+});

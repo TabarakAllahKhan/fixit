@@ -10,7 +10,6 @@ import {
 } from '../../src/services/ai/appliance-identity.js';
 
 const appliance = {
-  category: 'WASHING_MACHINE' as const,
   brand: 'TrustedBrand',
   modelNumber: null,
 };
@@ -40,34 +39,41 @@ describe('trusted appliance identity extraction', () => {
     expect(extractExplicitUserModelNumbers('The model number is TB-100')).toEqual(['TB-100']);
   });
 
-  it('only accepts category-appropriate configuration statements as scope', () => {
-    expect(extractUserModelScopes('It is a top-load washer', 'WASHING_MACHINE')).toEqual([
-      'TOP_LOAD',
-    ]);
-    expect(extractUserModelScopes('It has a French door and bottom freezer', 'REFRIGERATOR')).toEqual([
+  it('extracts configuration scope from USER text without any appliance category', () => {
+    expect(extractUserModelScopes('It is a top-load washer')).toEqual(['TOP_LOAD']);
+    expect(extractUserModelScopes('My front loader stops mid-cycle')).toEqual(['FRONT_LOAD']);
+    expect(extractUserModelScopes('It has a French door and bottom freezer')).toEqual([
       'FRENCH_DOOR_BOTTOM_FREEZER',
     ]);
-    expect(extractUserModelScopes('It is a top-load washer', 'REFRIGERATOR')).toEqual([]);
-    expect(extractUserModelScopes('WW80T3040WW', 'WASHING_MACHINE')).toEqual([]);
-    expect(extractUserModelScopes('It is a top-load washer', null)).toEqual([]);
+    expect(extractUserModelScopes('WW80T3040WW')).toEqual([]);
+    expect(extractUserModelScopes('My Dyson V15 vacuum keeps pulsing')).toEqual([]);
+    expect(extractUserModelScopes('Philips air fryer shows no heat')).toEqual([]);
+  });
+
+  it('returns every scope named in one message so the resolver can flag the conflict', () => {
+    expect(extractUserModelScopes('Is it top-load or front-load? Not sure')).toEqual([
+      'TOP_LOAD',
+      'FRONT_LOAD',
+    ]);
   });
 });
 
 describe('resolveTrustedApplianceIdentity', () => {
-  it('always takes category and brand from the supplied appliance record', () => {
+  it('always takes the brand from the supplied appliance record and has no category', () => {
     const identity = resolve({
-      appliance: { category: 'REFRIGERATOR', brand: 'FreshRecord', modelNumber: null },
-      persisted: { category: 'WASHING_MACHINE', brand: 'OldValue' },
+      appliance: { brand: 'FreshRecord', modelNumber: null },
+      persisted: { brand: 'OldValue' },
       currentUserContent: 'Model WW80T3040WW',
     });
 
-    expect(identity.category).toBe('REFRIGERATOR');
     expect(identity.brand).toBe('FreshRecord');
+    expect(identity).not.toHaveProperty('category');
+    expect(toPersistedTrustedApplianceIdentity(identity)).not.toHaveProperty('category');
   });
 
-  it('resolves category-less appliances from the trusted row and USER messages only', () => {
+  it('resolves any appliance from the trusted row and USER messages only', () => {
     const identity = resolve({
-      appliance: { category: null, brand: 'AnyBrand', modelNumber: 'REGISTERED-2' },
+      appliance: { brand: 'AnyBrand', modelNumber: 'REGISTERED-2' },
       persisted: {
         version: 1,
         modelNumber: 'USER-OLD',
@@ -80,20 +86,48 @@ describe('resolveTrustedApplianceIdentity', () => {
     });
 
     expect(identity).toMatchObject({
-      category: null,
       brand: 'AnyBrand',
       modelNumber: 'REGISTERED-2',
       modelSource: 'APPLIANCE',
-      modelScope: null,
-      scopeSource: null,
-      needsModelScope: true,
+      modelScope: 'TOP_LOAD',
+      scopeSource: 'USER_MESSAGE',
+      needsModelScope: false,
     });
     expect(hasTrustedModel(identity)).toBe(true);
   });
 
-  it('retains model and scope conflicts for category-less appliances', () => {
+  it('parses an identity persisted before category removal', () => {
+    // The persisted shape never carried a category, so pre-existing session
+    // context keeps working without any JSON migration.
+    const persisted = {
+      version: 1,
+      modelNumber: 'WW80T3040WW',
+      modelSource: 'USER_MESSAGE',
+      modelScope: 'FRONT_LOAD',
+      scopeSource: 'USER_MESSAGE',
+    };
+    expect(parsePersistedTrustedApplianceIdentity(persisted)).toEqual(persisted);
+
+    const identity = resolve({ persisted, currentUserContent: 'Still showing the code' });
+    expect(identity).toMatchObject({
+      modelNumber: 'WW80T3040WW',
+      modelSource: 'USER_MESSAGE',
+      modelScope: 'FRONT_LOAD',
+      scopeSource: 'USER_MESSAGE',
+    });
+  });
+
+  it('treats different scopes in one message as a conflict with a null scope', () => {
+    const identity = resolve({ currentUserContent: 'It might be top-load or front-load' });
+
+    expect(identity.modelScope).toBeNull();
+    expect(identity.scopeSource).toBeNull();
+    expect(identity.scopeConflict).toBe(true);
+  });
+
+  it('retains model and scope conflicts', () => {
     const identity = resolve({
-      appliance: { category: null, brand: 'AnyBrand', modelNumber: null },
+      appliance: { brand: 'AnyBrand', modelNumber: null },
       persisted: {
         version: 1,
         modelNumber: null,
@@ -106,7 +140,6 @@ describe('resolveTrustedApplianceIdentity', () => {
       currentUserContent: 'No, the model is WW80T3040BB',
     });
 
-    expect(identity.category).toBeNull();
     expect(identity.modelNumber).toBeNull();
     expect(identity.modelConflict).toBe(true);
     expect(identity.modelScope).toBeNull();
@@ -116,7 +149,7 @@ describe('resolveTrustedApplianceIdentity', () => {
 
   it('gives a registered model absolute precedence over user and persisted claims', () => {
     const identity = resolve({
-      appliance: { category: 'WASHING_MACHINE', brand: 'TrustedBrand', modelNumber: 'REGISTERED-1' },
+      appliance: { brand: 'TrustedBrand', modelNumber: 'REGISTERED-1' },
       persisted: {
         version: 1,
         modelNumber: 'OLD-PERSISTED',
@@ -140,10 +173,10 @@ describe('resolveTrustedApplianceIdentity', () => {
 
   it('uses a changed registered model on the next resolution', () => {
     const first = resolve({
-      appliance: { category: 'WASHING_MACHINE', brand: 'TrustedBrand', modelNumber: 'OLD-MODEL' },
+      appliance: { brand: 'TrustedBrand', modelNumber: 'OLD-MODEL' },
     });
     const second = resolve({
-      appliance: { category: 'WASHING_MACHINE', brand: 'TrustedBrand', modelNumber: 'NEW-MODEL' },
+      appliance: { brand: 'TrustedBrand', modelNumber: 'NEW-MODEL' },
       persisted: toPersistedTrustedApplianceIdentity(first),
     });
 
@@ -153,7 +186,7 @@ describe('resolveTrustedApplianceIdentity', () => {
 
   it('does not promote a stale APPLIANCE-source model after the registered model is cleared', () => {
     const identity = resolve({
-      appliance: { category: 'WASHING_MACHINE', brand: 'TrustedBrand', modelNumber: null },
+      appliance: { brand: 'TrustedBrand', modelNumber: null },
       persisted: {
         version: 1,
         modelNumber: 'OLD-REGISTERED',

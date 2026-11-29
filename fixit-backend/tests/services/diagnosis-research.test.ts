@@ -64,7 +64,7 @@ function session(overrides: Record<string, unknown> = {}) {
     errorCode: 'E24',
     symptom: 'Dishwasher not draining',
     updatedAt: new Date('2026-11-28T00:00:00.000Z'),
-    appliance: { category: null, brand: 'LG', modelNumber: null },
+    appliance: { brand: 'LG', modelNumber: null },
     ...overrides,
   };
 }
@@ -170,7 +170,7 @@ describe('diagnosis research integration', () => {
 
   it('anchors research on a trusted registered model only', async () => {
     prisma.diagnosisSession.findFirst.mockResolvedValue(
-      session({ appliance: { category: null, brand: 'LG', modelNumber: 'LDF5545ST' } }),
+      session({ appliance: { brand: 'LG', modelNumber: 'LDF5545ST' } }),
     );
 
     await send();
@@ -226,7 +226,7 @@ describe('diagnosis research integration', () => {
     const oldKey = buildResearchKey({ brand: 'LG', modelNumber: null, errorCode: 'E24', symptom: 'Dishwasher not draining' })!;
     prisma.diagnosisSession.findFirst.mockResolvedValue(
       session({
-        appliance: { category: null, brand: 'LG', modelNumber: 'LDF5545ST' },
+        appliance: { brand: 'LG', modelNumber: 'LDF5545ST' },
         context: {
           suspectedComponents: [],
           diagnosticFacts: [],
@@ -304,7 +304,7 @@ describe('diagnosis research integration', () => {
     prisma.diagnosisSession.findFirst.mockResolvedValue(
       session({
         symptom: null,
-        appliance: { category: null, brand: 'LG', modelNumber: 'LDF5545ST' },
+        appliance: { brand: 'LG', modelNumber: 'LDF5545ST' },
         context: {
           suspectedComponents: [],
           diagnosticFacts: [],

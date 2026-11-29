@@ -35,6 +35,20 @@ after this document's last full audit. The root `CURRENT_STATUS.md` (operational
 `PROJECT_PLAN.md` (approved behaviour) are the source of truth for that work; sections below
 that predate it describe the earlier state.
 
+**2026-11-29 Phase 2E — appliance category removed, universal intake.** There is no appliance
+category anywhere: enum `ApplianceCategory`, `Appliance.category` and `ErrorCode.category` are
+dropped by `prisma/migrations/20261129120000_remove_appliance_category` (file only until it is
+applied with approval; see `CURRENT_STATUS.md` for per-database state). `ErrorCode` is unique
+on `(brand, code, modelScope, sourceId)`. `searchErrorCodes()` matches brand
+case-insensitively + code; codes with different meanings for one brand come back untrusted with
+a note unless an approved exact-scope match leaves a single meaning. `TrustedApplianceIdentity`
+has no category; scope vocabulary (`TOP_LOAD`, `FRONT_LOAD`, `FRENCH_DOOR_BOTTOM_FREEZER`) is
+appliance-agnostic. The prompt asks Gemini to infer the kind of appliance as an unverified
+assumption and adds a "User-entered intake (user-authored, unverified)" block with the
+session's persisted `errorCode` and `symptom`. `POST /diagnosis` is the single intake contract
+(brand required on the inline path, model number / error code optional, symptom required;
+unknown keys such as `category` are stripped). `SafetyCategory` is unrelated and unchanged.
+
 ## 2. Stack
 
 | Concern        | Choice                                                              |
@@ -273,22 +287,27 @@ KnowledgeSource 1─* ErrorCode / RepairStep
 | ------------------- | -------------------------------- | --------------- |
 | `User`              | Owner of all data and login account | `email` + `username` unique and stored lowercase; `passwordHash` bcrypt only; `updatedAt` |
 | `RefreshToken`      | Rotatable login session / token family | `familyId` shared across rotations, `tokenHash` unique (SHA-256), `expiresAt`, optional `revokedAt`; cascades with user |
-| `Appliance`         | Saved machine                    | `category` + `brand` required; `modelNumber`, `nickname` optional; cascade with user; sessions use `ON DELETE SET NULL` (verified live in Phase 10A.4) |
+| `Appliance`         | Saved appliance (any type)       | `brand` required; `modelNumber`, legacy `nickname` optional; **no category/type column** (removed by `20261129120000_remove_appliance_category`); cascade with user; sessions use `ON DELETE SET NULL` (verified live in Phase 10A.4) |
 | `KnowledgeSource`   | Provenance of knowledge          | `kind`: MANUAL / MANUFACTURER_PAGE / OTHER / TEST_FIXTURE; `Restrict` delete |
-| `ErrorCode`         | What a code means                | Unique `(category, brand, code, modelScope)`; `modelScope` required, `"UNSPECIFIED"` when unknown; source required, `Restrict` |
+| `ErrorCode`         | What a code means                | Unique `(brand, code, modelScope, sourceId)` (the same brand + code may mean different things on different appliances; the source keeps them apart); `modelScope` required, `"UNSPECIFIED"` when unknown; source required (non-null), `Restrict` |
 | `RepairStep`        | One safe action                  | `safetyClass`: USER_SAFE / TECHNICIAN_ONLY; `difficulty` nullable |
 | `ErrorCodeRepairStep` | Ordered steps per code         | PK `(errorCodeId, repairStepId)`, unique `(errorCodeId, position)`; own `reviewStatus` |
 | `DiagnosisSession`  | One troubleshooting conversation | `applianceId` nullable (`SetNull`), `errorCodeId` nullable (`Restrict`), `status` OPEN/COMPLETED/ABANDONED (`ABANDONED` has no endpoint), `verdict` nullable, server-managed `fixConfirmationChallengeId` / `fixConfirmationIssuedAt` / `fixConfirmationExpiresAt` nullable; `context Json?` holds backend-validated cross-turn state |
 | `Message`           | Chat turn                        | `role` USER/ASSISTANT, cascade with session; `clientRequestId` UUID idempotency key, `metadata Json?` for validated assistant-turn payload; unique `(sessionId, clientRequestId, role)` |
 
-Enums: `ApplianceCategory` (WASHING_MACHINE, REFRIGERATOR), `SourceKind`, `ReviewStatus`,
-`SafetyClass`, `Difficulty`, `SessionStatus`, `Verdict`
-(FIXED, NEEDS_PART, TECHNICIAN_REQUIRED, UNRESOLVED), `MessageRole`.
+Enums: `SourceKind`, `ReviewStatus`, `SafetyClass`, `Difficulty`, `SessionStatus`, `Verdict`
+(FIXED, NEEDS_PART, TECHNICIAN_REQUIRED, UNRESOLVED), `MessageRole`. The former
+`ApplianceCategory` enum is dropped by `20261129120000_remove_appliance_category` (it still
+appears in the historical `init` migration, which is never edited).
+
+Migrations (7): `init`, `add_user_auth`, `add_refresh_token_family`,
+`verdict_pending_confirmation`, `ai_diagnosis_metadata`, `general_appliance_diagnosis_input`,
+`remove_appliance_category`. The DB smoke test expects **seven** finished migrations.
 
 A fifth migration artifact, `20261119120000_ai_diagnosis_metadata`, adds
 `DiagnosisSession.context`, `Message.clientRequestId`, `Message.metadata`, and the unique
-`(sessionId, clientRequestId, role)` index. The isolated DB smoke test expects **five**
-finished migrations. Do not apply this or any migration to production; only the approved
+`(sessionId, clientRequestId, role)` index. (The smoke-test count is now seven; see above.)
+Do not apply this or any migration to production; only the approved
 `fixit-test` host allowlist may be used by DB tests.
 
 ### Invariants that live in code, not the DB
@@ -305,7 +324,7 @@ finished migrations. Do not apply this or any migration to production; only the 
   general runtime/editing module does not exist yet.
 - All AI/tool output (Gemini diagnosis and optional Groq parts) is advisory. Backend code validates tool args/results with Zod,
   resolves manufacturer codes to internal UUIDs with a fresh trusted `searchErrorCodes()`
-  lookup scoped by category/brand/model, and never accepts an internal `errorCodeId` from
+  lookup scoped by brand (case-insensitive) and exact model scope, and never accepts an internal `errorCodeId` from
   the model. The 36-character repair-code bound is enforced in both the tool schema and Zod.
 - Provider calls stay outside Prisma transactions; only the validated orchestrator result is
   persisted in the existing turn transaction.
@@ -532,7 +551,7 @@ Current gaps and unverified items, roughly in dependency order:
 1. **AI appliance identity hardening is the next planned backend gap (Phase 10B, PENDING).**
    Authenticated Appliance CRUD is now IMPLEMENTED, TESTED (DB-free and isolated DB), manually
    verified by the user, and APPROVED BY USER through Phases 10A.1–10A.4. The Prisma `Appliance`
-   model (`category`, `brand`, optional `modelNumber`/`nickname`) is exposed through five
+   model (`brand`, optional `modelNumber`; the category column was later removed) is exposed through five
    owner-scoped routes with explicit validators/DTOs and real DB integration coverage. No
    Phase 10B work has started.
 2. **OCR and image upload are ABSENT.** `src/services/appliance-scan.service.ts` is an empty
@@ -886,6 +905,11 @@ or frontend/OCR work was performed.
 - `src/validators/diagnosis.validator.ts` — exported the existing `paginationSchema` (one-line
   change plus a comment) so appliance list validation reuses the same defaults and bounds
   without a second pagination implementation.
+
+> **Superseded (historical record).** Category was later removed from the appliance API
+> (Phase 1, `e0f54d7`) and from the schema (`20261129120000_remove_appliance_category`).
+> Today create requires only `brand`; a client-sent `category` is stripped like any unknown
+> key, and the DTO exposes `id`, `brand`, `modelNumber`, `createdAt`, `updatedAt`.
 
 **Validator design:** create requires a `category` constrained by the generated Prisma
 `ApplianceCategory` enum and a trimmed `brand` of 1–120 characters; optional/nullable
@@ -1796,8 +1820,9 @@ has been run.
 - Model output remains advisory. Backend code alone controls verdicts, repair steps, citations,
   parts compatibility, confirmation challenges, idempotent persistence, and completion.
 - Manufacturer `errorCode` is a human-readable code bounded to 36 characters. The backend
-  resolves it with a fresh trusted `searchErrorCodes()` call scoped by category/brand/model and
-  never copies a model-supplied UUID into `errorCodeId`.
+  resolves it with a fresh trusted `searchErrorCodes()` call scoped by brand (case-insensitive)
+  and exact model scope, accepts only a single unambiguous trusted match, and never copies a
+  model-supplied UUID into `errorCodeId`.
 - Never mark a phase `APPROVED BY USER` without explicit user approval; never infer that
   approval of one phase authorizes the next.
 - Documentation-only tasks must not change source, schema, tests, config, database records, or

@@ -228,7 +228,7 @@ async function performSendMessage(
       errorCode: true,
       symptom: true,
       updatedAt: true,
-      appliance: { select: { category: true, brand: true, modelNumber: true } },
+      appliance: { select: { brand: true, modelNumber: true } },
     },
   });
 
@@ -283,7 +283,6 @@ async function performSendMessage(
 
   const knowledge = await searchErrorCodes(
     {
-      category: identity.category,
       brand: identity.brand,
       modelScope: identity.modelScope ?? undefined,
     },
@@ -322,6 +321,7 @@ async function performSendMessage(
     history,
     restrictionUserHistory,
     sessionErrorCode: session.errorCode,
+    sessionSymptom: session.symptom,
     userContent: input.content,
     knowledge,
     includeUnreviewed: env.ALLOW_UNREVIEWED_KNOWLEDGE,

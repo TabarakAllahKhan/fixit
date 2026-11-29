@@ -2,7 +2,7 @@ import request from 'supertest';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { app } from '../../src/app.js';
 import { prisma } from '../../src/config/prisma.js';
-import { ApplianceCategory, MessageRole, SessionStatus } from '../../src/generated/prisma/client.js';
+import { MessageRole, SessionStatus } from '../../src/generated/prisma/client.js';
 import { resetRateLimits } from '../../src/middleware/rateLimit.js';
 import {
   createAppliance,
@@ -22,7 +22,7 @@ import { createTestUser, deleteTestUsers, disconnectTestPrisma, expectNoFields, 
 const createdUserIds: string[] = [];
 
 const APPLIANCE_DTO_KEYS = ['id', 'brand', 'modelNumber', 'createdAt', 'updatedAt'];
-// Legacy columns still exist in the database but are not part of the API.
+// nickname is a legacy column; category no longer exists. Neither is in the API.
 const HIDDEN_APPLIANCE_FIELDS = ['userId', 'category', 'nickname'];
 
 beforeEach(() => {
@@ -76,7 +76,7 @@ describe('appliance create and persistence', () => {
     // fields cannot reach Prisma even when the validator is bypassed.
     const input = {
       brand: 'Bosch',
-      category: ApplianceCategory.WASHING_MACHINE,
+      category: 'WASHING_MACHINE',
       nickname: 'Forged nickname',
       id: forgedId,
       userId: forgedUserId,
@@ -96,7 +96,7 @@ describe('appliance create and persistence', () => {
     const stored = await prisma.appliance.findUniqueOrThrow({ where: { id: created.id } });
     expect(stored.id).toBe(created.id);
     expect(stored.userId).toBe(user.id);
-    expect(stored.category).toBeNull();
+    expect(stored).not.toHaveProperty('category');
     expect(stored.modelNumber).toBeNull();
     expect(stored.nickname).toBeNull();
     expect(stored.createdAt.toISOString()).toBe(created.createdAt.toISOString());
@@ -118,17 +118,16 @@ describe('appliance create and persistence', () => {
 
     const stored = await prisma.appliance.findUniqueOrThrow({ where: { id: created.id } });
     expect(stored.userId).toBe(user.id);
-    expect(stored.category).toBeNull();
+    expect(stored).not.toHaveProperty('category');
     expect(stored.modelNumber).toBe('RB37');
     expect(stored.nickname).toBeNull();
   });
 
-  it('keeps legacy category and nickname intact while omitting them from the DTO', async () => {
+  it('keeps the legacy nickname intact while omitting it from the DTO', async () => {
     const { user } = await newUser();
     const legacy = await prisma.appliance.create({
       data: {
         userId: user.id,
-        category: ApplianceCategory.WASHING_MACHINE,
         brand: 'Legacy washer',
         modelNumber: 'W1',
         nickname: 'Main washer',
@@ -146,7 +145,6 @@ describe('appliance create and persistence', () => {
     expect(updated.modelNumber).toBe('W1');
 
     const stored = await prisma.appliance.findUniqueOrThrow({ where: { id: legacy.id } });
-    expect(stored.category).toBe(ApplianceCategory.WASHING_MACHINE);
     expect(stored.nickname).toBe('Main washer');
     expect(stored.brand).toBe('Renamed washer');
     expect(stored.modelNumber).toBe('W1');
@@ -306,7 +304,7 @@ describe('appliance update behaviour', () => {
 
     const stored = await prisma.appliance.findUniqueOrThrow({ where: { id: created.id } });
     expect(stored).toMatchObject({ brand: 'New brand', modelNumber: 'New-model' });
-    expect(stored.category).toBeNull();
+    expect(stored).not.toHaveProperty('category');
     expect(stored.nickname).toBeNull();
     expect(stored.createdAt.toISOString()).toBe(before.createdAt.toISOString());
     expect(stored.updatedAt.getTime()).toBeGreaterThan(oldUpdatedAt.getTime());
@@ -396,7 +394,7 @@ describe('appliance HTTP routes with the real database', () => {
       .send({
         brand: '  Bosch  ',
         modelNumber: '',
-        category: ApplianceCategory.WASHING_MACHINE,
+        category: 'WASHING_MACHINE',
         nickname: '  Main washer  ',
         id: forgedId,
         userId: '00000000-0000-7000-8000-0000000000aa',
@@ -410,7 +408,7 @@ describe('appliance HTTP routes with the real database', () => {
 
     const stored = await prisma.appliance.findUniqueOrThrow({ where: { id: created.id as string } });
     expect(stored.userId).toBe(user.id);
-    expect(stored.category).toBeNull();
+    expect(stored).not.toHaveProperty('category');
     expect(stored.nickname).toBeNull();
 
     const listResponse = await request(app)
@@ -432,7 +430,7 @@ describe('appliance HTTP routes with the real database', () => {
       .set('Authorization', auth)
       .send({
         brand: '  Samsung  ',
-        category: ApplianceCategory.REFRIGERATOR,
+        category: 'REFRIGERATOR',
         nickname: 'Laundry',
         userId: 'forged-user-id',
         id: forgedId,
@@ -444,7 +442,7 @@ describe('appliance HTTP routes with the real database', () => {
     expect(patchedDto).toMatchObject({ brand: 'Samsung', modelNumber: null });
     const patched = await prisma.appliance.findUniqueOrThrow({ where: { id: created.id as string } });
     expect(patched.brand).toBe('Samsung');
-    expect(patched.category).toBeNull();
+    expect(patched).not.toHaveProperty('category');
     expect(patched.nickname).toBeNull();
 
     const deleteResponse = await request(app)

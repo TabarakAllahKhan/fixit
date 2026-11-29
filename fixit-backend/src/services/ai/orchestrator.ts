@@ -86,6 +86,10 @@ export type OrchestratorInput = {
   // The session's persisted, user-entered error code (I4: trusted KB
   // error-code evidence must come from it or from the user's own messages).
   sessionErrorCode?: string | null;
+  // The session's persisted, user-entered symptom from intake. Passed to the
+  // prompt as user-authored, unverified context so it survives after the first
+  // message leaves the bounded history.
+  sessionSymptom?: string | null;
 };
 
 // The restricted follow-up window for this turn (see safety.ts).
@@ -189,7 +193,7 @@ type ErrorCodeResolution =
 
 // errorCodeId is an internal database identifier and is never accepted from the
 // model. The model supplies a manufacturer code; the backend performs a fresh
-// knowledge search with the appliance's own category, brand and model scope, so
+// knowledge search with the appliance's own brand and model scope, so
 // a code returned by search_error_codes is resolvable even when it was not
 // present in the precomputed prompt knowledge. `trusted` means approved with
 // an exact scope match. Only a single unambiguous trusted match may be used.
@@ -200,7 +204,6 @@ async function resolveErrorCodeId(
   const normalized = errorCode.trim().toUpperCase();
   const knowledge = await searchErrorCodes(
     {
-      category: input.identity.category,
       brand: input.identity.brand,
       modelScope: input.identity.modelScope ?? undefined,
     },
@@ -1135,7 +1138,6 @@ async function executeTool(
     const codes = parsed.codes?.length ? parsed.codes : extractCandidateCodes(allConversationText(input));
     const knowledge = await searchErrorCodes(
       {
-        category: input.identity.category,
         brand: input.identity.brand,
         modelScope: input.identity.modelScope ?? undefined,
       },
@@ -1157,7 +1159,6 @@ async function executeTool(
       sequence = await getApprovedRepairSequence(
         resolved.id,
         {
-          category: input.identity.category,
           brand: input.identity.brand,
           modelScope: input.identity.modelScope ?? undefined,
         } satisfies KnowledgeApplianceContext,

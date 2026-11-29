@@ -107,6 +107,42 @@ describe('createSession', () => {
     expect(prisma.message.create).toHaveBeenCalledTimes(1);
   });
 
+  it('creates a session from brand + symptom only, with no category, model or error code', async () => {
+    await createSession(
+      userId,
+      createSessionSchema.parse({ brand: 'Kenwood', symptom: 'Kettle switches off before boiling' }),
+    );
+
+    expect(prisma.appliance.create).toHaveBeenCalledWith({
+      data: { userId, brand: 'Kenwood', modelNumber: null },
+      select: { id: true },
+    });
+    expect(prisma.diagnosisSession.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { userId, applianceId, symptom: 'Kettle switches off before boiling', errorCode: null },
+      }),
+    );
+    expect(prisma.message.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ content: 'Kettle switches off before boiling' }) }),
+    );
+  });
+
+  it.each([
+    ['Dyson vacuum', { brand: 'Dyson', modelNumber: 'V15 Detect', errorCode: 'E2', symptom: 'Pulses on and off' }],
+    ['Philips air fryer', { brand: 'Philips', modelNumber: 'HD9252', errorCode: null, symptom: 'Stops heating' }],
+  ])('creates a session for an unusual appliance with all fields: %s', async (_label, body) => {
+    await createSession(userId, createSessionSchema.parse({ ...body, category: 'WASHING_MACHINE' }));
+
+    const applianceData = prisma.appliance.create.mock.calls[0]![0].data;
+    expect(applianceData).toEqual({ userId, brand: body.brand, modelNumber: body.modelNumber });
+    expect(applianceData).not.toHaveProperty('category');
+    expect(prisma.diagnosisSession.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { userId, applianceId, symptom: body.symptom, errorCode: body.errorCode },
+      }),
+    );
+  });
+
   it('stores a null error code when the optional clue is omitted', async () => {
     await createSession(userId, createSessionSchema.parse({ applianceId, symptom: 'Not draining' }));
 

@@ -1,13 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
-import {
-  attachApplianceNames,
-  extractErrorCode,
-  listAppliances,
-  listDiagnosisSessions,
-  listSessionMessages,
-} from '@/lib/home-api';
+import { attachApplianceNames, listAppliances, listDiagnosisSessions } from '@/lib/home-api';
 import { getErrorMessage } from '@/lib/home-presentation';
 import type { Appliance, DiagnosisSummary } from '@/types/home';
 
@@ -58,23 +52,8 @@ export function useHomeData() {
           return;
         }
 
-        const withNames = attachApplianceNames(sessionResult.value.items, applianceItems);
-        const summaries = await Promise.all(
-          withNames.map(async (session) => {
-            // A missing code is legitimate; an individual message failure must
-            // not blank the whole recent list.
-            let errorCode: string | null = null;
-            try {
-              const messages = await listSessionMessages(token, session.id);
-              errorCode = extractErrorCode(session, messages.items[0]?.content ?? null);
-            } catch {
-              errorCode = null;
-            }
-            return { ...session, errorCode } satisfies DiagnosisSummary;
-          }),
-        );
-
-        if (!active) return;
+        // Each session already carries its persisted, user-entered errorCode.
+        const summaries: DiagnosisSummary[] = attachApplianceNames(sessionResult.value.items, applianceItems);
         setDiagnoses({ items: summaries, loading: false, error: null });
       })();
 

@@ -5,7 +5,7 @@ import { emptyDiagnosisContext } from '../../src/validators/ai.validator.js';
 
 function identity(overrides: Partial<Parameters<typeof resolveTrustedApplianceIdentity>[0]> = {}) {
   return resolveTrustedApplianceIdentity({
-    appliance: { category: 'WASHING_MACHINE', brand: 'TrustedBrand', modelNumber: null },
+    appliance: { brand: 'TrustedBrand', modelNumber: null },
     userMessages: [],
     currentUserContent: '',
     ...overrides,
@@ -16,12 +16,58 @@ describe('buildDiagnosisPrompt identity separation', () => {
   it('tells the model that only the trusted identity block is authoritative', () => {
     expect(SYSTEM_PROMPT).toMatch(/trusted appliance identity block/i);
     expect(SYSTEM_PROMPT).toMatch(/advisory diagnostic context/i);
-    expect(SYSTEM_PROMPT).toMatch(/never invent or infer a category, brand, model or configuration/i);
+    expect(SYSTEM_PROMPT).toMatch(/never invent or infer a brand, model or configuration/i);
     expect(SYSTEM_PROMPT).toMatch(/household appliances/i);
-    expect(SYSTEM_PROMPT).toMatch(/when the category is null/i);
     expect(SYSTEM_PROMPT).toMatch(/reply and outcome are mandatory/i);
     expect(SYSTEM_PROMPT).toMatch(/omit optional fields/i);
     expect(SYSTEM_PROMPT).toMatch(/never claim a part is VERIFIED compatible/i);
+  });
+
+  it('asks the model to infer the appliance type only as an unverified working assumption', () => {
+    expect(SYSTEM_PROMPT).toMatch(/There is no appliance-type field/);
+    expect(SYSTEM_PROMPT).toMatch(/Infer the likely kind of appliance/i);
+    expect(SYSTEM_PROMPT).toMatch(/ask one question to confirm it/i);
+    expect(SYSTEM_PROMPT).toMatch(/unverified working assumption, never a confirmed fact/i);
+    expect(SYSTEM_PROMPT).toMatch(
+      /never use it to claim model-specific facts, error-code meanings, procedures, parts or compatibility/i,
+    );
+    // No obsolete appliance-category instruction remains.
+    expect(SYSTEM_PROMPT).not.toMatch(/category/i);
+  });
+
+  it('carries the persisted user-entered error code and symptom in a labelled unverified block', () => {
+    const prompt = buildDiagnosisPrompt({
+      identity: identity(),
+      context: emptyDiagnosisContext(),
+      history: [],
+      userContent: 'What next?',
+      knowledge: { unverified: false, errorCodes: [], repairSteps: [] },
+      sessionErrorCode: 'E21',
+      sessionSymptom: 'Philips air fryer stops heating after 5 minutes',
+    });
+    const intake = prompt.systemInstruction
+      .split('\n\n')
+      .find((block) => block.startsWith('User-entered intake (user-authored, unverified)'));
+    expect(intake).toContain('"errorCode":"E21"');
+    expect(intake).toContain('Philips air fryer stops heating after 5 minutes');
+    // Intake is never part of the trusted identity block.
+    const trusted = prompt.systemInstruction.split('\n\n').find((block) => block.includes('Trusted appliance identity'));
+    expect(trusted).not.toContain('E21');
+    expect(trusted).not.toContain('air fryer');
+  });
+
+  it('reports a missing intake error code and symptom as null', () => {
+    const prompt = buildDiagnosisPrompt({
+      identity: identity(),
+      context: emptyDiagnosisContext(),
+      history: [],
+      userContent: 'Hello',
+      knowledge: { unverified: false, errorCodes: [], repairSteps: [] },
+    });
+    const intake = prompt.systemInstruction
+      .split('\n\n')
+      .find((block) => block.startsWith('User-entered intake'));
+    expect(intake).toContain('{"errorCode":null,"symptom":null}');
   });
 
   it('treats research as untrusted, tiered evidence and forbids unsupported manufacturer claims', () => {
@@ -155,10 +201,10 @@ describe('buildDiagnosisPrompt identity separation', () => {
     expect(trusted).not.toContain('TOP_LOAD');
   });
 
-  it('reports a null category without deriving scope from user text', () => {
+  it('sends a trusted identity without any category field', () => {
     const prompt = buildDiagnosisPrompt({
       identity: identity({
-        appliance: { category: null, brand: 'AnyBrand', modelNumber: 'MODEL-1' },
+        appliance: { brand: 'AnyBrand', modelNumber: 'MODEL-1' },
         currentUserContent: 'It is a top-load washer, model MODEL-1',
       }),
       context: emptyDiagnosisContext(),
@@ -170,10 +216,9 @@ describe('buildDiagnosisPrompt identity separation', () => {
     const trusted = prompt.systemInstruction.split('\n\n').find((block) =>
       block.includes('Trusted appliance identity'),
     );
-    expect(trusted).toContain('"category":null');
+    expect(trusted).not.toContain('category');
     expect(trusted).toContain('"modelNumber":"MODEL-1"');
-    expect(trusted).toContain('"modelScope":null');
-    expect(trusted).not.toContain('TOP_LOAD');
+    expect(trusted).toContain('"modelScope":"TOP_LOAD"');
   });
 
   it('bounds history and places the current user turn last', () => {

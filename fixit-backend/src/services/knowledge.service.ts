@@ -1,6 +1,5 @@
 import { prisma } from '../config/prisma.js';
 import { ReviewStatus, SafetyClass } from '../generated/prisma/client.js';
-import type { ApplianceCategory } from '../generated/prisma/enums.js';
 import type {
   CitationDto,
   KnowledgeDto,
@@ -11,10 +10,10 @@ import type {
 // This service retrieves rows and applies approval/scope/safety rules; prompts
 // never grant those permissions to the model.
 
+// Knowledge is scoped by brand (case-insensitive), error code and exact model
+// scope. There is no appliance type: a brand + code match alone never
+// establishes which appliance the user has.
 export type KnowledgeApplianceContext = {
-  // Legacy category on a trusted appliance row. Null means no reliable
-  // category match is available, not "any category".
-  category: ApplianceCategory | null;
   brand: string;
   modelScope?: 'UNSPECIFIED' | 'TOP_LOAD' | 'FRONT_LOAD' | 'FRENCH_DOOR_BOTTOM_FREEZER';
 };
@@ -62,18 +61,6 @@ export async function searchErrorCodes(
   codes: readonly string[],
   includeUnreviewed: boolean,
 ): Promise<KnowledgeDto> {
-  // UNSPECIFIED is not a wildcard here either: without a trusted category no
-  // category-specific candidates can be returned. Approval, model-scope and
-  // USER_SAFE checks below remain unchanged.
-  if (!context.category) {
-    return {
-      unverified: false,
-      errorCodes: [],
-      repairSteps: [],
-      note: 'No trusted appliance category is available; no category-specific knowledge was searched.',
-    };
-  }
-
   const uniqueCodes = [...new Set(codes.map((code) => code.trim().toUpperCase()).filter(Boolean))].slice(0, 8);
   if (uniqueCodes.length === 0) {
     return { unverified: false, errorCodes: [], repairSteps: [], note: 'No error-code clue was found.' };
@@ -81,8 +68,9 @@ export async function searchErrorCodes(
 
   const rows = await prisma.errorCode.findMany({
     where: {
-      category: context.category,
-      brand: context.brand,
+      // Users type brands in any case ("Samsung"); seeded rows are stored
+      // uppercase ("SAMSUNG"). Matching ignores case only, never spelling.
+      brand: { equals: context.brand, mode: 'insensitive' },
       // Codes are normalized to uppercase above, while seeded codes such as
       // dC/UE may be stored mixed-case. Case-insensitive lookup keeps that
       // normalization consistent without changing approval or scope rules.
@@ -97,16 +85,32 @@ export async function searchErrorCodes(
   });
 
   const unverified = rows.some((row) => row.reviewStatus !== ReviewStatus.APPROVED);
+
+  // The same brand + code can mean different things on different appliances
+  // (e.g. a Samsung washer and a Samsung fridge). Base trust is unchanged:
+  // APPROVED with an exact model-scope match. When a code has several
+  // meanings, only an exact-scope match that leaves a single meaning can stay
+  // trusted; every other candidate is explicitly untrusted and explained.
+  const baseTrust = (row: (typeof rows)[number]): boolean =>
+    row.reviewStatus === ReviewStatus.APPROVED &&
+    Boolean(context.modelScope) &&
+    row.modelScope === context.modelScope;
+  const ambiguity = classifyAmbiguousCodes(rows, baseTrust);
+
   const errorCodes = rows.map((row) => {
     const exactScopeMatch = Boolean(context.modelScope) && row.modelScope === context.modelScope;
-    const trusted = row.reviewStatus === ReviewStatus.APPROVED && exactScopeMatch;
+    const codeAmbiguity = ambiguity.get(normalizeCode(row.code));
+    const trusted = baseTrust(row) && codeAmbiguity !== 'UNRESOLVED';
     let reason: string | undefined;
     if (row.modelScope === 'UNSPECIFIED') {
       reason = 'Applicability is unspecified; this code cannot be used as authoritative guidance.';
     } else if (!exactScopeMatch) {
       reason = 'The appliance configuration is not confirmed to match this code’s model scope.';
-    } else if (!trusted) {
+    } else if (!baseTrust(row)) {
       reason = 'This knowledge entry is unverified.';
+    }
+    if (codeAmbiguity && !trusted) {
+      reason = reason ? `${AMBIGUOUS_CODE_REASON} ${reason}` : AMBIGUOUS_CODE_REASON;
     }
 
     return {
@@ -120,14 +124,54 @@ export async function searchErrorCodes(
     };
   });
 
+  const notes = [
+    ...(ambiguity.size > 0 ? [AMBIGUOUS_CODE_NOTE] : []),
+    ...(unverified ? ['Development-only unverified knowledge is included and must not be treated as authoritative.'] : []),
+  ];
+
   return {
     unverified,
     errorCodes,
     repairSteps: [],
-    note: unverified
-      ? 'Development-only unverified knowledge is included and must not be treated as authoritative.'
-      : undefined,
+    note: notes.length > 0 ? notes.join(' ') : undefined,
   };
+}
+
+const AMBIGUOUS_CODE_REASON =
+  'This code means different things on different appliances from this brand; it is not confirmed to apply to this appliance.';
+const AMBIGUOUS_CODE_NOTE =
+  'Some codes mean different things on different appliances from this brand. Untrusted candidates are possibilities only: do not state their meaning or steps as fact; ask the user to confirm what kind of appliance it is or which meaning matches what they see.';
+
+function normalizeCode(code: string): string {
+  return code.trim().toUpperCase();
+}
+
+function normalizeMeaning(meaning: string): string {
+  return meaning.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+// Returns, for each code that has more than one distinct meaning:
+// - 'RESOLVED' when exactly one meaning is backed by base-trusted rows (the
+//   exact model scope singles out one appliance), so those rows stay trusted;
+// - 'UNRESOLVED' when zero or several meanings are backed by trusted rows, so
+//   every candidate for that code is untrusted.
+function classifyAmbiguousCodes<T extends { code: string; meaning: string }>(
+  rows: readonly T[],
+  baseTrust: (row: T) => boolean,
+): Map<string, 'RESOLVED' | 'UNRESOLVED'> {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const key = normalizeCode(row.code);
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  const result = new Map<string, 'RESOLVED' | 'UNRESOLVED'>();
+  for (const [code, group] of groups) {
+    const meanings = new Set(group.map((row) => normalizeMeaning(row.meaning)));
+    if (meanings.size < 2) continue;
+    const trustedMeanings = new Set(group.filter(baseTrust).map((row) => normalizeMeaning(row.meaning)));
+    result.set(code, trustedMeanings.size === 1 ? 'RESOLVED' : 'UNRESOLVED');
+  }
+  return result;
 }
 
 export async function getApprovedRepairSequence(
@@ -146,7 +190,9 @@ export async function getApprovedRepairSequence(
     },
   });
 
-  if (!code || !context.category || code.category !== context.category || code.brand !== context.brand) {
+  // Brand comparison ignores case only, matching searchErrorCodes. Callers
+  // resolve errorCodeId through a single unambiguous trusted match first.
+  if (!code || code.brand.trim().toUpperCase() !== context.brand.trim().toUpperCase()) {
     return { eligible: false, reason: 'The error code is not applicable to this appliance.', steps: [] };
   }
 

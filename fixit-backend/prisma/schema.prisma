@@ -36,20 +36,14 @@ model RefreshToken {
   @@index([familyId])
 }
 
-enum ApplianceCategory {
-  WASHING_MACHINE
-  REFRIGERATOR
-}
-
+// Appliances of any type are supported. There is deliberately no appliance
+// type/category column: the AI infers the likely kind of appliance from the
+// user's description as an unverified working assumption.
 model Appliance {
   id                String             @id @default(uuid(7)) @db.Uuid
   user              User               @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
   userId            String             @db.Uuid
   diagnosisSessions DiagnosisSession[]
-  // Legacy categories are retained for existing rows; new appliances are not
-  // assigned a category. Category-specific knowledge is only used when a
-  // trusted category is actually present.
-  category          ApplianceCategory?
   brand             String
   modelNumber       String?
   // Legacy column: no longer written or exposed by the application.
@@ -92,7 +86,6 @@ model ErrorCode {
   sourceId          String                @db.Uuid
   diagnosisSessions DiagnosisSession[]
   repairStepLinks   ErrorCodeRepairStep[]
-  category          ApplianceCategory
   brand             String
   code              String
   modelScope        String // Required; use UNSPECIFIED when model applicability is unknown
@@ -101,7 +94,10 @@ model ErrorCode {
   createdAt         DateTime              @default(now())
   updatedAt         DateTime              @updatedAt
 
-  @@unique([category, brand, code, modelScope])
+  // The same brand and code can mean different things on different appliances
+  // (for example a washer and a fridge). The source distinguishes them; lookup
+  // treats differing meanings for one brand + code as ambiguous.
+  @@unique([brand, code, modelScope, sourceId])
   @@index([sourceId])
 }
 

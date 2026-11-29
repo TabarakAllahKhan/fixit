@@ -74,18 +74,19 @@ describe('appliance OpenAPI request schemas', () => {
     expect(Object.keys(create.properties).sort()).toEqual(['brand', 'modelNumber']);
     expect(create.properties.category).toBeUndefined();
     expect(create.properties.nickname).toBeUndefined();
-    expect(create.description).toMatch(/category, nickname, id, userId and timestamps are not accepted/i);
+    // The validator strips unknown keys (it does not reject them); the docs say so.
+    expect(create.description).toMatch(/unknown keys \(for example category, nickname, id, userId and timestamps\) are stripped/i);
     expect(create.properties.brand.minLength).toBe(1);
     expect(create.properties.brand.maxLength).toBe(120);
     expect(create.properties.modelNumber).toMatchObject({ type: 'string', nullable: true, maxLength: 80 });
   });
 
-  it('keeps ApplianceCategory only as a documented legacy enum', () => {
-    const legacy = schema('ApplianceCategory');
-    expect(legacy.enum).toEqual(['WASHING_MACHINE', 'REFRIGERATOR']);
-    expect(legacy.description).toMatch(/legacy/i);
-    for (const name of ['ApplianceDto', 'CreateApplianceRequest', 'UpdateApplianceRequest']) {
-      expect(JSON.stringify(schema(name))).not.toContain('#/components/schemas/ApplianceCategory');
+  it('has no ApplianceCategory schema and no category property anywhere', () => {
+    expect(spec.components.schemas.ApplianceCategory).toBeUndefined();
+    expect(JSON.stringify(spec)).not.toContain('#/components/schemas/ApplianceCategory');
+    expect(JSON.stringify(spec)).not.toContain('WASHING_MACHINE');
+    for (const name of ['ApplianceDto', 'CreateApplianceRequest', 'UpdateApplianceRequest', 'CreateDiagnosisRequest', 'SessionDto']) {
+      expect(schema(name).properties.category).toBeUndefined();
     }
   });
 
@@ -101,7 +102,7 @@ describe('appliance OpenAPI request schemas', () => {
     expect(Object.keys(update.properties).sort()).toEqual(Object.keys(schema('CreateApplianceRequest').properties).sort());
     expect(Object.keys(update.properties).sort()).toEqual(['brand', 'modelNumber']);
     expect(update.description).toMatch(/at least one editable field/i);
-    expect(update.description).toMatch(/category and nickname are legacy columns/i);
+    expect(update.description).toMatch(/unknown keys \(for example category, nickname, id, userId and timestamps\) are stripped/i);
   });
 
   it('documents pagination defaults and the UUID path parameter', () => {
@@ -136,7 +137,6 @@ describe('appliance OpenAPI request schemas', () => {
 describe('appliance OpenAPI response schemas', () => {
   const rawAppliance = {
     id: '00000000-0000-7000-8000-000000000001',
-    category: 'WASHING_MACHINE' as const,
     brand: 'LG',
     modelNumber: 'WW80T3040WW',
     nickname: 'Main washer',
@@ -154,12 +154,12 @@ describe('appliance OpenAPI response schemas', () => {
     expect(Object.keys(applianceDtoSelect)).toEqual(expectedKeys);
     expect(dto.required.sort()).toEqual([...expectedKeys].sort());
     expect(dto.additionalProperties).toBe(false);
-    expect(dto.description).toMatch(/legacy category\/nickname columns are never returned/i);
+    expect(dto.description).toMatch(/there is no appliance type\/category field/i);
+    expect(dto.description).toMatch(/legacy nickname column (is|are) never returned/i);
     expect(dto.properties.modelNumber.nullable).toBe(true);
     expect(dto.properties.createdAt.format).toBe('date-time');
     expect(dto.properties.updatedAt.format).toBe('date-time');
     expect(JSON.stringify(mapped)).not.toContain('userId');
-    expect(JSON.stringify(mapped)).not.toContain('WASHING_MACHINE');
     expect(JSON.stringify(mapped)).not.toContain('Main washer');
   });
 

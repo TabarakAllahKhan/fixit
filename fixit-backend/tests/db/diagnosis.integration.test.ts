@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../src/app.js';
 import { prisma } from '../../src/config/prisma.js';
 import {
-  ApplianceCategory,
   MessageRole,
   ReviewStatus,
   SafetyClass,
@@ -221,7 +220,6 @@ describe('POST /diagnosis — creation, ownership and the initial message', () =
       userId: user.id,
       brand: 'InlineBrand',
       modelNumber: 'INLINE-1',
-      category: null,
       nickname: null,
     });
     const messages = await prisma.message.findMany({ where: { sessionId: stored.id } });
@@ -589,7 +587,7 @@ describe('messages — listing, AI turns and closed-session protection', () => {
 describe('approved knowledge, confirmation and completion', () => {
   async function createApprovedKnowledge() {
     // A short, extractable manufacturer code. TestBrand is fixture-only, and
-    // afterEach removes this row, so the category/brand/code/scope key stays
+    // afterEach removes this row, so the brand/code/scope/source key stays
     // unique across repeated runs.
     const code = 'FE';
     const source = await prisma.knowledgeSource.create({
@@ -604,7 +602,6 @@ describe('approved knowledge, confirmation and completion', () => {
     const errorCode = await prisma.errorCode.create({
       data: {
         sourceId: source.id,
-        category: ApplianceCategory.WASHING_MACHINE,
         brand: 'TestBrand',
         code,
         modelScope: 'TOP_LOAD',

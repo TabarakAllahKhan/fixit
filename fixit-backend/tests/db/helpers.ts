@@ -3,7 +3,6 @@
 // initial refresh token stay consistent with production behaviour.
 import { randomBytes } from 'node:crypto';
 import { PrismaClient } from '../../src/generated/prisma/client.js';
-import { ApplianceCategory } from '../../src/generated/prisma/client.js';
 import { prisma } from '../../src/config/prisma.js';
 import { register } from '../../src/services/auth.service.js';
 
@@ -26,14 +25,11 @@ export async function createTestUser(): Promise<{ user: TestUser; accessToken: s
 
 export async function createTestAppliance(
   userId: string,
-  options: { modelNumber?: string | null; category?: ApplianceCategory | null } = {},
+  options: { modelNumber?: string | null } = {},
 ) {
   return prisma.appliance.create({
     data: {
       userId,
-      // Legacy fixture category so knowledge-backed tests can still exercise
-      // category-specific lookups. Pass null to model a new category-less row.
-      category: options.category === undefined ? ApplianceCategory.WASHING_MACHINE : options.category,
       brand: 'TestBrand',
       // Explicit null is a valid "unknown model" fixture; undefined leaves the
       // column at its schema default (also null).

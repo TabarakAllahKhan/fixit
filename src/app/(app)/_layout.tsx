@@ -17,6 +17,7 @@ export default function AppLayout() {
       <Stack.Screen name="appliances" options={{ title: 'Appliances' }} />
       <Stack.Screen name="appliances/new" options={{ title: 'New appliance' }} />
       <Stack.Screen name="profile" options={{ title: 'Profile' }} />
+      <Stack.Screen name="diagnose/new" options={{ title: 'Describe the problem' }} />
       <Stack.Screen name="diagnose/[id]" options={{ title: 'Diagnosis' }} />
     </Stack>
   );

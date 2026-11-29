@@ -55,7 +55,7 @@ function openSession(overrides: Record<string, unknown> = {}) {
     status: SessionStatus.OPEN,
     context: null,
     errorCode: null,
-    appliance: { category: 'WASHING_MACHINE', brand: 'TestBrand', modelNumber: null },
+    appliance: { brand: 'TestBrand', modelNumber: null },
     ...overrides,
   };
 }
@@ -256,7 +256,6 @@ describe('sendMessage trusted identity resolution', () => {
     expect(runDiagnosisTurnMock).toHaveBeenCalledTimes(1);
     return runDiagnosisTurnMock.mock.calls[0]![0] as {
       identity: {
-        category: string | null;
         brand: string;
         modelNumber: string | null;
         modelSource: string | null;
@@ -266,13 +265,15 @@ describe('sendMessage trusted identity resolution', () => {
       context: Record<string, unknown>;
       history: unknown[];
       userContent: string;
+      sessionErrorCode?: string | null;
+      sessionSymptom?: string | null;
     };
   }
 
   it('uses the fresh registered appliance model over user, assistant and legacy claims', async () => {
     prisma.diagnosisSession.findFirst.mockResolvedValue(
       openSession({
-        appliance: { category: 'WASHING_MACHINE', brand: 'FreshBrand', modelNumber: 'DB-MODEL' },
+        appliance: { brand: 'FreshBrand', modelNumber: 'DB-MODEL' },
         context: {
           confirmedModelNumber: 'LEGACY-MODEL',
           modelNumberSource: 'USER_MESSAGE',
@@ -293,8 +294,8 @@ describe('sendMessage trusted identity resolution', () => {
     });
 
     const call = lastOrchestratorInput();
+    expect(call.identity).not.toHaveProperty('category');
     expect(call.identity).toMatchObject({
-      category: 'WASHING_MACHINE',
       brand: 'FreshBrand',
       modelNumber: 'DB-MODEL',
       modelSource: 'APPLIANCE',
@@ -305,7 +306,7 @@ describe('sendMessage trusted identity resolution', () => {
     expect(call.context).not.toHaveProperty('modelScope');
     expect(call.history).toHaveLength(2);
     expect(searchErrorCodesMock).toHaveBeenCalledWith(
-      { category: 'WASHING_MACHINE', brand: 'FreshBrand', modelScope: undefined },
+      { brand: 'FreshBrand', modelScope: undefined },
       expect.anything(),
       false,
     );
@@ -347,7 +348,7 @@ describe('sendMessage trusted identity resolution', () => {
   it('does not promote a stale APPLIANCE-source model when the registered model is cleared', async () => {
     prisma.diagnosisSession.findFirst.mockResolvedValue(
       openSession({
-        appliance: { category: 'WASHING_MACHINE', brand: 'TestBrand', modelNumber: null },
+        appliance: { brand: 'TestBrand', modelNumber: null },
         context: {
           trustedApplianceIdentity: {
             version: 1,
@@ -405,15 +406,15 @@ describe('sendMessage trusted identity resolution', () => {
     const codes = searchErrorCodesMock.mock.calls[0]![1] as string[];
     expect(codes[0]).toBe('FE');
     expect(searchErrorCodesMock).toHaveBeenCalledWith(
-      { category: 'WASHING_MACHINE', brand: 'TestBrand', modelScope: undefined },
+      { brand: 'TestBrand', modelScope: undefined },
       codes,
       false,
     );
   });
 
-  it('passes a null appliance category through identity and knowledge lookup', async () => {
+  it('passes identity and knowledge context with no category for any appliance', async () => {
     prisma.diagnosisSession.findFirst.mockResolvedValue(
-      openSession({ appliance: { category: null, brand: 'AnyBrand', modelNumber: 'MODEL-9' } }),
+      openSession({ appliance: { brand: 'AnyBrand', modelNumber: 'MODEL-9' } }),
     );
 
     await sendMessage('user-1', { id: sessionId }, {
@@ -421,17 +422,36 @@ describe('sendMessage trusted identity resolution', () => {
       content: 'It is a top-load machine showing FE',
     });
 
-    expect(lastOrchestratorInput().identity).toMatchObject({
-      category: null,
+    const call = lastOrchestratorInput();
+    expect(call.identity).not.toHaveProperty('category');
+    expect(call.identity).toMatchObject({
       brand: 'AnyBrand',
       modelNumber: 'MODEL-9',
-      modelScope: null,
+      modelScope: 'TOP_LOAD',
     });
     expect(searchErrorCodesMock).toHaveBeenCalledWith(
-      { category: null, brand: 'AnyBrand', modelScope: undefined },
+      { brand: 'AnyBrand', modelScope: 'TOP_LOAD' },
       expect.anything(),
       false,
     );
+    const select = prisma.diagnosisSession.findFirst.mock.calls[0]![0].select;
+    expect(select.appliance.select).toEqual({ brand: true, modelNumber: true });
+  });
+
+  it('threads the persisted intake error code and symptom into every turn', async () => {
+    prisma.diagnosisSession.findFirst.mockResolvedValue(
+      openSession({
+        appliance: { brand: 'Kenwood', modelNumber: null },
+        errorCode: 'E1',
+        symptom: 'Kenwood kettle switches off before boiling',
+      }),
+    );
+
+    await sendMessage('user-1', { id: sessionId }, { requestId, content: 'It did it again' });
+
+    const call = lastOrchestratorInput();
+    expect(call.sessionErrorCode).toBe('E1');
+    expect(call.sessionSymptom).toBe('Kenwood kettle switches off before boiling');
   });
 });
 

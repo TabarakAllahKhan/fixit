@@ -12,6 +12,15 @@
 > `fixConfirmationExpiresAt`. The migration
 > `20261116093023_verdict_pending_confirmation` was generated, reviewed, and applied to the
 > development branch on 2026-11-16; `prisma migrate status` now reports the schema up to date.
+>
+> **Update 2026-11-29 (Phase 2E):** the appliance category concept is removed. The
+> `ApplianceCategory` enum and the `Appliance.category` / `ErrorCode.category` columns are
+> dropped by `20261129120000_remove_appliance_category`, and `ErrorCode` is unique on
+> `(brand, code, modelScope, sourceId)`. The same brand + code may mean different things on
+> different appliances; the source keeps those rows apart and lookup treats differing
+> meanings as ambiguous (untrusted). `DiagnosisSession.errorCode` (user-entered text,
+> nullable) was added by `20261127170000_general_appliance_diagnosis_input`. Whether the
+> migration has been applied to a given database is tracked in `CURRENT_STATUS.md`.
 
 erDiagram
     %% ============================================================
@@ -20,7 +29,6 @@ erDiagram
     %% Nullable fields are marked "nullable" in the attribute comment.
     %% ============================================================
     %% Enums (stored as Postgres enums; values may be added by later migrations)
-    %%   ApplianceCategory : WASHING_MACHINE, REFRIGERATOR
     %%   SourceKind        : MANUAL, MANUFACTURER_PAGE, OTHER, TEST_FIXTURE
     %%   ReviewStatus      : UNREVIEWED (default), APPROVED, REJECTED
     %%   SafetyClass       : USER_SAFE, TECHNICIAN_ONLY
@@ -69,10 +77,10 @@ erDiagram
         datetime createdAt
     }
 
+    %% Any appliance type; there is no category/type column
     Appliance {
         uuid id PK
         uuid userId FK
-        ApplianceCategory category
         string brand
         string modelNumber "nullable"
         string nickname "nullable"
@@ -91,13 +99,12 @@ erDiagram
         datetime updatedAt
     }
 
-    %% ErrorCode composite UNIQUE: (category, brand, code, modelScope); source is NOT part of the key
+    %% ErrorCode composite UNIQUE: (brand, code, modelScope, sourceId); sourceId is required (non-null)
     ErrorCode {
         uuid id PK
-        uuid sourceId FK
-        ApplianceCategory category UK "unique together with brand, code, modelScope"
-        string brand UK "unique together with category, code, modelScope"
-        string code UK "unique together with category, brand, modelScope"
+        uuid sourceId FK, UK "required; part of unique key"
+        string brand UK "unique together with code, modelScope, sourceId"
+        string code UK "unique together with brand, modelScope, sourceId"
         string modelScope UK "required; UNSPECIFIED if unknown; part of unique key"
         string meaning
         ReviewStatus reviewStatus "default UNREVIEWED"
@@ -131,6 +138,7 @@ erDiagram
         uuid applianceId FK "nullable"
         uuid errorCodeId FK "nullable"
         string symptom "nullable"
+        string errorCode "nullable, user-entered text"
         SessionStatus status "default OPEN"
         Verdict verdict "nullable"
         string fixConfirmationChallengeId "nullable, server-managed"
@@ -179,7 +187,7 @@ Confirmed as a design rule. It’s not implemented, and neither the Prisma schem
 The rule:
 
 What changes	What resets to UNREVIEWED
-An ErrorCode’s category, brand, code, model scope, meaning or source	The code and its links
+An ErrorCode’s brand, code, model scope, meaning or source	The code and its links
 A RepairStep’s instruction, safety class, difficulty or source	The step and its links
 A link’s position, or a link is added or removed	The link, and for a removed or added link, the code too
 Only reviewStatus changes (an approval or rejection)	Nothing resets
@@ -218,9 +226,9 @@ Models (9)
 Model	Purpose	Key points
 User	Owner of data and login account	`email` and `username` unique (stored lowercase), `passwordHash` bcrypt only, timestamps.
 RefreshToken	Rotatable login session / token family	`familyId` shared across rotations, `tokenHash` unique (SHA-256), `expiresAt`, optional `revokedAt`, cascades with user.
-Appliance	A user’s saved machine	Category and brand required, model number optional. Deleting the user deletes it.
+Appliance	A user’s saved appliance (any type)	Brand required, model number optional. No category/type column. Deleting the user deletes it.
 KnowledgeSource	Where a fact came from	Kind includes TEST_FIXTURE. Can’t be deleted while facts use it.
-ErrorCode	What a code means	Unique on (category, brand, code, modelScope). modelScope required, UNSPECIFIED if unknown. Source required.
+ErrorCode	What a code means	Unique on (brand, code, modelScope, sourceId). modelScope required, UNSPECIFIED if unknown. Source required.
 RepairStep	An approved action	Safety class USER_SAFE or TECHNICIAN_ONLY. Source required.
 ErrorCodeRepairStep	Ordered steps per code	Composite key (errorCodeId, repairStepId). position unique per code. Own review status.
 DiagnosisSession	One troubleshooting conversation	Appliance and error code optional. An error code in use can’t be deleted. Nullable server-managed `fixConfirmation*` fields hold the single-use FIXED confirmation challenge.

@@ -26,6 +26,7 @@ export default function Home() {
 
   const openScan = useCallback(() => router.push('/scan'), [router]);
   const openAddAppliance = useCallback(() => router.push('/appliances/new'), [router]);
+  const openManualIntake = useCallback(() => router.push('/diagnose/new'), [router]);
   const openAppliances = useCallback(() => router.push('/appliances'), [router]);
   const openDiagnosis = useCallback((id: string) => router.push(`/diagnose/${id}`), [router]);
   const openProfile = useCallback(() => router.push('/profile'), [router]);
@@ -36,7 +37,7 @@ export default function Home() {
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right', 'bottom']}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <HomeHeader user={user} greeting={greeting} onOpenProfile={openProfile} />
-        <ScanHero onScan={openScan} onAddAppliance={openAddAppliance} />
+        <ScanHero onScan={openScan} onEnterDetails={openManualIntake} />
         <ActiveDiagnosisCard
           session={activeDiagnosis}
           loading={diagnoses.loading}

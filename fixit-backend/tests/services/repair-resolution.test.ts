@@ -29,7 +29,6 @@ import { runDiagnosisTurn, type OrchestratorInput } from '../../src/services/ai/
 
 type Row = {
   id: string;
-  category: 'WASHING_MACHINE' | 'REFRIGERATOR';
   brand: string;
   code: string;
   meaning: string;
@@ -43,10 +42,9 @@ let rows: Row[] = [];
 function row(overrides: Partial<Row> = {}): Row {
   return {
     id: overrides.id ?? '00000000-0000-4000-8000-000000000001',
-    category: overrides.category ?? 'WASHING_MACHINE',
     brand: overrides.brand ?? 'TestBrand',
     code: overrides.code ?? 'FE',
-    meaning: 'Drain blockage indicated',
+    meaning: overrides.meaning ?? 'Drain blockage indicated',
     modelScope: overrides.modelScope ?? 'TOP_LOAD',
     reviewStatus: overrides.reviewStatus ?? ReviewStatus.APPROVED,
     source: {
@@ -82,7 +80,7 @@ function completion(name: string, args: unknown, id: string) {
 
 function input(context: DiagnosisContextDto = emptyDiagnosisContext()): OrchestratorInput {
   const trustedIdentity = resolveTrustedApplianceIdentity({
-    appliance: { category: 'WASHING_MACHINE', brand: 'TestBrand', modelNumber: null },
+    appliance: { brand: 'TestBrand', modelNumber: null },
     userMessages: [],
     currentUserContent: 'top-load washer',
   });
@@ -115,8 +113,7 @@ beforeEach(() => {
     .mockResolvedValue({ eligible: false, reason: 'No approved repair sequence is available.', steps: [] });
   findManyMock.mockReset().mockImplementation(async (args: {
     where: {
-      category: string;
-      brand: string;
+      brand: { equals: string; mode: 'insensitive' };
       code: { in: string[] };
       reviewStatus: { in: ReviewStatus[] };
     };
@@ -124,8 +121,7 @@ beforeEach(() => {
     const { where } = args;
     return rows.filter(
       (candidate) =>
-        candidate.category === where.category &&
-        candidate.brand === where.brand &&
+        candidate.brand.toLowerCase() === where.brand.equals.toLowerCase() &&
         where.code.in.some(
           (code) => code.trim().toLowerCase() === candidate.code.trim().toLowerCase(),
         ) &&
@@ -145,15 +141,14 @@ describe('get_repair_steps resolution through real backend knowledge search', ()
     expect(findManyMock).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          category: 'WASHING_MACHINE',
-          brand: 'TestBrand',
+          brand: { equals: 'TestBrand', mode: 'insensitive' },
           code: { in: ['FE'], mode: 'insensitive' },
         }),
       }),
     );
     expect(getApprovedRepairSequenceMock).toHaveBeenCalledWith(
       knowledge.id,
-      expect.objectContaining({ category: 'WASHING_MACHINE', brand: 'TestBrand', modelScope: 'TOP_LOAD' }),
+      expect.objectContaining({ brand: 'TestBrand', modelScope: 'TOP_LOAD' }),
       false,
     );
     expect(result.errorCodeId).toBe(knowledge.id);
@@ -178,7 +173,9 @@ describe('get_repair_steps resolution through real backend knowledge search', ()
     const result = await callRepairSteps('FE');
 
     expect(findManyMock).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ brand: 'TestBrand' }) }),
+      expect.objectContaining({
+        where: expect.objectContaining({ brand: { equals: 'TestBrand', mode: 'insensitive' } }),
+      }),
     );
     expect(getApprovedRepairSequenceMock).not.toHaveBeenCalled();
     // An unsupported readiness claim is a clarification, not a terminal verdict.
@@ -220,6 +217,50 @@ describe('get_repair_steps resolution through real backend knowledge search', ()
     // An unsupported readiness claim is a clarification, not a terminal verdict.
     expect(result.progress.outcome).toBe('NEEDS_CLARIFICATION');
     expect(result.issueFixChallenge).toBe(false);
+  });
+
+  it('resolves a stored uppercase brand from a user-typed brand in any case', async () => {
+    const knowledge = row({ brand: 'TESTBRAND' });
+    rows = [knowledge];
+    getApprovedRepairSequenceMock.mockResolvedValueOnce(approvedSequence);
+
+    const result = await callRepairSteps('FE');
+
+    expect(getApprovedRepairSequenceMock).toHaveBeenCalledWith(knowledge.id, expect.anything(), false);
+    expect(result.errorCodeId).toBe(knowledge.id);
+  });
+
+  it('never resolves a code whose meanings differ across appliances of this brand', async () => {
+    // Same brand, code and scope from two different sources with different
+    // meanings: the exact scope does not single out one appliance.
+    rows = [
+      row({ id: '00000000-0000-4000-8000-000000000001', meaning: 'Water is not draining.' }),
+      row({ id: '00000000-0000-4000-8000-000000000002', meaning: 'Defrost sensor error.' }),
+    ];
+
+    const result = await callRepairSteps('FE');
+
+    expect(getApprovedRepairSequenceMock).not.toHaveBeenCalled();
+    expect(result.errorCodeId).toBeUndefined();
+    expect(result.issueFixChallenge).toBe(false);
+  });
+
+  it('resolves the single meaning singled out by the exact scope', async () => {
+    const washer = row({ id: '00000000-0000-4000-8000-000000000001', meaning: 'Water is not draining.' });
+    rows = [
+      washer,
+      row({
+        id: '00000000-0000-4000-8000-000000000002',
+        meaning: 'Defrost sensor error.',
+        modelScope: 'FRENCH_DOOR_BOTTOM_FREEZER',
+      }),
+    ];
+    getApprovedRepairSequenceMock.mockResolvedValueOnce({ ...approvedSequence, errorCodeId: washer.id });
+
+    const result = await callRepairSteps('FE');
+
+    expect(getApprovedRepairSequenceMock).toHaveBeenCalledWith(washer.id, expect.anything(), false);
+    expect(result.errorCodeId).toBe(washer.id);
   });
 
   it('returns ineligible for an unknown code without a sequence lookup', async () => {

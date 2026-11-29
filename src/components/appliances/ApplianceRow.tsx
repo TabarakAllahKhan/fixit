@@ -2,7 +2,6 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { colors, fontFamily, homeClassName, radius } from '@/constants/theme';
-import { getCategoryLabel } from '@/lib/home-presentation';
 import type { Appliance } from '@/types/appliance';
 
 interface Props {
@@ -22,8 +21,7 @@ function displayMeta(appliance: Appliance): string {
 
   // The title already carries the brand when there is no nickname.
   if (nickname && nickname !== brand) parts.push(brand);
-  if (model) parts.push(`Model ${model}`);
-  parts.push(getCategoryLabel(appliance.category));
+  parts.push(model ? `Model ${model}` : 'Model not added');
   return parts.join(' · ');
 }
 
@@ -41,11 +39,7 @@ export function ApplianceRow({ appliance, onPress }: Props) {
       style={({ pressed }) => (pressed ? styles.cardPressed : undefined)}
     >
       <View style={styles.badge}>
-        <MaterialCommunityIcons
-          name={appliance.category === 'REFRIGERATOR' ? 'fridge-outline' : 'washing-machine'}
-          size={22}
-          color={colors.forest}
-        />
+        <MaterialCommunityIcons name="power-plug-outline" size={22} color={colors.forest} />
       </View>
       <View style={styles.copy}>
         <Text style={styles.title} numberOfLines={1}>

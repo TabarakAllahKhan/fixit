@@ -12,22 +12,36 @@ describe('fixit-test smoke checks (read-only)', () => {
     expect(rows[0]?.ok).toBe(true);
   });
 
-  it('has the six finished migrations', async () => {
+  it('has the seven finished migrations', async () => {
     const rows = await prisma.$queryRaw<Array<{ count: number }>>`
       SELECT count(*)::int AS count FROM "_prisma_migrations"
       WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
     `;
-    expect(rows[0]?.count).toBe(6);
+    expect(rows[0]?.count).toBe(7);
   });
 
-  it('has a nullable legacy Appliance.category column', async () => {
-    const rows = await prisma.$queryRaw<Array<{ name: string; nullable: string }>>`
-      SELECT column_name AS name, is_nullable AS nullable
+  it('has no appliance category columns or enum', async () => {
+    const columns = await prisma.$queryRaw<Array<{ table: string }>>`
+      SELECT table_name AS table
       FROM information_schema.columns
-      WHERE table_name = 'Appliance' AND column_name = 'category'
+      WHERE table_name IN ('Appliance', 'ErrorCode') AND column_name = 'category'
     `;
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.nullable).toBe('YES');
+    expect(columns).toEqual([]);
+    const types = await prisma.$queryRaw<Array<{ name: string }>>`
+      SELECT typname AS name FROM pg_type WHERE typname = 'ApplianceCategory'
+    `;
+    expect(types).toEqual([]);
+  });
+
+  it('keys ErrorCode uniquely by brand, code, modelScope and source', async () => {
+    const rows = await prisma.$queryRaw<Array<{ name: string }>>`
+      SELECT indexname AS name FROM pg_indexes
+      WHERE tablename = 'ErrorCode'
+        AND indexdef LIKE 'CREATE UNIQUE INDEX%'
+        AND indexname <> 'ErrorCode_pkey'
+      ORDER BY indexname
+    `;
+    expect(rows.map((row) => row.name)).toEqual(['ErrorCode_brand_code_modelScope_sourceId_key']);
   });
 
   it('has a nullable user-authored DiagnosisSession.errorCode column', async () => {

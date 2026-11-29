@@ -3,7 +3,6 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,12 +11,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, type Href } from 'expo-router';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { AuthPrimaryButton } from '@/components/auth/AuthPrimaryButton';
 import { AuthTextField } from '@/components/auth/AuthTextField';
 import { FormMessage } from '@/components/auth/FormMessage';
-import { colors, fontFamily, radius, spacing } from '@/constants/theme';
+import { colors, fontFamily, spacing } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { createAppliance } from '@/lib/appliance-api';
@@ -27,38 +24,10 @@ import {
   validateCreateAppliance,
   type ApplianceFieldErrors,
 } from '@/lib/appliance-validation';
-import type { ApplianceCategory, CreateApplianceInput } from '@/types/appliance';
+import type { CreateApplianceInput } from '@/types/appliance';
 
 const EMPTY_ERRORS: ApplianceFieldErrors = {};
 const FALLBACK_ERROR = 'We could not save this appliance. Please try again.';
-
-const CATEGORY_OPTIONS: {
-  value: ApplianceCategory;
-  label: string;
-  icon: 'washing-machine' | 'fridge-outline';
-}[] = [
-  { value: 'WASHING_MACHINE', label: 'Washing machine', icon: 'washing-machine' },
-  { value: 'REFRIGERATOR', label: 'Refrigerator', icon: 'fridge-outline' },
-];
-
-/**
- * The category is unset until the user chooses one. An empty sentinel lets the
- * existing Phase 1 validator produce its own required-category message without
- * duplicating validation rules here.
- */
-function toDraft(
-  category: ApplianceCategory | null,
-  brand: string,
-  modelNumber: string,
-  nickname: string,
-): CreateApplianceInput {
-  return {
-    category: category ?? ('' as ApplianceCategory),
-    brand,
-    modelNumber,
-    nickname,
-  };
-}
 
 /** Create form with client validation, authenticated save and list refresh. */
 export function CreateApplianceForm() {
@@ -69,7 +38,6 @@ export function CreateApplianceForm() {
   const modelRef = useRef<TextInputInstance>(null);
   const nicknameRef = useRef<TextInputInstance>(null);
 
-  const [category, setCategory] = useState<ApplianceCategory | null>(null);
   const [brand, setBrand] = useState('');
   const [modelNumber, setModelNumber] = useState('');
   const [nickname, setNickname] = useState('');
@@ -86,11 +54,10 @@ export function CreateApplianceForm() {
     if (submittingRef.current) return;
 
     setFormError(null);
-    const nextErrors = validateCreateAppliance(toDraft(category, brand, modelNumber, nickname));
+    const input: CreateApplianceInput = { brand, modelNumber, nickname };
+    const nextErrors = validateCreateAppliance(input);
     setErrors(nextErrors);
-    if (hasApplianceErrors(nextErrors) || !category) return;
-
-    const input: CreateApplianceInput = { category, brand, modelNumber, nickname };
+    if (hasApplianceErrors(nextErrors)) return;
 
     submittingRef.current = true;
     setSubmitting(true);
@@ -129,50 +96,6 @@ export function CreateApplianceForm() {
           </Text>
 
           <View style={styles.fields}>
-            <View style={styles.field}>
-              <Text style={styles.label}>
-                Category <Text style={styles.required}>*</Text>
-              </Text>
-              <View style={styles.categoryOptions}>
-                {CATEGORY_OPTIONS.map((option) => {
-                  const selected = category === option.value;
-                  return (
-                    <Pressable
-                      key={option.value}
-                      accessibilityRole="radio"
-                      accessibilityLabel={option.label}
-                      accessibilityState={{ checked: selected, disabled: submitting }}
-                      disabled={submitting}
-                      onPress={() => {
-                        setCategory(option.value);
-                        clearError('category');
-                      }}
-                      style={({ pressed }) => [
-                        styles.categoryOption,
-                        selected ? styles.categoryOptionSelected : null,
-                        pressed && !submitting ? styles.categoryOptionPressed : null,
-                      ]}
-                    >
-                      <MaterialCommunityIcons
-                        name={option.icon}
-                        size={22}
-                        color={selected ? colors.forest : colors.secondary}
-                      />
-                      <Text style={[styles.categoryLabel, selected && styles.categoryLabelSelected]}>
-                        {option.label}
-                      </Text>
-                      {selected ? (
-                        <Ionicons name="checkmark-circle" size={20} color={colors.forest} />
-                      ) : (
-                        <View style={styles.radioRing} />
-                      )}
-                    </Pressable>
-                  );
-                })}
-              </View>
-              {errors.category ? <Text style={styles.fieldError}>{errors.category}</Text> : null}
-            </View>
-
             <AuthTextField
               ref={brandRef}
               label="Brand"
@@ -196,7 +119,7 @@ export function CreateApplianceForm() {
               ref={modelRef}
               label="Model number"
               error={errors.modelNumber}
-              hint="Optional"
+              hint="Optional, but helps find model-specific guidance"
               placeholder="e.g. WED8300SW0"
               value={modelNumber}
               onChangeText={(value) => {
@@ -275,51 +198,4 @@ const styles = StyleSheet.create({
     color: colors.bannerSubtitle,
   },
   fields: { marginTop: spacing.xl, gap: spacing.lg },
-  field: { gap: spacing.sm },
-  label: {
-    fontFamily: fontFamily.semiBold,
-    fontSize: 13,
-    lineHeight: 18,
-    color: colors.ink,
-  },
-  required: { color: colors.error },
-  categoryOptions: { gap: spacing.sm },
-  categoryOption: {
-    minHeight: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.card,
-    borderWidth: 1,
-    borderColor: colors.cardBorder,
-    backgroundColor: colors.surface,
-  },
-  categoryOptionSelected: {
-    borderColor: colors.forest,
-    backgroundColor: colors.primarySoft,
-  },
-  categoryOptionPressed: { opacity: 0.75 },
-  categoryLabel: {
-    flex: 1,
-    minWidth: 0,
-    fontFamily: fontFamily.medium,
-    fontSize: 15,
-    lineHeight: 20,
-    color: colors.ink,
-  },
-  categoryLabelSelected: { fontFamily: fontFamily.semiBold, color: colors.forest },
-  radioRing: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 2,
-    borderColor: colors.borderStrong,
-  },
-  fieldError: {
-    fontFamily: fontFamily.medium,
-    fontSize: 13,
-    lineHeight: 18,
-    color: colors.error,
-  },
 });

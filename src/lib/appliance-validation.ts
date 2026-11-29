@@ -1,13 +1,11 @@
-import type { ApplianceCategory, CreateApplianceInput, UpdateApplianceInput } from '@/types/appliance';
+import type { CreateApplianceInput, UpdateApplianceInput } from '@/types/appliance';
 
 // Mirrors fixit-backend/src/validators/appliance.validator.ts. The check runs on
 // the raw value so leading/trailing tabs or newlines are rejected, not trimmed away.
 const CONTROL_CHARACTERS = /[\u0000-\u001F\u007F-\u009F]/;
-const CATEGORIES: readonly ApplianceCategory[] = ['WASHING_MACHINE', 'REFRIGERATOR'];
-const EDITABLE_FIELDS = ['category', 'brand', 'modelNumber', 'nickname'] as const;
+const EDITABLE_FIELDS = ['brand', 'modelNumber', 'nickname'] as const;
 
 export interface ApplianceFieldErrors {
-  category?: string;
   brand?: string;
   modelNumber?: string;
   nickname?: string;
@@ -16,13 +14,6 @@ export interface ApplianceFieldErrors {
 
 function hasControlCharacters(value: string): boolean {
   return CONTROL_CHARACTERS.test(value);
-}
-
-function validateCategory(value: ApplianceCategory | undefined): string | undefined {
-  if (value === undefined || !CATEGORIES.includes(value)) {
-    return 'Choose a valid appliance category.';
-  }
-  return undefined;
 }
 
 function validateBrand(value: string | undefined): string | undefined {
@@ -64,7 +55,6 @@ export function hasApplianceErrors(errors: ApplianceFieldErrors): boolean {
 /** Field-level messages for a create form. Does not add constraints beyond the backend. */
 export function validateCreateAppliance(input: CreateApplianceInput): ApplianceFieldErrors {
   const errors: ApplianceFieldErrors = {};
-  assignError(errors, 'category', validateCategory(input.category));
   assignError(errors, 'brand', validateBrand(input.brand));
   assignError(errors, 'modelNumber', validateOptionalText(input.modelNumber, 80, 'Model number'));
   assignError(errors, 'nickname', validateOptionalText(input.nickname, 100, 'Nickname'));
@@ -74,7 +64,6 @@ export function validateCreateAppliance(input: CreateApplianceInput): ApplianceF
 /** Trimmed body matching the backend's create normalization. */
 export function normalizeCreateAppliance(input: CreateApplianceInput): CreateApplianceInput {
   return {
-    category: input.category,
     brand: typeof input.brand === 'string' ? input.brand.trim() : '',
     modelNumber: normalizeOptionalText(input.modelNumber) ?? null,
     nickname: normalizeOptionalText(input.nickname) ?? null,
@@ -87,7 +76,6 @@ export function validateUpdateAppliance(input: UpdateApplianceInput): ApplianceF
   if (!EDITABLE_FIELDS.some((field) => input[field] !== undefined)) {
     errors.form = 'Provide at least one editable field';
   }
-  if (input.category !== undefined) assignError(errors, 'category', validateCategory(input.category));
   if (input.brand !== undefined) assignError(errors, 'brand', validateBrand(input.brand));
   assignError(errors, 'modelNumber', validateOptionalText(input.modelNumber, 80, 'Model number'));
   assignError(errors, 'nickname', validateOptionalText(input.nickname, 100, 'Nickname'));
@@ -100,7 +88,6 @@ export function validateUpdateAppliance(input: UpdateApplianceInput): ApplianceF
  */
 export function normalizeUpdateAppliance(input: UpdateApplianceInput): UpdateApplianceInput {
   const normalized: UpdateApplianceInput = {};
-  if (input.category !== undefined) normalized.category = input.category;
   if (input.brand !== undefined) {
     normalized.brand = typeof input.brand === 'string' ? input.brand.trim() : '';
   }

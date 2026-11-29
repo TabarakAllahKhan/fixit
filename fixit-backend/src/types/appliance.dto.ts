@@ -1,7 +1,7 @@
 // Explicit DTO boundary for appliance responses. A raw Prisma record is never
 // returned: the select loads only public columns, and the mapper copies them
 // one by one so a later schema addition cannot leak ownership data or legacy
-// database columns (category, nickname) into the appliance API.
+// database columns (nickname) into the appliance API.
 
 import type { Appliance } from '../generated/prisma/client.js';
 import type { PaginatedDto } from './diagnosis.dto.js';

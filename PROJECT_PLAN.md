@@ -15,26 +15,37 @@ to call a technician, or a clarifying question.
 
 ## 2. Diagnosis input
 
+Fix-It diagnoses **any** electrical household appliance. There is **no
+appliance type/category** anywhere (database, API, UI). The user never picks
+or types an appliance type.
+
 | Field | Required |
 | --- | --- |
 | Brand | Yes |
-| Model number | No |
+| Model number | No (strongly encouraged) |
 | Error code | No |
 | Problem description / symptoms | Yes |
 
-Two input paths feed the **same** diagnosis API:
+Two input paths feed the **same** diagnosis API (`POST /diagnosis`) and the
+same diagnosis service. There is no OCR-specific diagnosis endpoint or flow:
 
-1. **Sticker scan.** Capture (camera) or pick (gallery) a photo of the
-   appliance sticker, extract brand, model number and other identifying
-   fields without inventing uncertain values, let the user review and correct
-   them, then collect symptoms. *(Sticker OCR not yet implemented; it is the
-   next phase. The existing `POST /ocr/error-code` endpoint only reads error
-   codes from a display.)*
-2. **Manual entry.** The user types the brand, optional model number, optional
-   error code and symptoms.
+1. **Manual entry** *(implemented)*. The user types the brand, an optional
+   model number, an optional error code and the symptoms
+   (`/diagnose/new`, `DiagnosisIntakeForm`).
+2. **Sticker scan** *(next phase)*. Capture (camera) or pick (gallery) a photo
+   of the model sticker, extract brand and model without inventing uncertain
+   values, let the user review and correct them in the same intake form
+   (`initialValues`), optionally add an error code, describe the symptoms, and
+   submit through the same API. *(The existing `POST /ocr/error-code`
+   endpoint only reads error codes from a display.)*
 
-Appliances can be created inline when a session is created. A new appliance
-may have a null category; the backend never invents a category.
+Appliances are created inline when a session is created. The AI infers the
+likely kind of appliance from the brand, model number, error code and
+symptoms. That inference is an **unverified working assumption**: it is never
+stored as identity and never used to claim model-specific facts, error-code
+meanings, procedures, parts or compatibility. If it is unclear, the AI asks
+one question. `NEEDS_MODEL_NUMBER` is used when model-specific information
+materially affects accuracy or safety.
 
 ## 3. System architecture
 
@@ -59,7 +70,7 @@ the backend validates it and decides what is persisted or shown.
    active for the rest of the session; a request for dangerous work is
    refused in the turn it is made.
 4. On a hazard: skip research and Gemini, and return a backend-written,
-   category-specific safety response with `TECHNICIAN_REQUIRED`.
+   hazard-specific safety response with `TECHNICIAN_REQUIRED`.
 5. Otherwise, run one bounded Groq research call if research is enabled.
    Reuse cached research when the research key is unchanged.
 6. Run the existing KB lookups.
@@ -80,14 +91,20 @@ There are no agent loops or duplicate decision layers.
   trusted model, the session's user-entered error code and the symptom. Results
   are sanitised, bounded, allowlisted, and treated as untrusted data. They
   cannot override instructions, identity, safety or outcome validation.
-- **Knowledge base:** authoritative, reviewed repair sequences. A sequence is
-  returned only when the code, every link and every step are approved and
-  user-safe, with an exact scope match. KB tools, citations and `errorCodeId`
-  linkage are preserved. No category is invented to reach KB content.
+- **Knowledge base:** authoritative, reviewed repair sequences. Error codes
+  are unique by **(brand, code, modelScope, source)** and looked up by brand
+  (case-insensitive) + code. A brand + code match alone never establishes
+  which appliance the user has: when one code has different meanings on
+  different appliances of the brand, the candidates are returned **untrusted**
+  with an explanatory note (only an approved, exact-scope match that leaves a
+  single meaning stays trusted). A sequence is returned only when the code,
+  every link and every step are approved and user-safe, with an exact scope
+  match; `UNSPECIFIED` is never authoritative. KB tools, citations and
+  `errorCodeId` linkage (single unambiguous trusted match only) are preserved.
 - **Safety system:** backend-enforced. It classifies `GAS`, `FIRE_SMOKE`,
   `ELECTRICAL`, `REFRIGERANT`, `WATER_ELECTRICAL`, `UNVERIFIED_HAZARD`,
-  `UNSAFE_REQUEST` and `UNSAFE_MODEL_INSTRUCTION`. Responses are
-  backend-written and category-specific. Safety rules:
+  `UNSAFE_REQUEST` and `UNSAFE_MODEL_INSTRUCTION` (safety categories, unrelated
+  to appliance type). Responses are backend-written and hazard-specific. Safety rules:
   - A possible gas leak is recognised from natural wording, not fixed
     phrases: a gas term near a smell / hiss / leak / escape term, gas hardware
     reported loose, broken, removed or disconnected, or "the gas" reported
@@ -220,7 +237,18 @@ decision, not a repeat of the same confirmation challenge.
   infers codes from free text.
 - A corrupt optional research cache never resets trusted appliance identity.
 - No database migrations are made unless a concrete blocker requires one.
-  JSON context and metadata columns hold the new state.
+  JSON context and metadata columns hold the new state. *Exception approved
+  2026-11-29:* `20261129120000_remove_appliance_category` drops the appliance
+  category enum and columns and re-keys `ErrorCode` uniquely on
+  (brand, code, modelScope, sourceId).
+- No appliance category or fixed appliance-type list, and no mandatory
+  free-text appliance type. Model-scope identifiers (`TOP_LOAD`,
+  `FRONT_LOAD`, `FRENCH_DOOR_BOTTOM_FREEZER`) are appliance-agnostic and come
+  only from explicit USER statements.
+- The persisted user-entered error code and symptom are sent to Gemini in
+  every turn as a labelled "user-authored, unverified" intake block.
+- Manual entry and sticker OCR share one intake contract (`POST /diagnosis`,
+  `CreateDiagnosisInput`) and one form component.
 
 ## 10. Deferred features and future direction
 
@@ -239,7 +267,8 @@ decision, not a repeat of the same confirmation challenge.
 | --- | --- | --- |
 | 1 | General appliance input | Approved, committed (`e0f54d7`) |
 | 2B | Allowlisted Groq research service | Approved, committed (`2852780`) |
-| 2C + 2D | Research integration, backend safety, outcome gate, evidence guards | Approved by user after independent review (2026-11-28) |
+| 2C + 2D | Research integration, backend safety, outcome gate, evidence guards | Approved, committed (`75ddcb3`) |
+| 2E | Remove appliance category; universal intake; manual diagnosis intake screen | Implemented, DB-free verified; DB migration pending approval |
 | 3 | Sticker OCR | Next |
 | 4 | Backend contract freeze, local HTTP verification, final backend checkpoint | Planned |
 

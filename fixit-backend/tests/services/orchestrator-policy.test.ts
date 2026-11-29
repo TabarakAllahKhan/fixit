@@ -42,7 +42,7 @@ function final(args: Record<string, unknown>) {
 
 function identity(modelNumber: string | null = null, brand = 'LG') {
   return resolveTrustedApplianceIdentity({
-    appliance: { category: null, brand, modelNumber },
+    appliance: { brand, modelNumber },
     userMessages: [],
     currentUserContent: '',
   });

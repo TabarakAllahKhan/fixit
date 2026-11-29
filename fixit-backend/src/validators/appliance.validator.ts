@@ -3,9 +3,10 @@ import { paginationSchema } from './diagnosis.validator.js';
 import { brandSchema, optionalTextSchema } from './text.js';
 
 // One field definition per editable column keeps create and PATCH aligned.
-// Zod objects strip unlisted keys, so id, userId, category, nickname and
-// timestamps are never accepted as writable input. Category and nickname are
-// legacy database columns only; they are no longer part of the appliance API.
+// Zod objects strip unlisted keys, so id, userId, nickname, timestamps and any
+// client-sent category are never accepted as writable input. Appliances of any
+// type are supported; there is no appliance category. Nickname is a legacy
+// database column that is no longer part of the appliance API.
 const editableFields = {
   brand: brandSchema,
   modelNumber: optionalTextSchema(80, 'Model number'),
