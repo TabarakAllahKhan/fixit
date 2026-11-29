@@ -6,6 +6,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:db": "vitest run --config vitest.db.config.ts",
+    "test:ocr-real": "vitest run --config vitest.ocr-real.config.ts",
     "migrate": "prisma migrate deploy",
     "postinstall": "prisma generate",
     "dev": "tsx watch src/server.ts",
@@ -30,6 +31,7 @@
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.5.0",
     "pg": "^8.23.1",
+    "sharp": "^0.35.6",
     "swagger-ui-express": "^5.0.1",
     "tesseract.js": "^7.0.0",
     "zod": "^4.6.7"

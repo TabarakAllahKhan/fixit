@@ -22,6 +22,16 @@ type RequestOptions = Omit<RequestInit, 'body'> & {
   accessToken?: string | null;
 };
 
+/**
+ * True only for real connection failures: expo/fetch (the global fetch on
+ * iOS/Android in SDK 58) wraps native request errors as "fetch failed: …";
+ * React Native's and browsers' fetch use these TypeError messages.
+ */
+export function isTransportFailure(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return /^fetch failed\b|network request failed|failed to fetch|load failed|networkerror/i.test(error.message);
+}
+
 function isApiErrorBody(value: unknown): value is ApiErrorBody {
   if (!value || typeof value !== 'object') return false;
   const record = value as Record<string, unknown>;
@@ -49,7 +59,10 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   const requestHeaders = new Headers(headers);
   requestHeaders.set('Accept', 'application/json');
 
-  if (body !== undefined) {
+  // Multipart bodies are sent as-is: the runtime sets the Content-Type with its
+  // boundary, which a manual header would break. Everything else is JSON.
+  const isMultipart = typeof FormData !== 'undefined' && body instanceof FormData;
+  if (body !== undefined && !isMultipart) {
     requestHeaders.set('Content-Type', 'application/json');
   }
 
@@ -64,14 +77,22 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     response = await fetch(url, {
       ...rest,
       headers: requestHeaders,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: isMultipart ? (body as FormData) : body !== undefined ? JSON.stringify(body) : undefined,
     });
-  } catch {
-    throw new ApiError(
-      0,
-      'NETWORK_ERROR',
-      'Unable to reach Fix-It right now. Check your connection and try again.',
-    );
+  } catch (error) {
+    if (isTransportFailure(error)) {
+      throw new ApiError(
+        0,
+        'NETWORK_ERROR',
+        'Unable to reach Fix-It right now. Check your connection and try again.',
+      );
+    }
+    // fetch threw before anything was sent (e.g. an unsupported body). That
+    // is an app bug, not the user's connection; keep the cause visible in dev.
+    if (typeof __DEV__ !== 'undefined' && __DEV__) {
+      console.warn('[api] request could not be sent:', error instanceof Error ? error.message : error);
+    }
+    throw new ApiError(0, 'REQUEST_NOT_SENT', 'The request could not be sent. Please try again.');
   }
 
   let payload: unknown = null;

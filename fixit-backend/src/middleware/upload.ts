@@ -95,7 +95,15 @@ export async function validateImageFile(req: Request, res: Response, next: NextF
     return;
   }
 
-  const buffer = await readFile(file.path);
+  let buffer: Buffer;
+  try {
+    buffer = await readFile(file.path);
+  } catch (error) {
+    // The controller will not run, so remove the upload here before failing.
+    await unlink(file.path).catch(() => undefined);
+    next(error);
+    return;
+  }
   if (!hasSupportedSignature(buffer, file.mimetype)) {
     await unlink(file.path).catch(() => undefined);
     sendError(res, 400, 'VALIDATION_ERROR', `image: File content does not match a ${MIME_TYPE_LIST} image`);

@@ -1,21 +1,19 @@
+import { useMemo } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { DiagnosisIntakeForm } from '@/components/diagnosis/DiagnosisIntakeForm';
-
-function firstParam(value: string | string[] | undefined): string | undefined {
-  return Array.isArray(value) ? value[0] : value;
-}
+import { parseIntakeParams } from '@/lib/sticker-scan';
 
 /**
- * Manual diagnosis intake. Optional `brand` and `modelNumber` query params
- * prefill the form (for example after a future sticker scan); the user can
- * still edit both before submitting.
+ * Diagnosis intake for both manual entry and sticker scans. Optional params
+ * (`brand`, `modelNumber`, and after a scan `source=sticker` with suggestions
+ * and a scan note) prefill the form; they are re-validated here because any
+ * link can supply them, and every value stays editable.
  */
 export default function NewDiagnosis() {
-  const params = useLocalSearchParams<{ brand?: string; modelNumber?: string }>();
+  const params = useLocalSearchParams();
+  // Only the first render seeds the form; later param changes must not
+  // overwrite what the user has typed.
+  const initialValues = useMemo(() => parseIntakeParams(params), []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return (
-    <DiagnosisIntakeForm
-      initialValues={{ brand: firstParam(params.brand), modelNumber: firstParam(params.modelNumber) }}
-    />
-  );
+  return <DiagnosisIntakeForm initialValues={initialValues} />;
 }

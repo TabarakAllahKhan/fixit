@@ -10,13 +10,19 @@ import { MessageRole } from '../generated/prisma/client.js';
 import { HttpError } from '../utils/httpError.js';
 import type { CreateSessionInput, ListSessionsQuery, SessionIdParam } from '../validators/diagnosis.validator.js';
 
-// The first conversation turn is the user's own starting clue(s), in validator
-// order. An error code is a string clue at this stage: no knowledge lookup or
-// errorCodeId linkage exists yet, and no model number is inferred from either.
-// The separately persisted session.errorCode is used directly as a lookup
-// clue on later turns, never reconstructed from this message.
-function initialMessageContent(input: CreateSessionInput): string {
-  return [input.symptom, input.errorCode].filter((part): part is string => Boolean(part)).join('\n');
+type IntakeAppliance = { brand: string; modelNumber: string | null };
+
+// The first conversation turn reads like the user wrote it: the appliance
+// identity, the optional error code and the problem, omitting absent optional
+// fields. It is display/conversation text only. Brand and model stay in the
+// structured appliance row (identity resolution always prefers that row), and
+// the separately persisted session.errorCode / symptom remain the lookup clues;
+// none of them is ever reconstructed from this message.
+export function initialMessageContent(appliance: IntakeAppliance, input: CreateSessionInput): string {
+  const identity = appliance.modelNumber ? `${appliance.brand}, model ${appliance.modelNumber}` : appliance.brand;
+  return [identity, input.errorCode ? `Error code: ${input.errorCode}` : null, input.symptom]
+    .filter((part): part is string => Boolean(part))
+    .join('\n');
 }
 
 export async function createSession(userId: string, input: CreateSessionInput): Promise<SessionDto> {
@@ -25,17 +31,19 @@ export async function createSession(userId: string, input: CreateSessionInput): 
   // userId always comes from the verified token, never from the request.
   const session = await prisma.$transaction(async (tx) => {
     let applianceId: string;
+    let identity: IntakeAppliance;
 
     if (input.applianceId) {
       const appliance = await tx.appliance.findFirst({
         where: { id: input.applianceId, userId },
-        select: { id: true },
+        select: { id: true, brand: true, modelNumber: true },
       });
 
       if (!appliance) {
         throw new HttpError(404, 'APPLIANCE_NOT_FOUND', 'Appliance not found');
       }
       applianceId = appliance.id;
+      identity = { brand: appliance.brand, modelNumber: appliance.modelNumber };
     } else {
       // Validation guarantees a brand on this path. The defensive check keeps
       // a direct service caller from creating an unidentified appliance.
@@ -51,6 +59,7 @@ export async function createSession(userId: string, input: CreateSessionInput): 
         select: { id: true },
       });
       applianceId = appliance.id;
+      identity = { brand: input.brand, modelNumber: input.modelNumber ?? null };
     }
 
     const created = await tx.diagnosisSession.create({
@@ -67,7 +76,7 @@ export async function createSession(userId: string, input: CreateSessionInput): 
       data: {
         sessionId: created.id,
         role: MessageRole.USER,
-        content: initialMessageContent(input),
+        content: initialMessageContent(identity, input),
       },
     });
 

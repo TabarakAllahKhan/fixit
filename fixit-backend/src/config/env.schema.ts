@@ -38,6 +38,9 @@ export const envSchema = z
     // Docs are opt-in so Swagger UI is not public by accident.
     ENABLE_API_DOCS: booleanFromEnv,
     HEALTH_CHECK_TIMEOUT_MS: z.coerce.number().int().min(500).max(30_000).default(3_000),
+    // Local (Tesseract) model-sticker OCR. No image leaves the server, so it is
+    // on by default; set to "false" to make POST /ocr/sticker return 503.
+    OCR_STICKER_ENABLED: enabledByDefault,
     RATE_LIMIT_ENABLED: enabledByDefault,
     RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(60_000),
     RATE_LIMIT_AUTH_MAX: z.coerce.number().int().min(1).max(1_000).default(30),

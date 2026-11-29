@@ -73,6 +73,16 @@ export async function sendMessage(req: Request, res: Response, next: NextFunctio
   }
 }
 
+export async function generateInitialReply(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const params = req.params as unknown as SessionIdParam;
+    const result = await diagnosisService.generateInitialReply(currentUserId(req), params);
+    sendSuccess(res, result);
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function confirmFix(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const params = req.params as unknown as SessionIdParam;

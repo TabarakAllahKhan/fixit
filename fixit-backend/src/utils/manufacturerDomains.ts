@@ -144,6 +144,32 @@ export function brandSource(brand: string): string {
   return brandBody(brand);
 }
 
+export interface KnownBrandMatch {
+  /** Canonical key, so aliases of one manufacturer count once. */
+  key: string;
+  /** Display name from the reviewed list (e.g. "Samsung" for "SAMSUNG"). */
+  name: string;
+}
+
+// Known appliance brands that literally appear in the text (e.g. OCR output of
+// a sticker). Only names in KNOWN_APPLIANCE_BRANDS can match; nothing is
+// inferred. Names of three characters or fewer (LG, GE, AEG) must appear in
+// capitals, because short mixed-case fragments are common OCR noise.
+export function findKnownBrands(text: string): KnownBrandMatch[] {
+  if (!text) return [];
+  const found = new Map<string, string>();
+  for (const name of KNOWN_APPLIANCE_BRANDS) {
+    const key = BRAND_ALIASES[normalizeBrandKey(name)] ?? normalizeBrandKey(name);
+    if (found.has(key)) continue;
+    const match = brandPattern(name).exec(text);
+    if (!match) continue;
+    const matched = match[0].replace(/^[^A-Za-z0-9À-ɏ]/, '');
+    if (normalizeBrandKey(name).length <= 3 && matched !== matched.toUpperCase()) continue;
+    found.set(key, name);
+  }
+  return [...found].map(([key, name]) => ({ key, name }));
+}
+
 // Changes whenever the reviewed mapping changes, so cached research tiers
 // computed under an older mapping are not reused.
 export function manufacturerMappingFingerprint(): string {

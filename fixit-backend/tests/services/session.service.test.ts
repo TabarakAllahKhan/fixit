@@ -36,7 +36,7 @@ function sessionRow(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   prisma.$transaction.mockImplementation(async (callback: (tx: typeof prisma) => unknown) => callback(prisma));
-  prisma.appliance.findFirst.mockResolvedValue({ id: applianceId });
+  prisma.appliance.findFirst.mockResolvedValue({ id: applianceId, brand: 'LG', modelNumber: null });
   prisma.appliance.create.mockResolvedValue({ id: applianceId });
   prisma.diagnosisSession.create.mockResolvedValue(sessionRow());
   prisma.message.create.mockResolvedValue({ id: '00000000-0000-7000-8000-000000000003' });
@@ -55,7 +55,7 @@ describe('createSession', () => {
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(prisma.appliance.findFirst).toHaveBeenCalledWith({
       where: { id: applianceId, userId },
-      select: { id: true },
+      select: { id: true, brand: true, modelNumber: true },
     });
     expect(prisma.appliance.create).not.toHaveBeenCalled();
     expect(prisma.diagnosisSession.create).toHaveBeenCalledWith({
@@ -71,7 +71,7 @@ describe('createSession', () => {
       data: {
         sessionId,
         role: MessageRole.USER,
-        content: 'Not draining\nFE',
+        content: 'LG\nError code: FE\nNot draining',
       },
     });
   });
@@ -105,6 +105,26 @@ describe('createSession', () => {
       }),
     );
     expect(prisma.message.create).toHaveBeenCalledTimes(1);
+    // The initial USER message is readable and carries the submitted identity.
+    expect(prisma.message.create).toHaveBeenCalledWith({
+      data: {
+        sessionId,
+        role: MessageRole.USER,
+        content: 'LG, model WW80T3040WW\nError code: FE\nNot draining',
+      },
+    });
+  });
+
+  it('uses the saved appliance model in the initial message on the applianceId path', async () => {
+    prisma.appliance.findFirst.mockResolvedValue({ id: applianceId, brand: 'Samsung', modelNumber: 'RT21M6215SG/AA' });
+
+    await createSession(userId, createSessionSchema.parse({ applianceId, symptom: 'Fridge side is warm' }));
+
+    expect(prisma.message.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ content: 'Samsung, model RT21M6215SG/AA\nFridge side is warm' }),
+      }),
+    );
   });
 
   it('creates a session from brand + symptom only, with no category, model or error code', async () => {
@@ -123,7 +143,7 @@ describe('createSession', () => {
       }),
     );
     expect(prisma.message.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ content: 'Kettle switches off before boiling' }) }),
+      expect.objectContaining({ data: expect.objectContaining({ content: 'Kenwood\nKettle switches off before boiling' }) }),
     );
   });
 
@@ -152,7 +172,7 @@ describe('createSession', () => {
       }),
     );
     expect(prisma.message.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ content: 'Not draining' }) }),
+      expect.objectContaining({ data: expect.objectContaining({ content: 'LG\nNot draining' }) }),
     );
   });
 

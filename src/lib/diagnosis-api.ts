@@ -1,13 +1,18 @@
 import { authenticatedRequest } from '@/lib/authenticated-api';
 import { normalizeCreateDiagnosis } from '@/lib/diagnosis-validation';
-import type { CreateDiagnosisInput } from '@/types/diagnosis';
-import type { DiagnosisSession } from '@/types/home';
+import type { CreateDiagnosisInput, DiagnosisTurn } from '@/types/diagnosis';
+import type { DiagnosisMessage, DiagnosisSession, Paginated } from '@/types/home';
+
+function sessionPath(sessionId: string, suffix = ''): string {
+  return `/diagnosis/${encodeURIComponent(sessionId)}${suffix}`;
+}
 
 /**
  * Starts a diagnosis session (POST /diagnosis) with inline brand
- * identification. The backend saves a new owned appliance and the session in
- * one transaction; it makes no AI call at creation. Manual entry and the
- * future sticker-scan review both submit through this function.
+ * identification. The backend saves a new owned appliance, the session and the
+ * initial USER message (brand, model, error code, symptoms) in one
+ * transaction; it makes no AI call at creation. Manual entry and the sticker
+ * review both submit through this function.
  */
 export function createDiagnosisSession(
   accessToken: string | null,
@@ -16,6 +21,57 @@ export function createDiagnosisSession(
   return authenticatedRequest<DiagnosisSession>(
     '/diagnosis',
     { method: 'POST', body: normalizeCreateDiagnosis(input) },
+    accessToken,
+  );
+}
+
+export function getDiagnosisSession(accessToken: string | null, sessionId: string): Promise<DiagnosisSession> {
+  return authenticatedRequest<DiagnosisSession>(sessionPath(sessionId), { method: 'GET' }, accessToken);
+}
+
+// Conversations are short; a bounded number of pages keeps one load cheap.
+const MESSAGE_PAGE_SIZE = 100;
+const MAX_MESSAGE_PAGES = 5;
+
+/** All persisted messages of a session, oldest first. */
+export async function listAllDiagnosisMessages(
+  accessToken: string | null,
+  sessionId: string,
+): Promise<DiagnosisMessage[]> {
+  const messages: DiagnosisMessage[] = [];
+  for (let page = 1; page <= MAX_MESSAGE_PAGES; page += 1) {
+    const result = await authenticatedRequest<Paginated<DiagnosisMessage>>(
+      sessionPath(sessionId, `/messages?page=${page}&limit=${MESSAGE_PAGE_SIZE}`),
+      { method: 'GET' },
+      accessToken,
+    );
+    messages.push(...result.items);
+    if (page >= result.totalPages) break;
+  }
+  return messages;
+}
+
+/**
+ * Generates (or returns the already stored) first AI reply to the initial
+ * USER message. Idempotent on the server, so retries and remounts are safe.
+ */
+export function requestInitialReply(accessToken: string | null, sessionId: string): Promise<DiagnosisTurn> {
+  return authenticatedRequest<DiagnosisTurn>(sessionPath(sessionId, '/initial-reply'), { method: 'POST' }, accessToken);
+}
+
+/**
+ * Sends a follow-up message. Reuse the same `requestId` when retrying the same
+ * message: the backend then returns the stored turn instead of a duplicate.
+ */
+export function sendDiagnosisMessage(
+  accessToken: string | null,
+  sessionId: string,
+  requestId: string,
+  content: string,
+): Promise<DiagnosisTurn> {
+  return authenticatedRequest<DiagnosisTurn>(
+    sessionPath(sessionId, '/messages'),
+    { method: 'POST', body: { requestId, content: content.trim() } },
     accessToken,
   );
 }

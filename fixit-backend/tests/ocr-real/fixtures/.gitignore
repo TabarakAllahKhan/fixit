@@ -1,0 +1,4 @@
+# Sticker photos stay local unless their commit is explicitly approved.
+*
+!.gitignore
+!manifest.json

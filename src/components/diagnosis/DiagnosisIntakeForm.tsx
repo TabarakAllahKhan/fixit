@@ -14,6 +14,7 @@ import { useRouter, type Href } from 'expo-router';
 import { AuthPrimaryButton } from '@/components/auth/AuthPrimaryButton';
 import { AuthTextField } from '@/components/auth/AuthTextField';
 import { FormMessage } from '@/components/auth/FormMessage';
+import { ReadingSuggestions } from '@/components/diagnosis/ReadingSuggestions';
 import { colors, fontFamily, spacing } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -51,6 +52,14 @@ export function DiagnosisIntakeForm({ initialValues }: Props) {
 
   const [brand, setBrand] = useState(initialValues?.brand ?? '');
   const [modelNumber, setModelNumber] = useState(initialValues?.modelNumber ?? '');
+  const fromSticker = initialValues?.fromSticker === true;
+  const brandSuggestions = initialValues?.brandSuggestions ?? [];
+  const modelSuggestions = initialValues?.modelNumberSuggestions ?? [];
+  // A detected value is prefilled but still needs the user's check; the hint
+  // stays only while the field still holds the value read from the sticker.
+  const brandFromSticker = fromSticker && Boolean(initialValues?.brand) && brand === initialValues?.brand;
+  const modelFromSticker =
+    fromSticker && Boolean(initialValues?.modelNumber) && modelNumber === initialValues?.modelNumber;
   const [errorCode, setErrorCode] = useState('');
   const [symptom, setSymptom] = useState('');
   const [errors, setErrors] = useState<DiagnosisFieldErrors>(EMPTY_ERRORS);
@@ -110,46 +119,80 @@ export function DiagnosisIntakeForm({ initialValues }: Props) {
           <Text style={styles.eyebrow}>NEW DIAGNOSIS</Text>
           <Text style={styles.title}>What needs fixing?</Text>
           <Text style={styles.description}>
-            Tell us about the appliance and what it is doing. Any household appliance works.
+            {fromSticker
+              ? 'Check what we read from your sticker, then tell us what the appliance is doing.'
+              : 'Tell us about the appliance and what it is doing. Any household appliance works.'}
           </Text>
+          {fromSticker && initialValues?.scanNote ? (
+            <Text style={styles.scanNote}>{initialValues.scanNote}</Text>
+          ) : null}
 
           <View style={styles.fields}>
-            <AuthTextField
-              label="Brand"
-              error={errors.brand}
-              placeholder="e.g. Samsung, Philips, Dyson"
-              value={brand}
-              onChangeText={(value) => {
-                setBrand(value);
-                clearError('brand');
-              }}
-              maxLength={DIAGNOSIS_LIMITS.brand}
-              autoCapitalize="words"
-              autoCorrect={false}
-              textContentType="organizationName"
-              returnKeyType="next"
-              editable={!submitting}
-              onSubmitEditing={() => modelRef.current?.focus()}
-            />
+            <View style={styles.fieldGroup}>
+              <AuthTextField
+                label="Brand"
+                error={errors.brand}
+                hint={brandFromSticker ? 'Read from your sticker. Please check it.' : null}
+                placeholder="e.g. Samsung, Philips, Dyson"
+                value={brand}
+                onChangeText={(value) => {
+                  setBrand(value);
+                  clearError('brand');
+                }}
+                maxLength={DIAGNOSIS_LIMITS.brand}
+                autoCapitalize="words"
+                autoCorrect={false}
+                textContentType="organizationName"
+                returnKeyType="next"
+                editable={!submitting}
+                onSubmitEditing={() => modelRef.current?.focus()}
+              />
+              <ReadingSuggestions
+                fieldLabel="brand"
+                suggestions={brandSuggestions}
+                value={brand}
+                disabled={submitting}
+                onSelect={(value) => {
+                  setBrand(value);
+                  clearError('brand');
+                }}
+              />
+            </View>
 
-            <AuthTextField
-              ref={modelRef}
-              label="Model number (optional)"
-              error={errors.modelNumber}
-              hint="Find it on the sticker inside the door or on the back"
-              placeholder="e.g. WW80T3040WW"
-              value={modelNumber}
-              onChangeText={(value) => {
-                setModelNumber(value);
-                clearError('modelNumber');
-              }}
-              maxLength={DIAGNOSIS_LIMITS.modelNumber}
-              autoCapitalize="characters"
-              autoCorrect={false}
-              returnKeyType="next"
-              editable={!submitting}
-              onSubmitEditing={() => errorCodeRef.current?.focus()}
-            />
+            <View style={styles.fieldGroup}>
+              <AuthTextField
+                ref={modelRef}
+                label="Model number (optional)"
+                error={errors.modelNumber}
+                hint={
+                  modelFromSticker
+                    ? 'Read from your sticker. Please check every character.'
+                    : 'Find it on the sticker inside the door or on the back'
+                }
+                placeholder="e.g. WW80T3040WW"
+                value={modelNumber}
+                onChangeText={(value) => {
+                  setModelNumber(value);
+                  clearError('modelNumber');
+                }}
+                maxLength={DIAGNOSIS_LIMITS.modelNumber}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                returnKeyType="next"
+                editable={!submitting}
+                onSubmitEditing={() => errorCodeRef.current?.focus()}
+              />
+              <ReadingSuggestions
+                fieldLabel="model number"
+                suggestions={modelSuggestions}
+                value={modelNumber}
+                disabled={submitting}
+                onSelect={(value) => {
+                  setModelNumber(value);
+                  clearError('modelNumber');
+                }}
+              />
+            </View>
 
             <AuthTextField
               ref={errorCodeRef}
@@ -234,6 +277,14 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     color: colors.bannerSubtitle,
   },
+  scanNote: {
+    marginTop: spacing.md,
+    fontFamily: fontFamily.medium,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.secondary,
+  },
   fields: { marginTop: spacing.xl, gap: spacing.lg },
+  fieldGroup: { gap: spacing.md },
   submit: { marginTop: spacing.xl },
 });

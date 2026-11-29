@@ -3,6 +3,7 @@ import {
   completeSession,
   confirmFix,
   createSession,
+  generateInitialReply,
   getSession,
   listMessages,
   listSessions,
@@ -49,6 +50,16 @@ diagnosisRouter.post(
   validateParams(sessionIdParamSchema),
   validateBody(sendMessageSchema),
   sendMessage,
+);
+// First AI reply to the initial USER message persisted by POST /diagnosis. No
+// body; idempotent per session. Shares the message-turn rate limit because it
+// runs the same AI turn.
+diagnosisRouter.post(
+  '/:id/initial-reply',
+  requireAuth,
+  messageRateLimit,
+  validateParams(sessionIdParamSchema),
+  generateInitialReply,
 );
 diagnosisRouter.post(
   '/:id/confirm',

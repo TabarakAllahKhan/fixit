@@ -32,12 +32,18 @@ same diagnosis service. There is no OCR-specific diagnosis endpoint or flow:
 1. **Manual entry** *(implemented)*. The user types the brand, an optional
    model number, an optional error code and the symptoms
    (`/diagnose/new`, `DiagnosisIntakeForm`).
-2. **Sticker scan** *(next phase)*. Capture (camera) or pick (gallery) a photo
-   of the model sticker, extract brand and model without inventing uncertain
-   values, let the user review and correct them in the same intake form
-   (`initialValues`), optionally add an error code, describe the symptoms, and
-   submit through the same API. *(The existing `POST /ocr/error-code`
-   endpoint only reads error codes from a display.)*
+2. **Sticker scan** *(implemented)*. Capture (camera) or pick
+   (gallery) a photo of the model sticker, read brand and model locally
+   (`POST /ocr/sticker`, Tesseract) without inventing uncertain values, let the
+   user review and correct them in the same intake form (DETECTED prefilled,
+   UNCERTAIN as tappable suggestions), optionally add an error code, describe
+   the symptoms, and submit through the same API. *(`POST /ocr/error-code`
+   only reads error codes from a display.)*
+
+Either path submits once and opens the diagnosis chat directly: the submitted
+details are the first USER message and the first AI reply is generated
+automatically (`POST /diagnosis/:id/initial-reply`, idempotent). There is no
+intermediate result or confirmation screen.
 
 Appliances are created inline when a session is created. The AI infers the
 likely kind of appliance from the brand, model number, error code and
@@ -252,11 +258,9 @@ decision, not a repeat of the same confirmation challenge.
 
 ## 10. Deferred features and future direction
 
-- **Next phase:** sticker OCR (brand/model extraction, validated upload,
-  review and correction, same diagnosis API). Provider/approach not yet
-  selected.
-- Full frontend diagnosis chat: messages, troubleshooting steps, parts,
-  research evidence and fix challenges.
+- Richer chat presentation: parts, research evidence, citations, and the
+  fix-confirmation / completion actions (the chat shows messages,
+  troubleshooting steps and safety notices today).
 - Human review of manufacturer-domain mappings before production use.
 - Production knowledge promotion and review audit records.
 - Distributed rate limiting, streaming responses.
@@ -268,8 +272,8 @@ decision, not a repeat of the same confirmation challenge.
 | 1 | General appliance input | Approved, committed (`e0f54d7`) |
 | 2B | Allowlisted Groq research service | Approved, committed (`2852780`) |
 | 2C + 2D | Research integration, backend safety, outcome gate, evidence guards | Approved, committed (`75ddcb3`) |
-| 2E | Remove appliance category; universal intake; manual diagnosis intake screen | Implemented, DB-free verified; DB migration pending approval |
-| 3 | Sticker OCR | Next |
+| 2E | Remove appliance category; universal intake; manual diagnosis intake screen | Committed and pushed (`3b99c41`); migrations applied |
+| 3 | Sticker OCR + diagnosis starts as a chat (first AI reply, chat screen) | Implemented; verified in the real app on an Android emulator; physical-phone test pending |
 | 4 | Backend contract freeze, local HTTP verification, final backend checkpoint | Planned |
 
 Current progress, checkpoint state and known limitations: `CURRENT_STATUS.md`.

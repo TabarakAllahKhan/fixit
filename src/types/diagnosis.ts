@@ -1,3 +1,5 @@
+import type { DiagnosisMessage } from '@/types/home';
+
 // Client contract for POST /diagnosis, mirroring the backend createSessionSchema
 // (fixit-backend/src/validators/diagnosis.validator.ts). This is the single
 // diagnosis intake contract: manual entry uses it today, and the future
@@ -29,8 +31,52 @@ export interface CreateDiagnosisForApplianceInput {
 
 export type CreateDiagnosisRequest = CreateDiagnosisInput | CreateDiagnosisForApplianceInput;
 
-/** Prefill for the intake form, e.g. values reviewed after a future sticker scan. */
+/**
+ * Prefill for the intake form. After a sticker scan, `brand` / `modelNumber`
+ * hold only DETECTED readings (still editable); UNCERTAIN readings arrive as
+ * suggestions the user may tap, never as prefilled values.
+ */
 export interface DiagnosisIntakeInitialValues {
   brand?: string | null;
   modelNumber?: string | null;
+  fromSticker?: boolean;
+  brandSuggestions?: string[];
+  modelNumberSuggestions?: string[];
+  /** Backend-written scan guidance, shown above the form. */
+  scanNote?: string | null;
+}
+
+// Chat contracts mirroring the backend TurnDto / assistant metadata
+// (fixit-backend/src/types/diagnosis.dto.ts, validators/ai.validator.ts). Only
+// the fields the chat renders are typed; the rest is ignored.
+
+export type DiagnosisOutcome =
+  | 'NEEDS_CLARIFICATION'
+  | 'NEEDS_MODEL_NUMBER'
+  | 'READY_FOR_CONFIRMATION'
+  | 'FIXED'
+  | 'NEEDS_PART'
+  | 'TECHNICIAN_REQUIRED'
+  | 'UNRESOLVED';
+
+export interface DiagnosisProgress {
+  status: 'OPEN' | 'COMPLETED';
+  verdict: 'FIXED' | 'NEEDS_PART' | 'TECHNICIAN_REQUIRED' | 'UNRESOLVED' | null;
+  outcome: DiagnosisOutcome;
+  followUpQuestion?: string;
+}
+
+/** Display-relevant parts of a persisted assistant message's metadata. */
+export interface AssistantTurnDetails {
+  outcome: DiagnosisOutcome | null;
+  /** AI-proposed, backend safety-checked steps; never approved knowledge. */
+  troubleshootingSteps: string[];
+  /** True when the backend replaced the answer with a safety response. */
+  safety: boolean;
+}
+
+export interface DiagnosisTurn {
+  userMessage: DiagnosisMessage;
+  assistantMessage: DiagnosisMessage;
+  progress: DiagnosisProgress;
 }

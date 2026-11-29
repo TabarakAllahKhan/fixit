@@ -29,7 +29,7 @@ export const openApiSpec = {
     {
       name: 'OCR',
       description:
-        'Local Tesseract OCR for appliance display images. Detects error-code candidates only; brand, model and serial number are never extracted. Results are advisory and must be confirmed or corrected by the user before entering the diagnosis flow.',
+        'Local Tesseract OCR. /ocr/error-code detects error-code candidates on display images; /ocr/sticker reads brand and model number from a model sticker. Results are advisory and must be confirmed or corrected by the user before entering the diagnosis flow.',
     },
   ],
   components: {
@@ -532,6 +532,20 @@ export const openApiSpec = {
           content: { type: 'string', maxLength: 4000 },
           createdAt: { type: 'string', format: 'date-time' },
           metadata: { $ref: '#/components/schemas/AssistantMessageMetadataDto' },
+        },
+      },
+      StickerField: {
+        type: 'object',
+        required: ['value', 'status', 'candidates'],
+        properties: {
+          value: { type: 'string', nullable: true, description: 'Set only when status is DETECTED.' },
+          status: { type: 'string', enum: ['DETECTED', 'UNCERTAIN', 'NOT_FOUND'] },
+          candidates: {
+            type: 'array',
+            maxItems: 3,
+            items: { type: 'string' },
+            description: 'DETECTED: [value]; UNCERTAIN: up to 3 readings; NOT_FOUND: empty.',
+          },
         },
       },
       TurnDto: {
@@ -1689,6 +1703,60 @@ export const openApiSpec = {
         },
       },
     },
+    '/diagnosis/{id}/initial-reply': {
+      post: {
+        tags: ['Diagnosis'],
+        summary: 'Generate (or return) the first AI reply to the initial intake message',
+        description:
+          'No request body. Answers the USER message that POST /diagnosis persisted, running the same AI turn as POST /diagnosis/{id}/messages but without writing another USER message. The ASSISTANT reply is keyed by the initial message id, so the database admits exactly one first reply per session. Idempotent: when the first reply exists it is returned without a provider call (retries, remounts, reopened chats); concurrent requests share one in-flight call per process, and across processes the conditional session claim plus the unique index persist one reply and the loser returns it (both processes may still call the provider). Provider failures persist nothing, so the call can be retried. Once normal turns exist without a first reply, returns 409 INITIAL_REPLY_NOT_AVAILABLE. Requires session ownership; shares the per-user message rate limit.',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ $ref: '#/components/parameters/SessionIdParam' }],
+        responses: {
+          '200': {
+            description: 'The initial USER message and the persisted first ASSISTANT reply',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['success', 'data'],
+                  properties: {
+                    success: { type: 'boolean', enum: [true] },
+                    data: { $ref: '#/components/schemas/TurnDto' },
+                  },
+                },
+              },
+            },
+          },
+          '400': { $ref: '#/components/responses/ValidationError' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+          '404': { $ref: '#/components/responses/SessionNotFound' },
+          '409': {
+            description: 'Conversation already started, session closed, appliance unavailable or stale snapshot',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/ApiError' },
+                examples: {
+                  started: {
+                    value: {
+                      success: false,
+                      error: { code: 'INITIAL_REPLY_NOT_AVAILABLE', message: 'This conversation has already started' },
+                    },
+                  },
+                  closed: {
+                    value: { success: false, error: { code: 'SESSION_CLOSED', message: 'Diagnosis session is closed' } },
+                  },
+                },
+              },
+            },
+          },
+          '429': { $ref: '#/components/responses/RateLimited' },
+          '502': { $ref: '#/components/responses/AiInvalidResponse' },
+          '503': { $ref: '#/components/responses/AiProviderError' },
+          '504': { $ref: '#/components/responses/AiProviderError' },
+          '500': { $ref: '#/components/responses/InternalError' },
+        },
+      },
+    },
     '/diagnosis/{id}/confirm': {
       post: {
         tags: ['Diagnosis'],
@@ -1808,6 +1876,75 @@ export const openApiSpec = {
           },
           '401': { $ref: '#/components/responses/Unauthorized' },
           '429': { $ref: '#/components/responses/RateLimited' },
+          '500': { $ref: '#/components/responses/InternalError' },
+        },
+      },
+    },
+    '/ocr/sticker': {
+      post: {
+        tags: ['OCR'],
+        summary: 'Read brand and model number from an appliance model sticker',
+        description:
+          'Authenticated, local Tesseract OCR (no external provider; the photo is never persisted). Multipart field `image`: one JPEG, PNG or WebP, at most 5 MB, content signature checked, at most 10 000 px per side and 40 MP. Each field is advisory and reported independently: DETECTED (value set and the only candidate; prefill but let the user edit), UNCERTAIN (value null, up to 3 candidates to offer, never prefilled), NOT_FOUND (value null, no candidates). `message` is user-facing guidance (retake, uncertain or partial) or null. Nothing is created; the reviewed values are submitted through POST /diagnosis. Rate limited per user (ocr-sticker bucket).',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'multipart/form-data': {
+              schema: {
+                type: 'object',
+                required: ['image'],
+                properties: {
+                  image: { type: 'string', format: 'binary', description: 'Sticker photo: JPEG, PNG or WebP, at most 5 MB.' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'Advisory brand and model-number readings',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['success', 'data'],
+                  properties: {
+                    success: { type: 'boolean', enum: [true] },
+                    data: {
+                      type: 'object',
+                      required: ['brand', 'modelNumber', 'message'],
+                      properties: {
+                        brand: { $ref: '#/components/schemas/StickerField' },
+                        modelNumber: { $ref: '#/components/schemas/StickerField' },
+                        message: { type: 'string', nullable: true },
+                      },
+                    },
+                  },
+                },
+                example: {
+                  success: true,
+                  data: {
+                    brand: { value: 'Samsung', status: 'DETECTED', candidates: ['Samsung'] },
+                    modelNumber: {
+                      value: null,
+                      status: 'UNCERTAIN',
+                      candidates: ['RT21M6215SG/AA', 'RT21M62155G/AA', 'RT21M6215SGAA'],
+                    },
+                    message:
+                      'Some details were hard to read. Pick a suggestion only if it matches your sticker exactly, or type it yourself.',
+                  },
+                },
+              },
+            },
+          },
+          '400': { $ref: '#/components/responses/ValidationError' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+          '429': { $ref: '#/components/responses/RateLimited' },
+          '503': {
+            description: 'Scanner busy (OCR_BUSY) or sticker scanning disabled (OCR_STICKER_DISABLED)',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } },
+          },
           '500': { $ref: '#/components/responses/InternalError' },
         },
       },

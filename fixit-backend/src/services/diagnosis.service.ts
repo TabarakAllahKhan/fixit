@@ -181,16 +181,17 @@ function challengeHash(challengeId: string): string {
 // identical requests from both paying for a provider call.
 const inFlightTurns = new Map<string, Promise<TurnDto>>();
 
-export async function sendMessage(
-  userId: string,
-  params: SessionIdParam,
-  input: SendMessageInput,
-): Promise<TurnDto> {
-  const key = `${userId}:${params.id}:${input.requestId}`;
+// Share one in-flight turn per key within this process. This only saves a
+// duplicate provider call; it is not the correctness guarantee. Across
+// processes two identical requests may both call the provider, but the
+// conditional session claim and the (sessionId, clientRequestId, role) unique
+// index still let exactly one of them persist, and the loser returns the
+// winner's stored turn.
+async function shareInFlight(key: string, run: () => Promise<TurnDto>): Promise<TurnDto> {
   const inFlight = inFlightTurns.get(key);
   if (inFlight) return inFlight;
 
-  const turn = performSendMessage(userId, params, input);
+  const turn = run();
   inFlightTurns.set(key, turn);
   try {
     return await turn;
@@ -199,18 +200,60 @@ export async function sendMessage(
   }
 }
 
-/*
-Turn flow:
-1. Verify ownership, open status and requestId replay.
-2. Retrieve bounded history and establish trusted appliance identity.
-3. Check user-reported hazards (sticky across turns). A hazard skips research.
-4. Run one bounded research operation when enabled, or reuse the cache.
-5. Search the knowledge base for relevant error codes.
-6. Run the Gemini tool loop with research as untrusted evidence; backend
-   policy validates the outcome, safety and evidence wording.
-7. Persist the user message, assistant turn and context in one conditional
-   transaction, protected against concurrent requests.
-*/
+export async function sendMessage(
+  userId: string,
+  params: SessionIdParam,
+  input: SendMessageInput,
+): Promise<TurnDto> {
+  return shareInFlight(`${userId}:${params.id}:${input.requestId}`, () =>
+    performSendMessage(userId, params, input),
+  );
+}
+
+const turnSessionSelect = {
+  id: true,
+  status: true,
+  context: true,
+  errorCode: true,
+  symptom: true,
+  updatedAt: true,
+  appliance: { select: { brand: true, modelNumber: true } },
+} as const;
+
+type TurnSession = Prisma.DiagnosisSessionGetPayload<{ select: typeof turnSessionSelect }>;
+type TurnAppliance = NonNullable<TurnSession['appliance']>;
+
+// What the AI answers on this turn:
+// - NEW_MESSAGE: POST /:id/messages. A new USER message is persisted with the
+//   assistant reply, both keyed by the client requestId.
+// - INITIAL_MESSAGE: POST /:id/initial-reply. The USER message persisted by
+//   POST /diagnosis is answered as-is; only the ASSISTANT message is written,
+//   keyed by the initial message's own id so the unique index admits one.
+type TurnTarget =
+  | { kind: 'NEW_MESSAGE'; requestId: string; content: string }
+  | { kind: 'INITIAL_MESSAGE'; message: MessageDto };
+
+async function loadTurnSession(userId: string, sessionId: string): Promise<TurnSession> {
+  const session = await prisma.diagnosisSession.findFirst({
+    where: { id: sessionId, userId },
+    select: turnSessionSelect,
+  });
+  if (!session) {
+    throw new HttpError(404, 'SESSION_NOT_FOUND', 'Diagnosis session not found');
+  }
+  return session;
+}
+
+function requireTurnableAppliance(session: TurnSession): TurnAppliance {
+  if (session.status !== SessionStatus.OPEN) {
+    throw new HttpError(409, 'SESSION_CLOSED', 'Diagnosis session is closed');
+  }
+  if (!session.appliance) {
+    throw new HttpError(409, 'APPLIANCE_NOT_AVAILABLE', 'Appliance context is no longer available');
+  }
+  return session.appliance;
+}
+
 async function performSendMessage(
   userId: string,
   params: SessionIdParam,
@@ -219,35 +262,106 @@ async function performSendMessage(
   // Ownership/state read and the entire AI/tool loop happen outside any
   // database transaction. A short conditional transaction follows only after
   // the provider returns a valid structured result.
-  const session = await prisma.diagnosisSession.findFirst({
-    where: { id: params.id, userId },
-    select: {
-      id: true,
-      status: true,
-      context: true,
-      errorCode: true,
-      symptom: true,
-      updatedAt: true,
-      appliance: { select: { brand: true, modelNumber: true } },
-    },
-  });
-
-  if (!session) {
-    throw new HttpError(404, 'SESSION_NOT_FOUND', 'Diagnosis session not found');
-  }
-  if (session.status !== SessionStatus.OPEN) {
-    throw new HttpError(409, 'SESSION_CLOSED', 'Diagnosis session is closed');
-  }
-  if (!session.appliance) {
-    throw new HttpError(409, 'APPLIANCE_NOT_AVAILABLE', 'Appliance context is no longer available');
-  }
+  const session = await loadTurnSession(userId, params.id);
+  const appliance = requireTurnableAppliance(session);
 
   const replayed = await findStoredTurn(session.id, input.requestId);
   if (replayed) return replayed;
 
+  return runTurn(userId, session, appliance, {
+    kind: 'NEW_MESSAGE',
+    requestId: input.requestId,
+    content: input.content,
+  });
+}
+
+// The stored first reply: the ASSISTANT message keyed by the initial USER
+// message id. Null when the first reply has not been persisted yet.
+async function findInitialReply(sessionId: string, initialMessage: MessageDto): Promise<TurnDto | null> {
+  const assistant = await prisma.message.findFirst({
+    where: { sessionId, clientRequestId: initialMessage.id, role: MessageRole.ASSISTANT },
+    select: messageDtoSelect,
+  });
+  return assistant ? toTurnDto(initialMessage, toMessageDto(assistant)) : null;
+}
+
+export async function generateInitialReply(userId: string, params: SessionIdParam): Promise<TurnDto> {
+  return shareInFlight(`${userId}:${params.id}:initial-reply`, () => performInitialReply(userId, params));
+}
+
+/*
+First AI reply to the USER message that POST /diagnosis persisted.
+- Idempotent: an existing first reply is returned without provider work,
+  whatever the session state now is (retries, remounts, reopened chats).
+- Only the session's original state qualifies: exactly one message, a USER
+  message without a client requestId. Once normal turns exist, it refuses.
+- AI failure persists nothing, so a retry simply runs again.
+*/
+async function performInitialReply(userId: string, params: SessionIdParam): Promise<TurnDto> {
+  const session = await loadTurnSession(userId, params.id);
+
+  const firstRows = await prisma.message.findMany({
+    where: { sessionId: session.id },
+    select: { ...messageDtoSelect, clientRequestId: true },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    take: 2,
+  });
+  const first = firstRows[0];
+  if (!first || first.role !== MessageRole.USER || first.clientRequestId !== null) {
+    throw new HttpError(409, 'INITIAL_REPLY_NOT_AVAILABLE', 'This conversation has no initial message to answer');
+  }
+  const initialMessage = toMessageDto(first);
+
+  const stored = await findInitialReply(session.id, initialMessage);
+  if (stored) return stored;
+
+  if (firstRows.length > 1) {
+    throw new HttpError(409, 'INITIAL_REPLY_NOT_AVAILABLE', 'This conversation has already started');
+  }
+  const appliance = requireTurnableAppliance(session);
+
+  try {
+    return await runTurn(userId, session, appliance, { kind: 'INITIAL_MESSAGE', message: initialMessage });
+  } catch (error) {
+    // A concurrent request in another process may have won the session claim.
+    // Return its stored reply instead of the conflict.
+    if (error instanceof HttpError && error.code === 'SESSION_CONFLICT') {
+      const winner = await findInitialReply(session.id, initialMessage);
+      if (winner) return winner;
+    }
+    throw error;
+  }
+}
+
+/*
+Turn flow (shared by both targets):
+1. The caller verified ownership, open status and replay.
+2. Retrieve bounded history and establish trusted appliance identity.
+3. Check user-reported hazards (sticky across turns). A hazard skips research.
+4. Run one bounded research operation when enabled, or reuse the cache.
+5. Search the knowledge base for relevant error codes.
+6. Run the Gemini tool loop with research as untrusted evidence; backend
+   policy validates the outcome, safety and evidence wording.
+7. Persist the turn and context in one conditional transaction, protected
+   against concurrent requests.
+*/
+async function runTurn(
+  userId: string,
+  session: TurnSession,
+  appliance: TurnAppliance,
+  target: TurnTarget,
+): Promise<TurnDto> {
+  const input =
+    target.kind === 'NEW_MESSAGE'
+      ? { requestId: target.requestId, content: target.content }
+      : { requestId: target.message.id, content: target.message.content };
+  // The message being answered is the current turn, never part of its history.
+  const answeredId = target.kind === 'INITIAL_MESSAGE' ? target.message.id : null;
+  const excludeAnswered = answeredId ? { id: { not: answeredId } } : {};
+
   const context = parseDiagnosisContext(session.context);
   const historyRows = await prisma.message.findMany({
-    where: { sessionId: session.id },
+    where: { sessionId: session.id, ...excludeAnswered },
     select: messageDtoSelect,
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: env.GEMINI_HISTORY_LIMIT,
@@ -258,7 +372,7 @@ async function performSendMessage(
   // GEMINI_HISTORY_LIMIT or on how many assistant messages sit in between.
   const restrictionWindow = restrictedFollowUpWindow(env.SAFETY_FOLLOW_UP_USER_TURNS);
   const restrictionRows = await prisma.message.findMany({
-    where: { sessionId: session.id, role: MessageRole.USER },
+    where: { sessionId: session.id, role: MessageRole.USER, ...excludeAnswered },
     select: messageDtoSelect,
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: restrictionWindow,
@@ -273,7 +387,7 @@ async function performSendMessage(
   // appliance and USER-authored messages are inputs; assistant history and AI
   // diagnostic facts stay in the advisory context passed to the orchestrator.
   const identity = resolveTrustedApplianceIdentity({
-    appliance: session.appliance,
+    appliance,
     persisted: context.trustedApplianceIdentity,
     userMessages: history
       .filter((message) => message.role === MessageRole.USER)
@@ -359,6 +473,9 @@ async function performSendMessage(
         select: messageDtoSelect,
       });
       if (existing) {
+        if (target.kind === 'INITIAL_MESSAGE') {
+          return { user: target.message, assistant: toMessageDto(existing) };
+        }
         const existingUser = await tx.message.findFirst({
           where: { sessionId: session.id, clientRequestId: input.requestId, role: MessageRole.USER },
           select: messageDtoSelect,
@@ -366,7 +483,7 @@ async function performSendMessage(
         if (!existingUser) {
           throw new HttpError(409, 'AI_TURN_INCOMPLETE', 'A stored turn is missing its user message');
         }
-        return { user: existingUser, assistant: existing, replay: true as const };
+        return { user: toMessageDto(existingUser), assistant: toMessageDto(existing) };
       }
 
       // Conditional on the snapshot read before the provider call, so two
@@ -407,15 +524,21 @@ async function performSendMessage(
         throw new HttpError(409, 'SESSION_CONFLICT', 'Diagnosis session changed during this turn');
       }
 
-      const userMessage = await tx.message.create({
-        data: {
-          sessionId: session.id,
-          role: MessageRole.USER,
-          content: input.content,
-          clientRequestId: input.requestId,
-        },
-        select: messageDtoSelect,
-      });
+      // The initial USER message already exists; it is never written again.
+      const userMessage =
+        target.kind === 'INITIAL_MESSAGE'
+          ? target.message
+          : toMessageDto(
+              await tx.message.create({
+                data: {
+                  sessionId: session.id,
+                  role: MessageRole.USER,
+                  content: input.content,
+                  clientRequestId: input.requestId,
+                },
+                select: messageDtoSelect,
+              }),
+            );
 
       const assistantMessage = await tx.message.create({
         data: {
@@ -428,15 +551,18 @@ async function performSendMessage(
         select: messageDtoSelect,
       });
 
-      return { user: userMessage, assistant: assistantMessage, replay: false as const };
+      return { user: userMessage, assistant: toMessageDto(assistantMessage) };
     });
 
-    return toTurnDto(toMessageDto(stored.user), toMessageDto(stored.assistant));
+    return toTurnDto(stored.user, stored.assistant);
   } catch (error) {
     // A concurrent retry may lose the uniqueness race. Return the winner's
     // stored turn instead of leaking a Prisma constraint error.
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-      const stored = await findStoredTurn(session.id, input.requestId);
+      const stored =
+        target.kind === 'INITIAL_MESSAGE'
+          ? await findInitialReply(session.id, target.message)
+          : await findStoredTurn(session.id, input.requestId);
       if (stored) return stored;
     }
     throw error;

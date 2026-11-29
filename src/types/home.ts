@@ -33,6 +33,8 @@ export interface DiagnosisMessage {
   role: 'USER' | 'ASSISTANT';
   content: string;
   createdAt: string;
+  /** Present on assistant turns; see AssistantTurnMetadata. */
+  metadata?: unknown;
 }
 
 export interface Paginated<T> {

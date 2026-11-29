@@ -74,17 +74,10 @@ async function refreshAfterUnauthorized(failedAccessToken: string | null): Promi
   }
 }
 
-/**
- * Sends an authenticated request once. On 401 it rotates tokens through the
- * existing auth API and retries exactly once with the new access token.
- */
-export async function authenticatedRequest<T>(
-  path: string,
-  options: RequestOptions,
-  accessToken: string | null,
-): Promise<T> {
+/** Runs `send` once; on 401 rotates tokens and runs it exactly once more. */
+async function withAuthRetry<T>(send: (token: string | null) => Promise<T>, accessToken: string | null): Promise<T> {
   try {
-    return await apiRequest<T>(path, { ...options, accessToken });
+    return await send(accessToken);
   } catch (error) {
     if (!isUnauthorized(error)) throw error;
 
@@ -93,6 +86,33 @@ export async function authenticatedRequest<T>(
       throw new ApiError(401, 'UNAUTHORIZED', 'Your session has expired. Please sign in again.');
     }
 
-    return apiRequest<T>(path, { ...options, accessToken: refreshed.tokens.accessToken });
+    return send(refreshed.tokens.accessToken);
   }
+}
+
+/**
+ * Sends an authenticated request once. On 401 it rotates tokens through the
+ * existing auth API and retries exactly once with the new access token.
+ */
+export function authenticatedRequest<T>(
+  path: string,
+  options: RequestOptions,
+  accessToken: string | null,
+): Promise<T> {
+  return withAuthRetry((token) => apiRequest<T>(path, { ...options, accessToken: token }), accessToken);
+}
+
+/**
+ * Authenticated multipart upload. `buildForm` is called for every attempt, so
+ * the 401 retry sends a fresh FormData instead of a possibly consumed body.
+ */
+export function authenticatedUpload<T>(
+  path: string,
+  buildForm: () => FormData,
+  accessToken: string | null,
+): Promise<T> {
+  return withAuthRetry(
+    (token) => apiRequest<T>(path, { method: 'POST', body: buildForm(), accessToken: token }),
+    accessToken,
+  );
 }

@@ -1,0 +1,26 @@
+{
+  "description": "Real sticker photos for npm run test:ocr-real. Images are local only (see .gitignore). 'readable' fixtures list the values printed on the sticker; 'unreadable' fixtures must not produce any DETECTED field.",
+  "fixtures": [
+    {
+      "file": "samsung-rt21m6215sg.png",
+      "kind": "readable",
+      "source": "Supplied by the user on 2026-11-29 (231 x 169 px Samsung refrigerator sticker).",
+      "brand": "Samsung",
+      "modelNumber": "RT21M6215SG/AA"
+    },
+    {
+      "file": "unreadable-blur.png",
+      "kind": "unreadable",
+      "source": "The user-supplied Samsung sticker, Gaussian blur sigma 4 (sharp).",
+      "brand": null,
+      "modelNumber": null
+    },
+    {
+      "file": "unreadable-noise.png",
+      "kind": "unreadable",
+      "source": "Generated 231 x 169 px Gaussian noise (sharp); contains no text.",
+      "brand": null,
+      "modelNumber": null
+    }
+  ]
+}

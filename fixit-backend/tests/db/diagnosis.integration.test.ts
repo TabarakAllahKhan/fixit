@@ -224,7 +224,7 @@ describe('POST /diagnosis — creation, ownership and the initial message', () =
     });
     const messages = await prisma.message.findMany({ where: { sessionId: stored.id } });
     expect(messages).toHaveLength(1);
-    expect(messages[0]).toMatchObject({ role: MessageRole.USER, content: 'Not draining\nFE' });
+    expect(messages[0]).toMatchObject({ role: MessageRole.USER, content: 'InlineBrand, model INLINE-1\nError code: FE\nNot draining' });
   });
 
   it('rejects both identification paths supplied together', async () => {
@@ -580,6 +580,120 @@ describe('messages — listing, AI turns and closed-session protection', () => {
 
     expect(response.status).toBe(409);
     expect(response.body.error.code).toBe('SESSION_CLOSED');
+    expect(await prisma.message.count({ where: { sessionId } })).toBe(1);
+  });
+});
+
+describe('POST /diagnosis/:id/initial-reply — first AI reply to the intake message', () => {
+  function initialReply(token: string, sessionId: string) {
+    return request(app).post(`/diagnosis/${sessionId}/initial-reply`).set('Authorization', bearer(token));
+  }
+
+  async function inlineSession(token: string) {
+    const response = await createSessionRequest(token, {
+      brand: 'Samsung',
+      modelNumber: 'RT21M6215SG/AA',
+      errorCode: '4C',
+      symptom: 'The fridge side is not cooling.',
+    });
+    expect(response.status).toBe(201);
+    return successData(response.body).id as string;
+  }
+
+  it('answers the existing initial USER message once; repeats return the stored reply', async () => {
+    const { accessToken } = await owner();
+    const sessionId = await inlineSession(accessToken);
+
+    const first = await initialReply(accessToken, sessionId);
+    const second = await initialReply(accessToken, sessionId);
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(second.body).toEqual(first.body);
+    expect(createInteractionMock).toHaveBeenCalledTimes(1);
+
+    const messages = await prisma.message.findMany({
+      where: { sessionId },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    expect(messages.map((m) => m.role)).toEqual([MessageRole.USER, MessageRole.ASSISTANT]);
+    expect(messages[0]).toMatchObject({
+      content: 'Samsung, model RT21M6215SG/AA\nError code: 4C\nThe fridge side is not cooling.',
+      clientRequestId: null,
+    });
+    expect(messages[1]?.clientRequestId).toBe(messages[0]?.id);
+    expect(first.body.data.userMessage.id).toBe(messages[0]?.id);
+  });
+
+  it('persists exactly one reply for concurrent requests', async () => {
+    const { accessToken } = await owner();
+    const sessionId = await inlineSession(accessToken);
+
+    const responses = await Promise.all([initialReply(accessToken, sessionId), initialReply(accessToken, sessionId)]);
+
+    expect(responses.map((r) => r.status)).toEqual([200, 200]);
+    expect(responses[1]!.body.data.assistantMessage.id).toBe(responses[0]!.body.data.assistantMessage.id);
+    expect(await prisma.message.count({ where: { sessionId, role: MessageRole.ASSISTANT } })).toBe(1);
+    expect(await prisma.message.count({ where: { sessionId, role: MessageRole.USER } })).toBe(1);
+  });
+
+  it('persists nothing on provider failure and succeeds on retry without a second USER message', async () => {
+    const { accessToken } = await owner();
+    const sessionId = await inlineSession(accessToken);
+    createInteractionMock.mockRejectedValueOnce(
+      new HttpError(503, 'AI_PROVIDER_UNAVAILABLE', 'AI provider is unavailable'),
+    );
+
+    const failed = await initialReply(accessToken, sessionId);
+    expect(failed.status).toBe(503);
+    expect(await prisma.message.count({ where: { sessionId } })).toBe(1);
+
+    const retried = await initialReply(accessToken, sessionId);
+    expect(retried.status).toBe(200);
+    expect(await prisma.message.count({ where: { sessionId } })).toBe(2);
+  });
+
+  it('keeps normal turns working afterwards and stays idempotent', async () => {
+    const { accessToken } = await owner();
+    const sessionId = await inlineSession(accessToken);
+    const first = await initialReply(accessToken, sessionId);
+
+    const turn = await request(app)
+      .post(`/diagnosis/${sessionId}/messages`)
+      .set('Authorization', bearer(accessToken))
+      .send({ requestId: crypto.randomUUID(), content: 'The freezer is fine.' });
+    expect(turn.status).toBe(201);
+
+    const again = await initialReply(accessToken, sessionId);
+    expect(again.status).toBe(200);
+    expect(again.body.data.assistantMessage.id).toBe(first.body.data.assistantMessage.id);
+    expect(await prisma.message.count({ where: { sessionId } })).toBe(4);
+  });
+
+  it('refuses once the conversation started without a first reply', async () => {
+    const { accessToken } = await owner();
+    const sessionId = await inlineSession(accessToken);
+    await request(app)
+      .post(`/diagnosis/${sessionId}/messages`)
+      .set('Authorization', bearer(accessToken))
+      .send({ requestId: crypto.randomUUID(), content: 'Hello?' });
+    createInteractionMock.mockClear();
+
+    const response = await initialReply(accessToken, sessionId);
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('INITIAL_REPLY_NOT_AVAILABLE');
+    expect(createInteractionMock).not.toHaveBeenCalled();
+    expect(await prisma.message.count({ where: { sessionId } })).toBe(3);
+  });
+
+  it("does not answer someone else's session", async () => {
+    const mine = await owner();
+    const other = await owner();
+    const sessionId = await inlineSession(mine.accessToken);
+
+    const response = await initialReply(other.accessToken, sessionId);
+    expect(response.status).toBe(404);
+    expect(response.body.error.code).toBe('SESSION_NOT_FOUND');
     expect(await prisma.message.count({ where: { sessionId } })).toBe(1);
   });
 });
