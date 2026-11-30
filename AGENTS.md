@@ -39,3 +39,16 @@ Docs: https://docs.expo.dev/eas/index.md
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+
+## UI/UX work
+
+All UI/UX rules for this project live in `CLAUDE.md`. Read and follow it before planning, designing or modifying any UI. It is mandatory:
+
+- Use only the `penpot-uiux-design`, `ui-ux-pro-max:ui-ux-pro-max`, `ui-ux-pro-max:design-system` and `ui-ux-pro-max:ui-styling` skills. For brand and logo work, also use `ui-ux-pro-max:brand` and `ui-ux-pro-max:design`.
+- Design every UI change, including the logo on a Brand Assets board, in Penpot first, on 375×812 mobile boards.
+- Do not create or modify any React Native screen or component until the user replies `approved` in chat.
+- Build the logo as a 60fps `react-native-reanimated` + `react-native-svg` component. It replaces the Lottie logo.
+- Sync approved tokens into both `src/constants/theme.ts` and `tailwind.config.js` with semantic names. Style with NativeWind `className`, and never hardcode hex values in components.
+- When restyling existing screens, preserve 100% of existing API hooks, service calls, state, handlers and navigation params. Change only the JSX structure and styling.
+
+`.opencode/skills/ui-ux-design/SKILL.md` and `anthropic-skills:fixit-mobile-ui-ux` are retired. Do not read or follow them.

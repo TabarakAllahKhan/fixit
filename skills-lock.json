@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "skills": {
+    "penpot-uiux-design": {
+      "source": "github/awesome-copilot",
+      "commit": "2824beb742e016ff49afa323849982ffadecbf67",
+      "sourceType": "github",
+      "skillPath": "skills/penpot-uiux-design/SKILL.md",
+      "computedHash": "b8a123307ec3fcb06f3a40d1d837ef6687d40b2c47b9123a397aec5addb5c863"
+    }
+  }
+}
