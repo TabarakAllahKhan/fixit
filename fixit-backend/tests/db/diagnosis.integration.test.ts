@@ -154,7 +154,8 @@ describe('POST /diagnosis — creation, ownership and the initial message', () =
 
     const messages = await prisma.message.findMany({ where: { sessionId: stored.id } });
     expect(messages).toHaveLength(1);
-    expect(messages[0]).toMatchObject({ role: MessageRole.USER, content: 'Not draining' });
+    // Phase 3 format: brand (no model saved on the fixture) then the symptoms.
+    expect(messages[0]).toMatchObject({ role: MessageRole.USER, content: 'TestBrand\nNot draining' });
   });
 
   it('persists the user-entered error code as text and maps both clues into the initial message', async () => {
@@ -171,7 +172,7 @@ describe('POST /diagnosis — creation, ownership and the initial message', () =
       where: { sessionId: bothSession.id as string },
     });
     expect(bothMessages).toHaveLength(1);
-    expect(bothMessages[0]?.content).toBe('Not draining\nFE');
+    expect(bothMessages[0]?.content).toBe('TestBrand\nError code: FE\nNot draining');
 
     const stored = await prisma.diagnosisSession.findUniqueOrThrow({
       where: { id: bothSession.id as string },
@@ -403,7 +404,7 @@ describe('messages — listing, AI turns and closed-session protection', () => {
     expect(pageOne).toMatchObject({ page: 1, limit: 2, total: 4, totalPages: 2 });
     for (const item of pageOne.items as Array<Record<string, unknown>>) expectMessageShape(item);
     expect((pageOne.items as Array<{ content: string }>).map((item) => item.content)).toEqual([
-      'initial',
+      'TestBrand\ninitial',
       'tie-a',
     ]);
 

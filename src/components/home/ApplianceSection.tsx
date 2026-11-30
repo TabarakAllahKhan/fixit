@@ -1,30 +1,90 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import { HomeGrid } from '@/components/home/HomeGrid';
 import { colors, fontFamily, homeClassName, radius, spacing } from '@/constants/theme';
 import type { HomeSection } from '@/hooks/useHomeData';
+import { describeAppliance } from '@/lib/appliance-deletion';
 import type { Appliance } from '@/types/home';
 
 interface Props {
   section: HomeSection<Appliance>;
+  deletingIds: ReadonlySet<string>;
   onAdd: () => void;
   onSeeAll: () => void;
   onRetry: () => void;
+  onDelete: (appliance: Appliance) => void;
 }
 
 const VISIBLE_COUNT = 4;
+const PLACEHOLDERS = [0, 1, 2, 3];
 
 function displayName(appliance: Appliance): string {
   return appliance.nickname?.trim() || appliance.brand;
 }
 
-function displayMeta(appliance: Appliance): string {
+function displayModel(appliance: Appliance): string {
   const model = appliance.modelNumber?.trim();
-  return model ? `${appliance.brand} · Model ${model}` : 'Model not added';
+  return model ? `Model ${model}` : 'Model not added';
 }
 
-/** Saved-appliance cards with a neutral appliance badge (any appliance type). */
-export function ApplianceSection({ section, onAdd, onSeeAll, onRetry }: Props) {
+interface CardProps {
+  appliance: Appliance;
+  deleting: boolean;
+  onOpen: () => void;
+  onDelete: (appliance: Appliance) => void;
+}
+
+function ApplianceCard({ appliance, deleting, onOpen, onDelete }: CardProps) {
+  const label = describeAppliance(appliance);
+
+  return (
+    <View style={[styles.cardFrame, deleting && styles.cardDeleting]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${displayName(appliance)}, ${displayModel(appliance)}`}
+        onPress={onOpen}
+        disabled={deleting}
+        className={homeClassName.gridCard}
+        style={({ pressed }) => (pressed ? styles.cardPressed : undefined)}
+      >
+        <View style={styles.badge}>
+          <MaterialCommunityIcons name="power-plug-outline" size={20} color={colors.forest} />
+        </View>
+        <View style={styles.copy}>
+          <Text style={styles.cardTitle} numberOfLines={1}>
+            {displayName(appliance)}
+          </Text>
+          <Text style={styles.cardSubtitle} numberOfLines={2}>
+            {displayModel(appliance)}
+          </Text>
+        </View>
+      </Pressable>
+
+      {/* Sibling of the card (not nested) so screen readers expose both actions. */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Delete ${label}`}
+        accessibilityHint="Asks for confirmation before deleting"
+        accessibilityState={{ disabled: deleting, busy: deleting }}
+        onPress={() => onDelete(appliance)}
+        disabled={deleting}
+        hitSlop={4}
+        className={`${homeClassName.gridIconButton} absolute right-[6px] top-[6px]`}
+        style={({ pressed }) => (pressed ? styles.deletePressed : undefined)}
+      >
+        {deleting ? (
+          <ActivityIndicator size="small" color={colors.error} />
+        ) : (
+          <Ionicons name="trash-outline" size={18} color={colors.error} />
+        )}
+      </Pressable>
+    </View>
+  );
+}
+
+/** Saved appliances as a two-column grid; each card can be deleted in place. */
+export function ApplianceSection({ section, deletingIds, onAdd, onSeeAll, onRetry, onDelete }: Props) {
   const visible = section.items.slice(0, VISIBLE_COUNT);
 
   return (
@@ -42,17 +102,19 @@ export function ApplianceSection({ section, onAdd, onSeeAll, onRetry }: Props) {
       </View>
 
       {section.loading && (
-        <View style={styles.list}>
-          {[0, 1, 2, 3].map((index) => (
-            <View key={index} className={homeClassName.listCard}>
+        <HomeGrid
+          items={PLACEHOLDERS}
+          keyOf={(index) => `placeholder-${index}`}
+          renderItem={() => (
+            <View className={homeClassName.gridCard}>
               <View style={[styles.badge, styles.placeholder]} />
               <View style={styles.copy}>
                 <View style={[styles.placeholderLine, styles.placeholderTitle]} />
                 <View style={styles.placeholderLine} />
               </View>
             </View>
-          ))}
-        </View>
+          )}
+        />
       )}
 
       {!section.loading && section.error && (
@@ -90,31 +152,18 @@ export function ApplianceSection({ section, onAdd, onSeeAll, onRetry }: Props) {
       )}
 
       {!section.loading && !section.error && visible.length > 0 && (
-        <View style={styles.list}>
-          {visible.map((appliance) => (
-            <Pressable
-              key={appliance.id}
-              accessibilityRole="button"
-              accessibilityLabel={`${displayName(appliance)}, ${displayMeta(appliance)}`}
-              onPress={onSeeAll}
-              className={homeClassName.listCard}
-              style={({ pressed }) => (pressed ? styles.cardPressed : undefined)}
-            >
-              <View style={styles.badge}>
-                <MaterialCommunityIcons name="power-plug-outline" size={22} color={colors.forest} />
-              </View>
-              <View style={styles.copy}>
-                <Text style={styles.cardTitle} numberOfLines={1}>
-                  {displayName(appliance)}
-                </Text>
-                <Text style={styles.cardSubtitle} numberOfLines={1}>
-                  {displayMeta(appliance)}
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.forest} />
-            </Pressable>
-          ))}
-        </View>
+        <HomeGrid
+          items={visible}
+          keyOf={(appliance) => appliance.id}
+          renderItem={(appliance) => (
+            <ApplianceCard
+              appliance={appliance}
+              deleting={deletingIds.has(appliance.id)}
+              onOpen={onSeeAll}
+              onDelete={onDelete}
+            />
+          )}
+        />
       )}
     </View>
   );
@@ -125,17 +174,18 @@ const styles = StyleSheet.create({
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   sectionTitle: { fontFamily: fontFamily.bold, fontSize: 17, lineHeight: 22, color: colors.ink },
   seeAll: { fontFamily: fontFamily.semiBold, fontSize: 13, color: colors.forest },
-  list: { gap: 10 },
+  cardFrame: { flex: 1 },
+  cardDeleting: { opacity: 0.6 },
   badge: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.card,
+    width: 36,
+    height: 36,
+    borderRadius: radius.sm,
     backgroundColor: colors.mist,
     alignItems: 'center',
     justifyContent: 'center',
-    flexShrink: 0,
   },
-  copy: { flex: 1, minWidth: 0, gap: 2 },
+  // Pushes the text to the bottom so titles line up across a row.
+  copy: { marginTop: 'auto', paddingTop: spacing.md, gap: 2 },
   cardTitle: { fontFamily: fontFamily.bold, fontSize: 15, lineHeight: 20, color: colors.ink },
   cardSubtitle: {
     fontFamily: fontFamily.regular,
@@ -144,6 +194,7 @@ const styles = StyleSheet.create({
     color: colors.bannerSubtitle,
   },
   cardPressed: { backgroundColor: colors.surfaceAlt },
+  deletePressed: { backgroundColor: colors.errorSoft },
   messageCard: {
     backgroundColor: colors.surface,
     borderWidth: 1,

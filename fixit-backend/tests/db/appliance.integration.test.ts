@@ -1,8 +1,8 @@
 import request from 'supertest';
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../src/app.js';
 import { prisma } from '../../src/config/prisma.js';
-import { MessageRole, SessionStatus } from '../../src/generated/prisma/client.js';
+import { MessageRole } from '../../src/generated/prisma/client.js';
 import { resetRateLimits } from '../../src/middleware/rateLimit.js';
 import {
   createAppliance,
@@ -311,74 +311,123 @@ describe('appliance update behaviour', () => {
   });
 });
 
-describe('appliance delete and diagnosis relation safety', () => {
-  it('nulls the session applianceId and keeps sessions and messages while deleting only the owned appliance', async () => {
+describe('appliance delete removes its whole diagnosis history', () => {
+  async function applianceWithHistory(userId: string, brand: string, sessionCount: number) {
+    const appliance = await createAppliance(userId, { brand });
+    const sessionIds: string[] = [];
+    for (let index = 0; index < sessionCount; index += 1) {
+      // createSession persists the intake as the first USER message.
+      const session = await createSession(userId, {
+        applianceId: appliance.id,
+        modelNumber: null,
+        errorCode: null,
+        symptom: `${brand} symptom ${index}`,
+      });
+      await prisma.message.create({
+        data: { sessionId: session.id, role: MessageRole.ASSISTANT, content: `Reply ${index}` },
+      });
+      sessionIds.push(session.id);
+    }
+    return { appliance, sessionIds };
+  }
+
+  async function snapshot(sessionIds: string[]) {
+    return {
+      sessions: await prisma.diagnosisSession.findMany({ where: { id: { in: sessionIds } }, orderBy: { id: 'asc' } }),
+      messages: await prisma.message.findMany({ where: { sessionId: { in: sessionIds } }, orderBy: { id: 'asc' } }),
+    };
+  }
+
+  it('deletes the appliance, all its sessions and all their messages, and nothing else', async () => {
     const mine = await newUser();
     const other = await newUser();
 
-    const appliance = await createAppliance(mine.user.id, { brand: 'Drain master' });
-    const session = await createSession(mine.user.id, {
-      applianceId: appliance.id,
-      modelNumber: null,
-      errorCode: null,
-      symptom: 'Not draining',
+    const target = await applianceWithHistory(mine.user.id, 'Drain master', 2);
+    const keptMine = await applianceWithHistory(mine.user.id, 'Kept fridge', 1);
+    // createSession always links an appliance; an unlinked row (e.g. one whose
+    // appliance was deleted under the old SET NULL behaviour) is inserted directly.
+    const unlinked = await prisma.diagnosisSession.create({
+      data: { userId: mine.user.id, symptom: 'No saved appliance' },
     });
     await prisma.message.create({
-      data: { sessionId: session.id, role: MessageRole.ASSISTANT, content: 'Check the filter.' },
+      data: { sessionId: unlinked.id, role: MessageRole.USER, content: 'No saved appliance' },
     });
-    const messagesBefore = await prisma.message.findMany({
-      where: { sessionId: session.id },
-      orderBy: { id: 'asc' },
-    });
-    expect(messagesBefore).toHaveLength(2);
+    const foreign = await applianceWithHistory(other.user.id, 'Foreign oven', 1);
 
-    const otherAppliance = await createAppliance(other.user.id, { brand: 'Foreign fridge' });
-    const otherSession = await createSession(other.user.id, {
-      applianceId: otherAppliance.id,
-      modelNumber: null,
-      errorCode: null,
-      symptom: 'Foreign symptom',
-    });
-    const otherMessagesBefore = await prisma.message.findMany({ where: { sessionId: otherSession.id } });
-    expect(otherMessagesBefore).toHaveLength(1);
+    expect((await snapshot(target.sessionIds)).messages).toHaveLength(4);
+    const keptMineBefore = await snapshot(keptMine.sessionIds);
+    const unlinkedBefore = await snapshot([unlinked.id]);
+    const foreignBefore = await snapshot(foreign.sessionIds);
 
-    // PostgreSQL reports SET NULL as 'n' in pg_constraint.confdeltype.
-    const constraint = await prisma.$queryRaw<Array<{ onDelete: string }>>`
-      SELECT c.confdeltype::text AS "onDelete"
-      FROM pg_constraint c
-      JOIN pg_class t ON t.oid = c.conrelid
-      JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
-      WHERE c.contype = 'f' AND t.relname = 'DiagnosisSession' AND a.attname = 'applianceId'
-    `;
-    expect(constraint).toHaveLength(1);
-    expect(constraint[0]?.onDelete).toBe('n');
+    await expect(deleteAppliance(mine.user.id, { id: target.appliance.id })).resolves.toBeUndefined();
 
-    await expect(deleteAppliance(mine.user.id, { id: appliance.id })).resolves.toBeUndefined();
+    expect(await prisma.appliance.findUnique({ where: { id: target.appliance.id } })).toBeNull();
+    await expectApplianceNotFound(() => getApplianceById(mine.user.id, { id: target.appliance.id }));
+    expect(await snapshot(target.sessionIds)).toEqual({ sessions: [], messages: [] });
 
-    expect(await prisma.appliance.findUnique({ where: { id: appliance.id } })).toBeNull();
-    await expectApplianceNotFound(() => getApplianceById(mine.user.id, { id: appliance.id }));
+    expect(await prisma.appliance.findUnique({ where: { id: keptMine.appliance.id } })).not.toBeNull();
+    expect(await snapshot(keptMine.sessionIds)).toEqual(keptMineBefore);
+    expect(await snapshot([unlinked.id])).toEqual(unlinkedBefore);
+    expect(await prisma.appliance.findUnique({ where: { id: foreign.appliance.id } })).not.toBeNull();
+    expect(await snapshot(foreign.sessionIds)).toEqual(foreignBefore);
+  });
 
-    const storedSession = await prisma.diagnosisSession.findUniqueOrThrow({ where: { id: session.id } });
-    expect(storedSession).toMatchObject({
-      id: session.id,
-      userId: mine.user.id,
-      applianceId: null,
-      symptom: 'Not draining',
-      status: SessionStatus.OPEN,
-    });
-    expect(storedSession.applianceId).toBeNull();
+  it('refuses another user’s appliance with 404 and leaves its history intact', async () => {
+    const owner = await newUser();
+    const attacker = await newUser();
+    const target = await applianceWithHistory(owner.user.id, 'Not yours', 1);
+    const before = await snapshot(target.sessionIds);
 
-    const messagesAfter = await prisma.message.findMany({
-      where: { sessionId: session.id },
-      orderBy: { id: 'asc' },
-    });
-    expect(messagesAfter).toEqual(messagesBefore);
-    expect(messagesAfter.find((message) => message.role === MessageRole.ASSISTANT)?.content).toBe('Check the filter.');
+    await expectApplianceNotFound(() => deleteAppliance(attacker.user.id, { id: target.appliance.id }));
 
-    expect(await prisma.appliance.findUniqueOrThrow({ where: { id: otherAppliance.id } })).toBeDefined();
-    const storedOtherSession = await prisma.diagnosisSession.findUniqueOrThrow({ where: { id: otherSession.id } });
-    expect(storedOtherSession.applianceId).toBe(otherAppliance.id);
-    expect(await prisma.message.findMany({ where: { sessionId: otherSession.id } })).toEqual(otherMessagesBefore);
+    expect(await prisma.appliance.findUnique({ where: { id: target.appliance.id } })).not.toBeNull();
+    expect(await snapshot(target.sessionIds)).toEqual(before);
+  });
+
+  it('rolls back the message and session deletes when a later step fails', async () => {
+    const { user } = await newUser();
+    const target = await applianceWithHistory(user.id, 'Rollback washer', 2);
+    const before = await snapshot(target.sessionIds);
+    const failure = new Error('simulated failure after history deletes');
+
+    // Run the real interactive transaction, but make its final appliance
+    // delete throw *after* messages and sessions were deleted inside it.
+    const realTransaction = prisma.$transaction.bind(prisma) as (
+      callback: (tx: object) => Promise<unknown>,
+      options?: unknown,
+    ) => Promise<unknown>;
+    const spy = vi.spyOn(prisma, '$transaction').mockImplementation(((
+      callback: (tx: object) => Promise<unknown>,
+      options?: unknown,
+    ) =>
+      realTransaction(
+        (tx) =>
+          callback(
+            new Proxy(tx, {
+              get(client, property) {
+                if (property === 'appliance') {
+                  return {
+                    delete: async () => {
+                      throw failure;
+                    },
+                  };
+                }
+                const value = Reflect.get(client, property);
+                return typeof value === 'function' ? value.bind(client) : value;
+              },
+            }),
+          ),
+        options,
+      )) as never);
+
+    try {
+      await expect(deleteAppliance(user.id, { id: target.appliance.id })).rejects.toBe(failure);
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(await prisma.appliance.findUnique({ where: { id: target.appliance.id } })).not.toBeNull();
+    expect(await snapshot(target.sessionIds)).toEqual(before);
   });
 });
 

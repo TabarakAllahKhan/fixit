@@ -71,9 +71,12 @@ export const homeClassName = {
   chevronTouch: 'shrink-0 p-1',
   listCard:
     'flex-row items-center justify-between rounded-[16px] border border-[#E2E8E4] bg-white p-[14px]',
-  gridCard: 'h-[148px] min-w-0 flex-1 rounded-[16px] border border-[#E2E8E4] bg-white p-[12px]',
+  // Grid cards use min-height (not a fixed height) so large accessibility text
+  // grows the card instead of clipping; cards in one row stretch to match.
+  gridCard: 'min-h-[128px] min-w-0 flex-1 rounded-[16px] border border-[#E2E8E4] bg-white p-[12px]',
   diagnosisGridCard:
-    'h-[160px] min-w-0 flex-1 rounded-[16px] border border-[#E2E8E4] bg-white p-[12px]',
+    'min-h-[140px] min-w-0 flex-1 rounded-[16px] border border-[#E2E8E4] bg-white p-[12px]',
+  gridIconButton: 'h-[40px] w-[40px] items-center justify-center rounded-full',
 } as const;
 
 export const fontFamily = {

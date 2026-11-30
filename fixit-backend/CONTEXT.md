@@ -84,7 +84,7 @@ fixit-backend/
 | `POST /auth/login` `{ email \| username, password }` | 200 `{ user, tokens }` |
 | `POST /auth/refresh` `{ refreshToken }` | rotates within the token family; reuse of a revoked token → 401 `REFRESH_TOKEN_REUSED` and the whole family is revoked |
 | `POST /auth/logout`, `POST /auth/change-password`, `GET /auth/me` | change-password revokes all refresh tokens |
-| `/appliances` CRUD (5 routes) | owner-scoped; foreign/missing id → identical 404; delete sets sessions' `applianceId` NULL |
+| `/appliances` CRUD (5 routes) | owner-scoped; foreign/missing id → identical 404; delete (one transaction, row locked `FOR UPDATE`) permanently removes the appliance **and all its sessions and their messages** |
 | `POST /diagnosis` | §6.1 |
 | `GET /diagnosis`, `GET /diagnosis/:id` | owner-scoped, paginated (`page=1`, `limit=20`, max 100) |
 | `GET /diagnosis/:id/messages` | `createdAt ASC, id ASC`, paginated |
@@ -219,7 +219,9 @@ User 1─* DiagnosisSession 1─* Message;  User 1─* RefreshToken;  KnowledgeS
 ```
 
 - `Appliance`: `brand` required, `modelNumber` / legacy `nickname` optional, no category.
-- `DiagnosisSession`: `applianceId` nullable (SetNull), `errorCodeId` nullable (Restrict),
+- `DiagnosisSession`: `applianceId` nullable (DB rule still SetNull — the appliance delete
+  service removes linked sessions first, so the rule only matters for direct SQL),
+  `errorCodeId` nullable (Restrict),
   `symptom`, `errorCode` (user text), `status` OPEN/COMPLETED/ABANDONED (no ABANDONED endpoint),
   `verdict` nullable, server-managed `fixConfirmation*`, `context Json?` (validated cross-turn
   state: trusted identity, research cache, safety, diagnostic facts).

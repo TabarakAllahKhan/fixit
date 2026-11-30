@@ -4,10 +4,10 @@ Concise handoff. Read `AGENTS.md`, `PROJECT_PLAN.md` and this file at the start
 of every session; backend contracts are in `fixit-backend/CONTEXT.md`. Replace
 stale sections; history lives in Git.
 
-**Last updated:** 2026-11-29 (sticker OCR integration + diagnosis starts as a chat)
-**Branch:** `feat/backend-setup` · `3b99c41` (Phase 2E) **pushed** to
-`origin/feat/backend-setup` on 2026-11-29. The Phase 3 milestone below is the
-local commit directly after it (**not pushed** until the user approves).
+**Last updated:** 2026-11-30 (Phase 3.1 verified and approved: PASS WITH WARNINGS)
+**Branch:** `feat/backend-setup` · local = `origin` at `ba589e9`. `5a12e03`
+(Phase 3) and `ba589e9` (Claude Code workflow) were **pushed** 2026-11-30.
+Phase 3.1 is **uncommitted**; its checkpoint commit awaits user approval (§7).
 
 ## 1. Where we are
 
@@ -18,6 +18,29 @@ local commit directly after it (**not pushed** until the user approves).
 | Phase 3: sticker OCR backend (`POST /ocr/sticker`, local Tesseract + `sharp`) | Done; in the milestone commit after `3b99c41`. |
 | Phase 3: frontend sticker OCR (upload, review, suggestions) | Done; verified in the real app (Android emulator). |
 | Phase 3: diagnosis starts as a chat (`POST /diagnosis/:id/initial-reply` + chat screen) | Done; verified in the real app (Android emulator). |
+| Phase 3.1: Home grids + delete appliance (with its history) from Home | Verified 2026-11-30 (unit, DB, API, Android emulator); **approved, PASS WITH WARNINGS** (§8). Uncommitted. |
+
+**Phase 3.1 summary.** Saved appliances (max 4) and recent diagnoses render in
+a two-column grid (`HomeGrid`; one column below 320 dp width; odd last card
+keeps column width). Each appliance card has a trash button → native confirm
+("Delete <brand (model)>?" / permanent-deletion warning / Cancel · Delete
+appliance) → `DELETE /appliances/:id`. **User decision 2026-11-30: deleting an
+appliance permanently deletes all its diagnosis sessions and their messages.**
+Backend `deleteAppliance` runs one interactive transaction: owner-scoped
+`SELECT … FOR UPDATE` on the appliance (missing/foreign → 404, nothing
+deleted; the lock blocks a concurrent session insert from being orphaned) →
+`message.deleteMany` → `diagnosisSession.deleteMany` → `appliance.delete`; any
+error rolls everything back. `Message` is the only model referencing a
+session; `ErrorCode`/knowledge rows are shared reference data and untouched.
+No schema/migration change (the FK is still `SET NULL`, now only relevant to
+direct SQL). Response unchanged (`{ message: 'Appliance deleted' }`); OpenAPI
+text updated. Note: every brand-path intake creates its own appliance, so an
+appliance usually owns exactly one diagnosis. Home removes the card and that
+appliance's diagnoses immediately on success; spinner + disabled card while
+deleting; duplicate taps ignored; failure keeps everything and offers "Try
+again" (no re-confirm); a 404 is treated as already deleted. Diagnosis cards
+show the symptom summary (fallback: error code), status pill, date and
+error code · appliance · verdict; tapping still opens `/diagnose/<id>`.
 
 ## 2. Project identity and stack
 
@@ -31,8 +54,9 @@ research/parts (off by default) · local Tesseract OCR. AI and OCR are advisory.
 
 - `fixit-test`: 7 migrations; isolated DB-test target. Development Neon
   (`ep-winter-credit…`): 7 migrations, no drift; no seed run.
-- **No database operation of any kind ran in this session** (no migration,
-  seed, `test:db` or live DB access).
+- 2026-11-30: `test:db` ran on `fixit-test` only (approved; guard allowlists
+  `ep-withered-mode…`). Development DB touched only via the API with throwaway
+  `p31v…` accounts (own records). No migration, seed or direct SQL.
 
 > **Team-lead instruction:** the development Neon database will become
 > production and is **persistent and production-bound — never disposable.**
@@ -94,27 +118,31 @@ behaviour is unchanged (shared turn core refactored, covered by tests).
 | Backend `npm run test:ocr-real` | 3/3 | **Real Tesseract** on fixtures |
 | Real HTTP multipart round trip (scratch script, in-process app on a port, real JWT, no DB) | 401 without token; Samsung PNG and JPEG → brand DETECTED `Samsung`, model UNCERTAIN `RT21M6215SG/AA` first; blur → NOT_FOUND + retake message | **Real OCR over HTTP** |
 | Same real responses through frontend parse → route params → form values | DETECTED prefilled, 3 suggestions, empty scan stays on photo | Real data, frontend logic |
-| Frontend `npm test` | **38 passed (4 files)** (incl. network vs request-not-sent vs backend error mapping) | Pure logic, fetch mocked |
+| Frontend `npm test` | **61 passed (6 files)** (Phase 3.1 added 23: delete API call, confirm/cancel/retry flow, duplicate guard, failure keeps appliance, removal of the appliance's diagnoses only, grid rows, diagnosis card text) | Pure logic, fetch mocked |
+| Backend `npm test` (Phase 3.1) | **1,980 passed (44 files)**; delete tests rewritten: lock → messages → sessions → appliance order, owner/appliance scoping, foreign/missing → 404 with no deletes, mid-transaction failure propagates | Mocked Prisma |
+| Backend `typecheck`, `typecheck:test`, `build` (Phase 3.1) | Pass | Static |
+| Backend `npm run test:db` on `fixit-test` (2026-11-30, approved) | **59/59 pass (4 files)** incl. appliance delete (full history deletion, others untouched, foreign 404, real-transaction rollback) and the initial-reply DB tests. 3 stale `diagnosis.integration.test.ts` assertions were updated to the Phase 3 initial-message format (`TestBrand\nError code: FE\nNot draining`) | Real DB (`fixit-test` only) |
 | Frontend `npx tsc --noEmit`, `npx expo lint` | Pass | Static |
 | curl vs running dev backend (disposable mock account via real register/login) | Samsung → 200 brand DETECTED / model UNCERTAIN; blur → 200 NOT_FOUND; no token 401; wrong field 400 | **Real HTTP + OCR** |
 | Expo's own `convertFormDataAsync` → dev backend | fixed `bytes()` part → 200 with correct readings; old `{ uri }` part throws before sending | Real native encoder |
 | **Android emulator, Expo Go, real app** (mock account) | gallery → Use this photo → form (Samsung prefilled, 3 suggestions, selectable, editable) → submit → chat + first AI reply; blur → NOT_FOUND + retake/manual; airplane mode → network error → reconnect → Try again works; camera capture uploads (black emulator frame → NOT_FOUND); manual intake → chat + AI reply | **Real native app** |
 
-**Not run:** `test:db` (initial-reply DB tests written, not executed); iOS;
-a physical phone (real camera photo of a sticker, HEIC gallery photos);
-`expo-doctor`.
+| Phase 3.1 re-run (2026-11-30) | Backend 1,980/1,980 + typechecks + build; `test:db` 59/59; frontend 61/61, `tsc`, lint | Same as above |
+| Phase 3.1 API vs dev backend (throwaway accounts, no AI) | Delete with 0 / 1 / 3 sessions → 200, then sessions and messages 404; repeat or unknown id → 404; foreign → 404, owner data intact; no token 401; bad id 400; unrelated appliance + history intact | **Real HTTP + dev DB** |
+| **Phase 3.1 Android emulator** (Pixel_9_Pro, Expo Go, throwaway account) | 2-column grids, odd card keeps width; diagnosis card → correct chat; Cancel keeps all; backend cut → "Couldn't delete appliance" + Try again → appliance and its 2 diagnoses (one with an AI reply) removed; deleting state (dimmed + spinner); cold restart: nothing returns; last delete → all empty states; load-error states | **Real native app** |
+
+**Not run:** first-load skeleton (too fast); duplicate-tap guard in the UI
+(unit-tested); appliance-card tap; iOS; physical phone; `expo-doctor`.
 
 ## 7. Git state
 
-- The Phase 3 milestone (56 files: sticker OCR backend + frontend, mobile
-  upload fix, initial AI reply, chat screen and send button, tests, docs) is
-  one local commit after `3b99c41`; its file list is in Git. Push only with
-  explicit approval. Never `git add .` / `-A`; stage explicit paths only.
-- New dependencies in it: backend `sharp ^0.35.6`; frontend `vitest`,
-  `expo-crypto ~58.0.9`, `expo-file-system ~58.0.15` (Expo modules already
-  bundled with Expo Go).
+- Pushed 2026-11-30: `5a12e03` (Phase 3 milestone, 56 files) and `ba589e9`
+  (`chore`: `CLAUDE.md`, `AGENTS.md` UI/UX section, `penpot-uiux-design`
+  skill, `skills-lock.json`, `.gitignore`). Push only with explicit approval.
+  Never `git add .` / `-A`; stage explicit paths only.
 - **Unrelated local changes — preserve, never commit with project work:**
-  `.claude/settings.json`, `AGENTS.md`, `app.json`,
+  `.claude/settings.json` (local only; denies Claude `git add/commit/push`),
+  `app.json` (placeholder Android `package` + web `bundler`),
   `assets/images/fixit-auth-mark.png`, `assets/images/fixit-auth-wordmark.png`.
 - **OCR fixture images** in `fixit-backend/tests/ocr-real/fixtures/` are
   git-ignored — never commit without approval.
@@ -128,10 +156,13 @@ a physical phone (real camera photo of a sticker, HEIC gallery photos);
   `@lottiefiles/dotlottie-react` (pre-existing; web is not a target yet).
 - Profile "Sign out" label is nearly invisible (light text on light
   background) — pre-existing UI bug.
-- A disposable mock account (`ocrcheck_…`) with two test diagnoses exists in
-  the development DB from the 2026-11-29 OCR debugging session.
-- **DB tests (need approval):** `npm run test:db` with the initial-reply DB
-  tests. (Live Gemini intake → chat → follow-up already ran in the emulator.)
+- Throwaway accounts in the development DB: `ocrcheck_…` (2 test diagnoses)
+  and `p31v…` (empty).
+- Home shows the 5 newest diagnoses; after a delete it shrinks until refocus.
+- Phase 3.1 warnings: appliance card opens the list (no detail screen);
+  large gap between pill and title on diagnosis cards (redesign); a Metro
+  started with a stale API URL can't reach the backend (emulator fix:
+  `adb reverse tcp:3000 tcp:3000` + `EXPO_PUBLIC_API_URL=http://127.0.0.1:3000`).
 - The backend safety gate answered two ordinary emulator test messages
   (kettle cut-out; fridge frost) with the generic technician escalation —
   possibly over-cautious; not investigated.
@@ -148,9 +179,9 @@ a physical phone (real camera photo of a sticker, HEIC gallery photos);
 
 ## 9. Next recommended task
 
-Physical-phone test of both paths with the backend on the LAN → (with
-approval) push the Phase 3 commit → `npm run test:db` on `fixit-test` →
-review the safety-gate over-escalation noted in §8.
+Phase 3.1 checkpoint commit (with approval) → main UI/UX redesign, Penpot
+first per `CLAUDE.md` (no visual code before `approved`). Later: physical-phone
+test with the backend on the LAN; review the safety-gate over-escalation (§8).
 
 ## 10. Workflow rules for every session
 

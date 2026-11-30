@@ -1558,7 +1558,7 @@ export const openApiSpec = {
         tags: ['Appliance'],
         summary: 'Delete an owned appliance',
         description:
-          'Hard-deletes only the owned appliance row; historical diagnosis sessions keep their own lifecycle. Nonexistent and non-owned ids return the same 404 APPLIANCE_NOT_FOUND. Write requests are rate limited.',
+          'Permanently deletes the owned appliance together with all of its diagnosis sessions and their messages, in one transaction (all or nothing). Other appliances and their sessions are untouched. Nonexistent and non-owned ids return the same 404 APPLIANCE_NOT_FOUND and delete nothing. Write requests are rate limited.',
         security: [{ bearerAuth: [] }],
         parameters: [{ $ref: '#/components/parameters/ApplianceIdParam' }],
         responses: {

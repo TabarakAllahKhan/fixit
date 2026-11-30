@@ -15,7 +15,7 @@ const { prisma } = vi.hoisted(() => ({
       updateMany: vi.fn(),
       delete: vi.fn(),
     },
-    // Present so the deletion tests can prove these tables are never touched.
+    // Used by the deletion tests to prove exactly which rows are removed.
     diagnosisSession: {
       delete: vi.fn(),
       deleteMany: vi.fn(),
@@ -27,6 +27,7 @@ const { prisma } = vi.hoisted(() => ({
       deleteMany: vi.fn(),
     },
     $transaction: vi.fn(),
+    $queryRaw: vi.fn(),
   },
 }));
 
@@ -349,50 +350,106 @@ describe('updateAppliance', () => {
 });
 
 describe('deleteAppliance', () => {
-  it('hard-deletes only the owned appliance row', async () => {
+  // The file-level beforeEach runs $transaction callbacks against the mocked
+  // prisma; `$queryRaw` is the owner-scoped FOR UPDATE lookup. Calls are
+  // recorded in order.
+  const order: string[] = [];
+  let lockedRows: Array<{ id: string }>;
+
+  function sqlText(strings: TemplateStringsArray): string {
+    return strings.join('?').replace(/\s+/g, ' ').trim();
+  }
+
+  beforeEach(() => {
+    order.length = 0;
+    lockedRows = [{ id: applianceId }];
+    prisma.$queryRaw.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      order.push('lock');
+      expect(sqlText(strings)).toBe(
+        'SELECT "id" FROM "Appliance" WHERE "id" = ?::uuid AND "userId" = ?::uuid FOR UPDATE',
+      );
+      // Only the caller's own row is visible to the lock query.
+      return values[0] === applianceId && values[1] === userId ? lockedRows : [];
+    });
+    prisma.message.deleteMany.mockImplementation(async () => {
+      order.push('messages');
+      return { count: 3 };
+    });
+    prisma.diagnosisSession.deleteMany.mockImplementation(async () => {
+      order.push('sessions');
+      return { count: 2 };
+    });
+    prisma.appliance.delete.mockImplementation(async () => {
+      order.push('appliance');
+      return applianceRow();
+    });
+  });
+
+  it('deletes the appliance, its sessions and their messages in one transaction', async () => {
     await expect(deleteAppliance(userId, { id: applianceId })).resolves.toBeUndefined();
 
-    expect(prisma.appliance.delete).toHaveBeenCalledTimes(1);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(['lock', 'messages', 'sessions', 'appliance']);
+    expect(prisma.message.deleteMany).toHaveBeenCalledWith({
+      where: { session: { applianceId, userId } },
+    });
+    expect(prisma.diagnosisSession.deleteMany).toHaveBeenCalledWith({ where: { applianceId, userId } });
     expect(prisma.appliance.delete).toHaveBeenCalledWith({ where: { id: applianceId, userId } });
   });
 
-  it('does not cascade manually to sessions, messages or other appliance rows', async () => {
+  it('scopes every delete to this appliance and owner, leaving other rows alone', async () => {
     await deleteAppliance(userId, { id: applianceId });
 
     expect(prisma.appliance.update).not.toHaveBeenCalled();
     expect(prisma.appliance.updateMany).not.toHaveBeenCalled();
-    expect(prisma.appliance.findFirst).not.toHaveBeenCalled();
-    expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(prisma.diagnosisSession.delete).not.toHaveBeenCalled();
-    expect(prisma.diagnosisSession.deleteMany).not.toHaveBeenCalled();
     expect(prisma.diagnosisSession.update).not.toHaveBeenCalled();
     expect(prisma.diagnosisSession.updateMany).not.toHaveBeenCalled();
     expect(prisma.message.delete).not.toHaveBeenCalled();
-    expect(prisma.message.deleteMany).not.toHaveBeenCalled();
+    for (const call of [...prisma.message.deleteMany.mock.calls, ...prisma.diagnosisSession.deleteMany.mock.calls]) {
+      expect(JSON.stringify(call)).toContain(applianceId);
+      expect(JSON.stringify(call)).toContain(userId);
+    }
   });
 
-  it('returns APPLIANCE_NOT_FOUND when the appliance is missing', async () => {
+  it('returns APPLIANCE_NOT_FOUND for a missing appliance without deleting anything', async () => {
+    lockedRows = [];
+
+    await expectNotFound(deleteAppliance(userId, { id: applianceId }));
+    expect(order).toEqual(['lock']);
+    expect(prisma.message.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.diagnosisSession.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.appliance.delete).not.toHaveBeenCalled();
+  });
+
+  it('returns the same 404 for another user’s appliance and deletes none of its history', async () => {
+    await expectNotFound(deleteAppliance(otherUserId, { id: applianceId }));
+
+    expect(order).toEqual(['lock']);
+    expect(prisma.message.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.diagnosisSession.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.appliance.delete).not.toHaveBeenCalled();
+  });
+
+  it('maps a P2025 from the final appliance delete to the same 404', async () => {
     prisma.appliance.delete.mockRejectedValueOnce(recordNotFoundError());
 
-    await expectNotFound(deleteAppliance(userId, { id: foreignApplianceId }));
+    await expectNotFound(deleteAppliance(userId, { id: applianceId }));
   });
 
-  it('returns the same 404 for a foreign-owned appliance and keeps the delete scoped', async () => {
-    prisma.appliance.delete.mockImplementationOnce(async ({ where }: { where: { id: string; userId: string } }) => {
-      if (where.id !== applianceRecord.id || where.userId !== applianceRecord.userId) {
-        throw recordNotFoundError();
-      }
-      return applianceRow();
-    });
-
-    await expectNotFound(deleteAppliance(otherUserId, { id: applianceId }));
-    expect(prisma.appliance.delete).toHaveBeenCalledWith({ where: { id: applianceId, userId: otherUserId } });
-  });
-
-  it('propagates unexpected Prisma failures without wrapping them', async () => {
+  it('propagates a mid-transaction failure unwrapped so Prisma rolls everything back', async () => {
     const failure = new Error('database unavailable');
-    prisma.appliance.delete.mockRejectedValueOnce(failure);
+    prisma.diagnosisSession.deleteMany.mockRejectedValueOnce(failure);
 
     await expect(deleteAppliance(userId, { id: applianceId })).rejects.toBe(failure);
+    // The appliance delete never ran; the thrown error aborts the transaction.
+    expect(prisma.appliance.delete).not.toHaveBeenCalled();
+  });
+
+  it('propagates unexpected failures without wrapping them', async () => {
+    const failure = new Error('database unavailable');
+    prisma.$transaction.mockRejectedValueOnce(failure);
+
+    await expect(deleteAppliance(userId, { id: foreignApplianceId })).rejects.toBe(failure);
   });
 });

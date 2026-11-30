@@ -273,7 +273,10 @@ decision, not a repeat of the same confirmation challenge.
 | 2B | Allowlisted Groq research service | Approved, committed (`2852780`) |
 | 2C + 2D | Research integration, backend safety, outcome gate, evidence guards | Approved, committed (`75ddcb3`) |
 | 2E | Remove appliance category; universal intake; manual diagnosis intake screen | Committed and pushed (`3b99c41`); migrations applied |
-| 3 | Sticker OCR + diagnosis starts as a chat (first AI reply, chat screen) | Implemented; verified in the real app on an Android emulator; physical-phone test pending |
+| 3 | Sticker OCR + diagnosis starts as a chat (first AI reply, chat screen) | Committed and pushed (`5a12e03`); verified on an Android emulator; physical-phone test pending |
+| — | Claude Code workflow: `CLAUDE.md`, Penpot UI/UX skill | Committed and pushed (`ba589e9`) |
+| 3.1 | Home: two-column grids for saved appliances and diagnosis history; confirmed in-place appliance delete that permanently removes the appliance and all its diagnosis sessions and messages in one transaction (`DELETE /appliances/:id`) | Verified 2026-11-30 (unit, `test:db` 59/59, API, Android emulator); approved, PASS WITH WARNINGS; checkpoint commit pending |
+| — | Main UI/UX redesign, Penpot first (`CLAUDE.md`) | Next, separate phase |
 | 4 | Backend contract freeze, local HTTP verification, final backend checkpoint | Planned |
 
 Current progress, checkpoint state and known limitations: `CURRENT_STATUS.md`.

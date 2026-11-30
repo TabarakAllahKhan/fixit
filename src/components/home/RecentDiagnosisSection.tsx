@@ -1,8 +1,8 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { HomeGrid } from '@/components/home/HomeGrid';
 import { colors, fontFamily, homeClassName, radius, spacing } from '@/constants/theme';
 import type { HomeSection } from '@/hooks/useHomeData';
-import { formatSessionDate, getStatusLabel, getVerdictLabel } from '@/lib/home-presentation';
+import { getDiagnosisCardText } from '@/lib/home-presentation';
 import type { DiagnosisSummary } from '@/types/home';
 
 interface Props {
@@ -11,25 +11,28 @@ interface Props {
   onRetry: () => void;
 }
 
-/** Horizontal diagnosis-history cards with status and a resume affordance. */
+const PLACEHOLDERS = [0, 1, 2, 3];
+
+/** Diagnosis history as a two-column grid; tapping a card opens its chat. */
 export function RecentDiagnosisSection({ section, onSelect, onRetry }: Props) {
   return (
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>Recent diagnosis</Text>
 
       {section.loading && (
-        <View style={styles.list}>
-          {[0, 1, 2, 3].map((index) => (
-            <View key={index} className={homeClassName.listCard}>
-              <View style={[styles.badge, styles.placeholder]} />
-              <View style={styles.copy}>
+        <HomeGrid
+          items={PLACEHOLDERS}
+          keyOf={(index) => `placeholder-${index}`}
+          renderItem={() => (
+            <View className={homeClassName.diagnosisGridCard}>
+              <View style={[styles.statusPill, styles.placeholderPill]} />
+              <View style={styles.body}>
                 <View style={[styles.placeholderLine, styles.placeholderTitle]} />
                 <View style={styles.placeholderLine} />
               </View>
-              <View style={[styles.statusPill, styles.placeholder]} />
             </View>
-          ))}
-        </View>
+          )}
+        />
       )}
 
       {!section.loading && section.error && (
@@ -59,54 +62,48 @@ export function RecentDiagnosisSection({ section, onSelect, onRetry }: Props) {
       )}
 
       {!section.loading && !section.error && section.items.length > 0 && (
-        <View style={styles.list}>
-          {section.items.map((item) => {
-            const verdict = getVerdictLabel(item.verdict);
-            const date = formatSessionDate(item.createdAt);
-            const subtitle = [item.applianceName ?? 'Appliance unavailable', verdict, date]
-              .filter(Boolean)
-              .join(' · ');
-            const status = getStatusLabel(item.status);
+        <HomeGrid
+          items={section.items}
+          keyOf={(item) => item.id}
+          renderItem={(item) => {
+            const text = getDiagnosisCardText(item);
+            const open = item.status === 'OPEN';
 
             return (
               <Pressable
-                key={item.id}
                 accessibilityRole="button"
-                accessibilityLabel={`Diagnosis ${item.errorCode ?? ''} ${status} ${subtitle}`}
+                accessibilityLabel={[text.title, text.status, text.meta, text.date].filter(Boolean).join(', ')}
+                accessibilityHint="Opens this diagnosis chat"
                 onPress={() => onSelect(item.id)}
-                className={homeClassName.listCard}
+                className={homeClassName.diagnosisGridCard}
                 style={({ pressed }) => (pressed ? styles.cardPressed : undefined)}
               >
-                <View style={styles.badge}>
-                  <Text
-                    style={styles.codeText}
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.75}
-                  >
-                    {item.errorCode ?? '—'}
-                  </Text>
-                </View>
-                <View style={styles.copy}>
-                  <Text style={styles.cardTitle} numberOfLines={1}>
-                    {item.errorCode ? `Error ${item.errorCode}` : 'Diagnosis'}
-                  </Text>
-                  <Text style={styles.cardSubtitle} numberOfLines={1}>
-                    {subtitle}
-                  </Text>
-                </View>
-                <View style={styles.right}>
-                  <View style={styles.statusPill}>
+                <View style={styles.topRow}>
+                  <View style={[styles.statusPill, open && styles.statusPillOpen]}>
                     <Text style={styles.statusText} numberOfLines={1}>
-                      {status}
+                      {text.status}
                     </Text>
                   </View>
-                  <Ionicons name="chevron-forward" size={18} color={colors.forest} />
+                  {text.date ? (
+                    <Text style={styles.date} numberOfLines={1}>
+                      {text.date}
+                    </Text>
+                  ) : null}
+                </View>
+                <View style={styles.body}>
+                  <Text style={styles.cardTitle} numberOfLines={2}>
+                    {text.title}
+                  </Text>
+                  {text.meta ? (
+                    <Text style={styles.cardSubtitle} numberOfLines={1}>
+                      {text.meta}
+                    </Text>
+                  ) : null}
                 </View>
               </Pressable>
             );
-          })}
-        </View>
+          }}
+        />
       )}
     </View>
   );
@@ -115,35 +112,26 @@ export function RecentDiagnosisSection({ section, onSelect, onRetry }: Props) {
 const styles = StyleSheet.create({
   section: { gap: spacing.md, marginBottom: spacing.xl },
   sectionTitle: { fontFamily: fontFamily.bold, fontSize: 17, lineHeight: 22, color: colors.ink },
-  list: { gap: 10 },
-  badge: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.card,
-    backgroundColor: colors.mist,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 4,
-    flexShrink: 0,
-  },
-  codeText: { fontFamily: fontFamily.bold, fontSize: 13, color: colors.forest },
-  copy: { flex: 1, minWidth: 0, gap: 2 },
-  cardTitle: { fontFamily: fontFamily.bold, fontSize: 15, lineHeight: 20, color: colors.ink },
-  cardSubtitle: {
-    fontFamily: fontFamily.regular,
-    fontSize: 13,
-    lineHeight: 18,
-    color: colors.bannerSubtitle,
-  },
-  right: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
+  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
   statusPill: {
     backgroundColor: colors.mist,
     borderRadius: radius.pill,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    maxWidth: 88,
+    flexShrink: 1,
   },
-  statusText: { fontFamily: fontFamily.bold, fontSize: 11, lineHeight: 14, color: colors.forest },
+  statusPillOpen: { backgroundColor: colors.lime },
+  statusText: { fontFamily: fontFamily.bold, fontSize: 10, lineHeight: 13, color: colors.forest },
+  date: { fontFamily: fontFamily.medium, fontSize: 12, lineHeight: 16, color: colors.bannerSubtitle, flexShrink: 0 },
+  // Pushes the summary to the bottom so text lines up across a row.
+  body: { marginTop: 'auto', paddingTop: spacing.md, gap: 4 },
+  cardTitle: { fontFamily: fontFamily.bold, fontSize: 14, lineHeight: 19, color: colors.ink },
+  cardSubtitle: {
+    fontFamily: fontFamily.regular,
+    fontSize: 12,
+    lineHeight: 16,
+    color: colors.bannerSubtitle,
+  },
   cardPressed: { backgroundColor: colors.surfaceAlt },
   messageCard: {
     backgroundColor: colors.surface,
@@ -161,7 +149,7 @@ const styles = StyleSheet.create({
     color: colors.bannerSubtitle,
   },
   link: { marginTop: 4, fontFamily: fontFamily.bold, fontSize: 13, color: colors.forest },
-  placeholder: { backgroundColor: colors.mist },
+  placeholderPill: { width: 72, height: 21 },
   placeholderLine: { height: 8, borderRadius: radius.sm, backgroundColor: colors.mist },
   placeholderTitle: { width: '65%' },
 });

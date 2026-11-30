@@ -112,13 +112,40 @@ export async function updateAppliance(
   }
 }
 
+/**
+ * Permanently deletes an owned appliance together with its entire diagnosis
+ * history (product decision 2026-11-30: a deleted appliance must not leave
+ * orphaned chats behind). Everything happens in one transaction: any failure
+ * rolls back the whole delete, and the caller only sees success afterwards.
+ *
+ * Records removed, all scoped to this owner and appliance:
+ * - Message rows of the appliance's sessions (the only model that references
+ *   DiagnosisSession). Deleted explicitly rather than relying on the FK cascade.
+ * - DiagnosisSession rows with this applianceId.
+ * - The Appliance row.
+ * Nothing shared is touched: ErrorCode/knowledge rows referenced *by* a
+ * session are reference data, and other appliances' sessions are untouched.
+ */
 export async function deleteAppliance(userId: string, params: ApplianceIdParam): Promise<void> {
   try {
-    // Hard-delete only the owned Appliance row. The database's ON DELETE SET
-    // NULL preserves historical diagnosis sessions and their messages; this
-    // service neither simulates that cascade nor touches those tables.
-    await prisma.appliance.delete({
-      where: { id: params.id, userId },
+    await prisma.$transaction(async (tx) => {
+      // Ownership check + row lock. FOR UPDATE conflicts with the FK share lock
+      // taken by a concurrent session INSERT for this appliance, so no new
+      // session can appear between the deletes below and be orphaned by the
+      // DiagnosisSession.applianceId ON DELETE SET NULL rule.
+      const owned = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "Appliance"
+        WHERE "id" = ${params.id}::uuid AND "userId" = ${userId}::uuid
+        FOR UPDATE
+      `;
+      if (owned.length === 0) {
+        throw applianceNotFound();
+      }
+
+      const sessions = { applianceId: params.id, userId };
+      await tx.message.deleteMany({ where: { session: sessions } });
+      await tx.diagnosisSession.deleteMany({ where: sessions });
+      await tx.appliance.delete({ where: { id: params.id, userId } });
     });
   } catch (error) {
     if (isRecordNotFound(error)) {

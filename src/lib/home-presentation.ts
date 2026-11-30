@@ -1,4 +1,4 @@
-import type { DiagnosisStatus, DiagnosisVerdict } from '@/types/home';
+import type { DiagnosisStatus, DiagnosisSummary, DiagnosisVerdict } from '@/types/home';
 
 /** Device-local greeting; the hour comes from the user's own clock. */
 export function getGreeting(now: Date = new Date()): string {
@@ -55,6 +55,26 @@ export function formatSessionDate(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+export interface DiagnosisCardText {
+  /** The user's problem summary, falling back to the error code. */
+  title: string;
+  /** Error code, appliance and verdict when present; may be empty. */
+  meta: string;
+  status: string;
+  date: string;
+}
+
+/** Display copy for a diagnosis grid card; never invents missing details. */
+export function getDiagnosisCardText(item: DiagnosisSummary): DiagnosisCardText {
+  const symptom = item.symptom?.replace(/\s+/g, ' ').trim();
+  const code = item.errorCode?.trim();
+  const title = symptom || (code ? `Error ${code}` : 'Diagnosis');
+  const meta = [symptom && code ? `Error ${code}` : null, item.applianceName, getVerdictLabel(item.verdict)]
+    .filter(Boolean)
+    .join(' · ');
+  return { title, meta, status: getStatusLabel(item.status), date: formatSessionDate(item.createdAt) };
 }
 
 export function getErrorMessage(error: unknown): string {
