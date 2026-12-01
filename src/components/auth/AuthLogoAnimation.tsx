@@ -17,27 +17,25 @@ import Svg, { G, Path, Rect } from 'react-native-svg';
 import { logoColors, logoMicroMaxSize, logoMotion } from '@/constants/theme';
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
-const AnimatedPath = Animated.createAnimatedComponent(Path);
 
 /*
- * Geometry of the approved V2 logo (Penpot "Brand Assets", rev 4.1) in a
- * 100 × 100 icon space; identical to assets/brand/*.svg. Layer names follow the
- * Penpot layers. `micro` is the text-free micro-mark used at ≤ 32dp.
+ * Geometry of the approved V2 rev 5 logo (Penpot "Brand Assets"; no control
+ * panel, re-centred with 14.8-unit top/bottom padding) in a 100 × 100 icon
+ * space; identical to assets/brand/*.svg. Layer names follow the Penpot
+ * layers. `micro` is the text-free micro-mark used at ≤ `logoMicroMaxSize` (36dp).
  */
 const GEOMETRY = {
   full: {
-    controlPanel: { x: 24, y: 9, width: 52, height: 14, radius: 4, dialRadius: 3.5, dialsX: [33, 43], dialY: 16 },
-    body: { x: 24, y: 26, width: 52, height: 30, radius: 6 },
-    feet: { xs: [30, 62], y: 84, width: 8, height: 6, radius: 2 },
-    visor: { x: 30, y: 30, width: 40, height: 22 },
-    eyes: { xs: [40, 54], y: 36, width: 6, height: 10 },
+    body: { x: 21.4, y: 14.8, width: 57.2, height: 33, radius: 6.6 },
+    feet: { xs: [28, 63.2], y: 78.6, width: 8.8, height: 6.6, radius: 2.2 },
+    visor: { x: 28, y: 19.2, width: 44, height: 24.2 },
+    eyes: { xs: [39, 54.4], y: 25.8, width: 6.6, height: 11 },
   },
   micro: {
-    controlPanel: { x: 24, y: 18, width: 52, height: 14, radius: 4, dialRadius: 3.5, dialsX: [33, 43], dialY: 25 },
-    body: { x: 24, y: 36, width: 52, height: 40, radius: 6 },
-    feet: { xs: [30, 62], y: 74, width: 8, height: 8, radius: 2 },
-    visor: { x: 31, y: 43, width: 38, height: 26 },
-    eyes: { xs: [39, 54], y: 50, width: 7, height: 12 },
+    body: { x: 17.5, y: 21.25, width: 65, height: 50, radius: 7.5 },
+    feet: { xs: [25, 65], y: 68.75, width: 10, height: 10, radius: 2.5 },
+    visor: { x: 26.25, y: 30, width: 47.5, height: 32.5 },
+    eyes: { xs: [36.25, 55], y: 38.75, width: 8.75, height: 15 },
   },
 } as const;
 
@@ -47,37 +45,66 @@ const CONTAINER_RADIUS = 22.5;
 
 /*
  * "fixit" outlined from Manrope ExtraBold 800 (−2% tracking) with dotless i's,
- * placed in icon space (ink 25.2–74.79 × 59–79.13). The i-dots are separate
+ * placed in icon space (ink 22.72–77.27 × 51.1–73.24). The i-dots are separate
  * layers so they can animate on their own.
  */
 const WORDMARK = {
   letters:
-    'M27.5 78.84V64.32Q27.5 63.76 27.52 63.06Q27.55 62.36 27.74 61.64Q27.94 60.93 28.47 60.35Q29.14 59.6 29.93 59.31Q30.72 59.04 31.47 59.02Q32.21 59 32.73 59H34.54V61.97H32.87Q32.01 61.97 31.58 62.41Q31.17 62.85 31.17 63.45V78.84ZM25.2 67.1V64.27H34.54V67.1ZM36.82 78.84V64.27H40.49V78.84ZM42.36 78.84L47.56 71.48 42.46 64.27H46.78L49.7 68.58L52.56 64.27H56.88L51.78 71.48L57.02 78.84H52.7L49.7 74.36L46.68 78.84ZM58.88 78.84V64.27H62.56V78.84ZM74.79 78.84Q73.28 79.13 71.83 79.09Q70.37 79.06 69.23 78.58Q68.1 78.1 67.5 77.03Q66.96 76.04 66.93 75Q66.9 73.97 66.9 72.66V60.22H70.58V72.44Q70.58 73.3 70.6 73.98Q70.62 74.66 70.88 75.06Q71.36 75.84 72.43 75.9Q73.5 75.97 74.79 75.8ZM64.42 67.1V64.27H74.79V67.1Z',
-  dots: { xs: [36.82, 58.88], y: 59, width: 3.67, height: 3.24, radius: 0.81 },
+    'M25.25 72.92V56.95Q25.25 56.34 25.27 55.57Q25.31 54.8 25.51 54Q25.73 53.22 26.32 52.59Q27.05 51.76 27.92 51.44Q28.79 51.14 29.62 51.12Q30.43 51.1 31 51.1H32.99V54.37H31.16Q30.21 54.37 29.74 54.85Q29.29 55.34 29.29 56V72.92ZM22.72 60.01V56.9H32.99V60.01ZM35.5 72.92V56.9H39.54V72.92ZM41.6 72.92L47.32 64.83 41.71 56.9H46.46L49.67 61.64L52.82 56.9H57.57L51.96 64.83L57.72 72.92H52.97L49.67 68L46.35 72.92ZM59.77 72.92V56.9H63.82V72.92ZM77.27 72.92Q75.61 73.24 74.01 73.2Q72.41 73.17 71.15 72.64Q69.91 72.11 69.25 70.93Q68.66 69.84 68.62 68.7Q68.59 67.57 68.59 66.13V52.44H72.64V65.88Q72.64 66.83 72.66 67.58Q72.68 68.33 72.97 68.77Q73.5 69.62 74.67 69.69Q75.85 69.77 77.27 69.58ZM65.86 60.01V56.9H77.27V60.01Z',
+  dots: { xs: [35.5, 59.77], y: 51.1, width: 4.04, height: 3.56, radius: 0.89 },
 } as const;
 
-/** Control panel with two dial cut-outs (even-odd fill), shifted by `dy`. */
-function controlPanelPath(geo: Geometry, dy: number) {
+function geometryFor(micro: boolean): Geometry {
   'worklet';
-  const { x, y, width, height, radius: r, dialRadius: d, dialsX, dialY } = geo.controlPanel;
-  const top = y + dy;
-  const bottom = top + height;
-  const right = x + width;
-  const cy = dialY + dy;
-  let path =
-    `M${x + r} ${top}H${right - r}A${r} ${r} 0 0 1 ${right} ${top + r}` +
-    `V${bottom - r}A${r} ${r} 0 0 1 ${right - r} ${bottom}` +
-    `H${x + r}A${r} ${r} 0 0 1 ${x} ${bottom - r}V${top + r}A${r} ${r} 0 0 1 ${x + r} ${top}Z`;
-  for (const cx of dialsX) {
-    path += `M${cx - d} ${cy}A${d} ${d} 0 1 0 ${cx + d} ${cy}A${d} ${d} 0 1 0 ${cx - d} ${cy}Z`;
-  }
-  return path;
+  return micro ? GEOMETRY.micro : GEOMETRY.full;
+}
+
+/** Visor-head rise offset (icon units) for entrance progress 0 → 1. */
+function bodyOffset(progress: number): number {
+  'worklet';
+  return logoMotion.body.offset * (1 - progress);
+}
+
+function visorFrame(g: Geometry, progress: number, body: number) {
+  'worklet';
+  const height = g.visor.height * progress;
+  return {
+    y: g.visor.y + (g.visor.height - height) / 2 + bodyOffset(body),
+    height,
+    rx: height / 2,
+  };
+}
+
+function eyeFrame(g: Geometry, index: 0 | 1, progress: number, blink: number, glance: number, body: number) {
+  'worklet';
+  const scale = (logoMotion.eyes.fromScale + (1 - logoMotion.eyes.fromScale) * progress) * blink;
+  const height = Math.max(0, g.eyes.height * scale);
+  return {
+    x: g.eyes.xs[index] + glance,
+    y: g.eyes.y + (g.eyes.height - height) / 2 + bodyOffset(body),
+    height,
+    rx: Math.min(g.eyes.width / 2, height / 2),
+    opacity: Math.min(1, progress * 5),
+  };
+}
+
+/** One blink (close → hold → open) after `gap` ms; value is the eyes' scaleY. */
+function blinkAfter(gap: number) {
+  const { closedScale, close, hold, open } = logoMotion.blink;
+  return withDelay(
+    gap,
+    withSequence(
+      withTiming(closedScale, { duration: close, easing: Easing.in(Easing.quad) }),
+      withTiming(closedScale, { duration: hold }),
+      withTiming(1, { duration: open, easing: Easing.out(Easing.quad) }),
+    ),
+  );
 }
 
 interface Props {
   /** Rendered logo size (square) in density-independent pixels. */
   size?: number;
-  /** Playback-rate multiplier for the ≈1.1s entrance (1 = approved timing). */
+  /** Playback-rate multiplier for the ≈1.0s entrance (1 = approved timing). */
   speed?: number;
   /**
    * @deprecated The Lottie logo looped on Home. The SVG logo plays its
@@ -92,15 +119,16 @@ interface Props {
   variant?: 'icon' | 'lockup';
   /** @deprecated Only applied to the retired lockup wordmark; ignored. */
   tone?: 'light' | 'dark';
-  /** Eyes glance side to side while the AI is working. */
+  /** Eyes glance side to side and blink more often while the AI is working. */
   thinking?: boolean;
 }
 
 /**
- * Animated Fixit logo, V2 "Visor Appliance with integrated wordmark"
+ * Animated Fixit logo, V2 rev 5 "Visor head with integrated wordmark"
  * (react-native-svg + Reanimated). All motion runs on the UI thread;
- * reduced-motion users see the final frame. At ≤ 32dp the text-free
- * micro-mark is drawn instead, because the wordmark is not legible there.
+ * reduced-motion users see the static final frame with open eyes. At
+ * ≤ `logoMicroMaxSize` (36dp) the text-free micro-mark is drawn instead,
+ * because the wordmark is not legible there.
  */
 export function AuthLogoAnimation({ size = 128, speed = 1, thinking = false }: Props) {
   const reduceMotion = useReducedMotion();
@@ -110,18 +138,28 @@ export function AuthLogoAnimation({ size = 128, speed = 1, thinking = false }: P
 
   const container = useSharedValue(start);
   const body = useSharedValue(start);
-  const panel = useSharedValue(start);
   const visor = useSharedValue(start);
   const eyes = useSharedValue(start);
   const wordmark = useSharedValue(start);
   const dotLeft = useSharedValue(start);
   const dotRight = useSharedValue(start);
   const glance = useSharedValue(0);
+  /** Eye scaleY for blinking (1 = open). */
+  const blink = useSharedValue(1);
+
+  // Render props mirrored into shared values so the animated worklets read
+  // them on the UI thread (dependency arrays are web-only in Reanimated).
+  const microValue = useSharedValue(micro);
+  const sizeValue = useSharedValue(size);
+  useEffect(() => {
+    microValue.set(micro);
+    sizeValue.set(size);
+  }, [micro, size, microValue, sizeValue]);
 
   // Entrance: runs once on mount. Typing, validation or loading state in the
   // parent never restarts it because none of them change these inputs.
   useEffect(() => {
-    const values = [container, body, panel, visor, eyes, wordmark, dotLeft, dotRight];
+    const values = [container, body, visor, eyes, wordmark, dotLeft, dotRight];
     if (reduceMotion) {
       for (const value of values) {
         cancelAnimation(value);
@@ -136,13 +174,38 @@ export function AuthLogoAnimation({ size = 128, speed = 1, thinking = false }: P
 
     container.value = withDelay(t(m.container.delay), withTiming(1, { duration: t(m.container.duration), easing: easeOut }));
     body.value = withDelay(t(m.body.delay), withSpring(1, m.body.spring));
-    panel.value = withDelay(t(m.controlPanel.delay), withTiming(1, { duration: t(m.controlPanel.duration), easing: easeOut }));
     visor.value = withDelay(t(m.visor.delay), withTiming(1, { duration: t(m.visor.duration), easing: easeOut }));
     eyes.value = withDelay(t(m.eyes.delay), withSpring(1, m.eyes.spring));
     wordmark.value = withDelay(t(m.wordmark.delay), withTiming(1, { duration: t(m.wordmark.duration), easing: easeOut }));
     dotLeft.value = withDelay(t(m.iDots.delay), withSpring(1, m.iDots.spring));
     dotRight.value = withDelay(t(m.iDots.delay + m.iDots.stagger), withSpring(1, m.iDots.spring));
-  }, [reduceMotion, speed, container, body, panel, visor, eyes, wordmark, dotLeft, dotRight]);
+  }, [reduceMotion, speed, container, body, visor, eyes, wordmark, dotLeft, dotRight]);
+
+  // Blink: first one right after the entrance, then calm blinks; faster with a
+  // double blink while thinking. Scheduled entirely on the UI thread.
+  useEffect(() => {
+    cancelAnimation(blink);
+    blink.value = 1;
+    if (reduceMotion) return;
+    const { firstDelay, idleGaps, thinkingGaps, doubleGap } = logoMotion.blink;
+    if (thinking) {
+      blink.value = withRepeat(
+        withSequence(
+          blinkAfter(thinkingGaps[0]),
+          blinkAfter(thinkingGaps[1]),
+          blinkAfter(thinkingGaps[2]),
+          blinkAfter(doubleGap),
+        ),
+        -1,
+      );
+    } else {
+      blink.value = withSequence(
+        blinkAfter(firstDelay / (speed > 0 ? speed : 1)),
+        withRepeat(withSequence(blinkAfter(idleGaps[0]), blinkAfter(idleGaps[1]), blinkAfter(idleGaps[2])), -1),
+      );
+    }
+    return () => cancelAnimation(blink);
+  }, [thinking, reduceMotion, speed, blink]);
 
   // Thinking state: a real loading indicator, so it may repeat until cleared.
   useEffect(() => {
@@ -168,51 +231,39 @@ export function AuthLogoAnimation({ size = 128, speed = 1, thinking = false }: P
     transform: [{ scale: logoMotion.container.fromScale + (1 - logoMotion.container.fromScale) * container.value }],
   }));
 
-  const bodyOffset = () => {
-    'worklet';
-    return logoMotion.body.offset * (1 - body.value);
-  };
+  // Every updater reads its shared values directly (not inside a nested
+  // helper), so Reanimated subscribes the mapper to them on native and web.
+  // The helpers below are pure worklets that only receive plain numbers.
 
-  const panelProps = useAnimatedProps(
-    () => ({
-      d: controlPanelPath(geo, logoMotion.controlPanel.offset * (1 - panel.value)),
-      opacity: panel.value,
-    }),
-    [geo],
+  // The visor head rises into place; everything on it moves with it.
+  const bodyProps = useAnimatedProps(() => ({
+    y: geometryFor(microValue.value).body.y + bodyOffset(body.value),
+  }));
+  const footLeftProps = useAnimatedProps(() => ({
+    y: geometryFor(microValue.value).feet.y + bodyOffset(body.value),
+  }));
+  const footRightProps = useAnimatedProps(() => ({
+    y: geometryFor(microValue.value).feet.y + bodyOffset(body.value),
+  }));
+
+  // The dark visor opens from its centre line.
+  const visorProps = useAnimatedProps(() =>
+    visorFrame(geometryFor(microValue.value), visor.value, body.value),
   );
-  const bodyProps = useAnimatedProps(() => ({ y: geo.body.y + bodyOffset() }), [geo]);
-  const footLeftProps = useAnimatedProps(() => ({ y: geo.feet.y + bodyOffset() }), [geo]);
-  const footRightProps = useAnimatedProps(() => ({ y: geo.feet.y + bodyOffset() }), [geo]);
 
-  const visorProps = useAnimatedProps(() => {
-    const height = geo.visor.height * visor.value;
-    return {
-      y: geo.visor.y + (geo.visor.height - height) / 2 + bodyOffset(),
-      height,
-      rx: height / 2,
-    };
-  }, [geo]);
-
-  const eyeProps = (index: 0 | 1) => {
-    'worklet';
-    const scale = logoMotion.eyes.fromScale + (1 - logoMotion.eyes.fromScale) * eyes.value;
-    const height = Math.max(0, geo.eyes.height * scale);
-    return {
-      x: geo.eyes.xs[index] + glance.value,
-      y: geo.eyes.y + (geo.eyes.height - height) / 2 + bodyOffset(),
-      height,
-      rx: Math.min(geo.eyes.width / 2, height / 2),
-      opacity: Math.min(1, eyes.value * 5),
-    };
-  };
-  const eyeLeftProps = useAnimatedProps(() => eyeProps(0), [geo]);
-  const eyeRightProps = useAnimatedProps(() => eyeProps(1), [geo]);
+  // Eyes spring in, then blink (scaleY from each eye's centre).
+  const eyeLeftProps = useAnimatedProps(() =>
+    eyeFrame(geometryFor(microValue.value), 0, eyes.value, blink.value, glance.value, body.value),
+  );
+  const eyeRightProps = useAnimatedProps(() =>
+    eyeFrame(geometryFor(microValue.value), 1, eyes.value, blink.value, glance.value, body.value),
+  );
 
   // The wordmark layer rises into place; offset is in icon units → dp.
   const wordmarkStyle = useAnimatedStyle(() => ({
     opacity: wordmark.value,
-    transform: [{ translateY: ((logoMotion.wordmark.offset * size) / 100) * (1 - wordmark.value) }],
-  }), [size]);
+    transform: [{ translateY: ((logoMotion.wordmark.offset * sizeValue.value) / 100) * (1 - wordmark.value) }],
+  }));
 
   // i-dots pop in from their centres after the letters land.
   const dotProps = (index: 0 | 1, progress: number) => {
@@ -244,7 +295,6 @@ export function AuthLogoAnimation({ size = 128, speed = 1, thinking = false }: P
       <Animated.View style={[{ width: size, height: size }, containerStyle]}>
         <Svg width="100%" height="100%" viewBox="0 0 100 100">
           <Rect width={100} height={100} rx={CONTAINER_RADIUS} fill={logoColors.container} />
-          <AnimatedPath animatedProps={panelProps} fill={logoColors.body} fillRule="evenodd" />
           <AnimatedRect
             animatedProps={bodyProps}
             x={geo.body.x}

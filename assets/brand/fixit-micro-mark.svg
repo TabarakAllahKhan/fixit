@@ -1,17 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 100 100" fill="none">
-  <title>Fixit micro-mark, text-free, for 32px and below</title>
+  <title>Fixit micro-mark (V2 rev 5), text-free, for 32px and below</title>
   <rect id="icon-container" width="100" height="100" rx="22.5" fill="#176B5B"/>
   <g id="mark">
-    <path id="mark-control-panel" fill="#F6F8F5" fill-rule="evenodd" d="M28 18H72A4 4 0 0 1 76 22V28A4 4 0 0 1 72 32H28A4 4 0 0 1 24 28V22A4 4 0 0 1 28 18ZM29.5 25A3.5 3.5 0 1 0 36.5 25A3.5 3.5 0 1 0 29.5 25ZM39.5 25A3.5 3.5 0 1 0 46.5 25A3.5 3.5 0 1 0 39.5 25Z"/>
-    <rect id="mark-appliance-body" x="24" y="36" width="52" height="40" rx="6" fill="#F6F8F5"/>
+    <rect id="mark-appliance-body" x="17.5" y="21.25" width="65" height="50" rx="7.5" fill="#F6F8F5"/>
     <g id="mark-feet" fill="#F6F8F5">
-      <rect id="foot-left" x="30" y="74" width="8" height="8" rx="2"/>
-      <rect id="foot-right" x="62" y="74" width="8" height="8" rx="2"/>
+      <rect id="foot-left" x="25" y="68.75" width="10" height="10" rx="2.5"/>
+      <rect id="foot-right" x="65" y="68.75" width="10" height="10" rx="2.5"/>
     </g>
-    <rect id="mark-ai-visor" x="31" y="43" width="38" height="26" rx="13" fill="#192722"/>
+    <rect id="mark-ai-visor" x="26.25" y="30" width="47.5" height="32.5" rx="16.25" fill="#192722"/>
     <g id="mark-ai-eyes" fill="#D6ED83">
-      <rect id="eye-left" x="39" y="50" width="7" height="12" rx="3.5"/>
-      <rect id="eye-right" x="54" y="50" width="7" height="12" rx="3.5"/>
+      <rect id="eye-left" x="36.25" y="38.75" width="8.75" height="15" rx="4.38"/>
+      <rect id="eye-right" x="55" y="38.75" width="8.75" height="15" rx="4.38"/>
     </g>
   </g>
 </svg>

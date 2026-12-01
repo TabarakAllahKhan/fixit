@@ -1,22 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="240" height="356" viewBox="20 5 60 89" fill="none">
-  <title>Fixit mark (V2), for dark backgrounds</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="326" height="392" viewBox="17.4 10.8 65.2 78.4" fill="none">
+  <title>Fixit mark (V2 rev 5), for dark backgrounds</title>
   <g id="mark">
-    <path id="mark-control-panel" fill="#F6F8F5" fill-rule="evenodd" d="M28 9H72A4 4 0 0 1 76 13V19A4 4 0 0 1 72 23H28A4 4 0 0 1 24 19V13A4 4 0 0 1 28 9ZM29.5 16A3.5 3.5 0 1 0 36.5 16A3.5 3.5 0 1 0 29.5 16ZM39.5 16A3.5 3.5 0 1 0 46.5 16A3.5 3.5 0 1 0 39.5 16Z"/>
-    <rect id="mark-appliance-body" x="24" y="26" width="52" height="30" rx="6" fill="#F6F8F5"/>
+    <rect id="mark-appliance-body" x="21.4" y="14.8" width="57.2" height="33" rx="6.6" fill="#F6F8F5"/>
     <g id="mark-feet" fill="#F6F8F5">
-      <rect id="foot-left" x="30" y="84" width="8" height="6" rx="2"/>
-      <rect id="foot-right" x="62" y="84" width="8" height="6" rx="2"/>
+      <rect id="foot-left" x="28" y="78.6" width="8.8" height="6.6" rx="2.2"/>
+      <rect id="foot-right" x="63.2" y="78.6" width="8.8" height="6.6" rx="2.2"/>
     </g>
-    <rect id="mark-ai-visor" x="30" y="30" width="40" height="22" rx="11" fill="#192722"/>
+    <rect id="mark-ai-visor" x="28" y="19.2" width="44" height="24.2" rx="12.1" fill="#192722"/>
     <g id="mark-ai-eyes" fill="#D6ED83">
-      <rect id="eye-left" x="40" y="36" width="6" height="10" rx="3"/>
-      <rect id="eye-right" x="54" y="36" width="6" height="10" rx="3"/>
+      <rect id="eye-left" x="39" y="25.8" width="6.6" height="11" rx="3.3"/>
+      <rect id="eye-right" x="54.4" y="25.8" width="6.6" height="11" rx="3.3"/>
     </g>
     <g id="mark-wordmark">
-      <path id="wordmark-letters" fill="#F6F8F5" d="M27.5 78.84V64.32Q27.5 63.76 27.52 63.06Q27.55 62.36 27.74 61.64Q27.94 60.93 28.47 60.35Q29.14 59.6 29.93 59.31Q30.72 59.04 31.47 59.02Q32.21 59 32.73 59H34.54V61.97H32.87Q32.01 61.97 31.58 62.41Q31.17 62.85 31.17 63.45V78.84ZM25.2 67.1V64.27H34.54V67.1ZM36.82 78.84V64.27H40.49V78.84ZM42.36 78.84L47.56 71.48 42.46 64.27H46.78L49.7 68.58L52.56 64.27H56.88L51.78 71.48L57.02 78.84H52.7L49.7 74.36L46.68 78.84ZM58.88 78.84V64.27H62.56V78.84ZM74.79 78.84Q73.28 79.13 71.83 79.09Q70.37 79.06 69.23 78.58Q68.1 78.1 67.5 77.03Q66.96 76.04 66.93 75Q66.9 73.97 66.9 72.66V60.22H70.58V72.44Q70.58 73.3 70.6 73.98Q70.62 74.66 70.88 75.06Q71.36 75.84 72.43 75.9Q73.5 75.97 74.79 75.8ZM64.42 67.1V64.27H74.79V67.1Z"/>
+      <path id="wordmark-letters" fill="#F6F8F5" d="M25.25 72.92V56.95Q25.25 56.34 25.27 55.57Q25.31 54.8 25.51 54Q25.73 53.22 26.32 52.59Q27.05 51.76 27.92 51.44Q28.79 51.14 29.62 51.12Q30.43 51.1 31 51.1H32.99V54.37H31.16Q30.21 54.37 29.74 54.85Q29.29 55.34 29.29 56V72.92ZM22.72 60.01V56.9H32.99V60.01ZM35.5 72.92V56.9H39.54V72.92ZM41.6 72.92L47.32 64.83 41.71 56.9H46.46L49.67 61.64L52.82 56.9H57.57L51.96 64.83L57.72 72.92H52.97L49.67 68L46.35 72.92ZM59.77 72.92V56.9H63.82V72.92ZM77.27 72.92Q75.61 73.24 74.01 73.2Q72.41 73.17 71.15 72.64Q69.91 72.11 69.25 70.93Q68.66 69.84 68.62 68.7Q68.59 67.57 68.59 66.13V52.44H72.64V65.88Q72.64 66.83 72.66 67.58Q72.68 68.33 72.97 68.77Q73.5 69.62 74.67 69.69Q75.85 69.77 77.27 69.58ZM65.86 60.01V56.9H77.27V60.01Z"/>
       <g id="wordmark-i-dots" fill="#D6ED83">
-        <rect id="i-dot-1" x="36.82" y="59" width="3.67" height="3.24" rx="0.81"/>
-        <rect id="i-dot-2" x="58.88" y="59" width="3.67" height="3.24" rx="0.81"/>
+        <rect id="i-dot-1" x="35.5" y="51.1" width="4.04" height="3.56" rx="0.89"/>
+        <rect id="i-dot-2" x="59.77" y="51.1" width="4.04" height="3.56" rx="0.89"/>
       </g>
     </g>
   </g>
