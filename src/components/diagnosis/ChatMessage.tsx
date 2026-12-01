@@ -27,7 +27,7 @@ export const ChatMessage = memo(function ChatMessage({ message }: { message: Dia
   return (
     <View style={styles.assistant}>
       <View style={styles.assistantHeader}>
-        <Ionicons name="construct-outline" size={14} color={colors.primary} />
+        <Ionicons name="construct-outline" size={14} color={colors.brand} />
         <Text style={styles.assistantName}>Fix-It</Text>
         {stage && !details.safety ? <Text style={styles.stage}>· {stage}</Text> : null}
       </View>
@@ -62,7 +62,7 @@ const styles = StyleSheet.create({
     maxWidth: '100%',
     borderRadius: 16,
     borderBottomRightRadius: 4,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.brand,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
   },
@@ -72,7 +72,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   assistantHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  assistantName: { fontFamily: fontFamily.semiBold, fontSize: 13, lineHeight: 18, color: colors.primary },
+  assistantName: { fontFamily: fontFamily.semiBold, fontSize: 13, lineHeight: 18, color: colors.brand },
   stage: { fontFamily: fontFamily.medium, fontSize: 13, lineHeight: 18, color: colors.secondary },
   assistantText: { fontFamily: fontFamily.regular, fontSize: 15, lineHeight: 23, color: colors.heading },
   safety: {
@@ -106,8 +106,8 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.bold,
     fontSize: 12,
     lineHeight: 22,
-    color: colors.primary,
-    backgroundColor: colors.primarySoft,
+    color: colors.brand,
+    backgroundColor: colors.brandSoft,
   },
   stepText: { flex: 1, fontFamily: fontFamily.regular, fontSize: 14, lineHeight: 21, color: colors.heading },
 });

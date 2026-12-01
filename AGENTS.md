@@ -47,7 +47,7 @@ All UI/UX rules for this project live in `CLAUDE.md`. Read and follow it before 
 - Use only the `penpot-uiux-design`, `ui-ux-pro-max:ui-ux-pro-max`, `ui-ux-pro-max:design-system` and `ui-ux-pro-max:ui-styling` skills. For brand and logo work, also use `ui-ux-pro-max:brand` and `ui-ux-pro-max:design`.
 - Design every UI change, including the logo on a Brand Assets board, in Penpot first, on 375×812 mobile boards.
 - Do not create or modify any React Native screen or component until the user replies `approved` in chat.
-- Build the logo as a 60fps `react-native-reanimated` + `react-native-svg` component. It replaces the Lottie logo.
+- The logo is a 60fps `react-native-reanimated` + `react-native-svg` component (`AuthLogoAnimation`); Lottie has been removed. Logo changes still go through Penpot and approval.
 - Sync approved tokens into both `src/constants/theme.ts` and `tailwind.config.js` with semantic names. Style with NativeWind `className`, and never hardcode hex values in components.
 - When restyling existing screens, preserve 100% of existing API hooks, service calls, state, handlers and navigation params. Change only the JSX structure and styling.
 

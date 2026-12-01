@@ -192,7 +192,7 @@ export default function DiagnosisChat() {
     return (
       <View style={[styles.screen, styles.center]}>
         {screenOptions}
-        <ActivityIndicator color={colors.primary} accessibilityLabel="Opening your diagnosis" />
+        <ActivityIndicator color={colors.brand} accessibilityLabel="Opening your diagnosis" />
       </View>
     );
   }
@@ -218,7 +218,7 @@ export default function DiagnosisChat() {
     <View style={styles.footer}>
       {firstReply === 'pending' ? (
         <View style={styles.thinking} accessibilityLiveRegion="polite">
-          <ActivityIndicator size="small" color={colors.primary} />
+          <ActivityIndicator size="small" color={colors.brand} />
           <Text style={styles.thinkingText}>Fix-It is looking into your problem…</Text>
         </View>
       ) : null}
@@ -230,7 +230,7 @@ export default function DiagnosisChat() {
       ) : null}
       {sending ? (
         <View style={styles.thinking} accessibilityLiveRegion="polite">
-          <ActivityIndicator size="small" color={colors.primary} />
+          <ActivityIndicator size="small" color={colors.brand} />
           <Text style={styles.thinkingText}>Fix-It is thinking…</Text>
         </View>
       ) : null}
@@ -276,7 +276,7 @@ export default function DiagnosisChat() {
                 }}
                 placeholder={awaitingFirstReply ? 'Waiting for the first answer…' : 'Reply to Fix-It'}
                 placeholderTextColor={colors.muted}
-                selectionColor={colors.primary}
+                selectionColor={colors.brand}
                 multiline
                 maxLength={MAX_CHAT_MESSAGE_LENGTH}
                 editable={canSend && !sending}
@@ -291,7 +291,7 @@ export default function DiagnosisChat() {
                 disabled={sendDisabled}
                 onPress={() => void send()}
                 hitSlop={6}
-                className={`h-[46px] w-[46px] items-center justify-center rounded-full bg-primary ${
+                className={`h-[46px] w-[46px] items-center justify-center rounded-full bg-brand ${
                   sendDisabled && !sending ? 'opacity-40' : ''
                 }`}
                 style={({ pressed }) => (pressed && !sendDisabled ? styles.sendPressed : undefined)}
@@ -359,7 +359,7 @@ const styles = StyleSheet.create({
     lineHeight: 21,
     color: colors.heading,
   },
-  sendPressed: { backgroundColor: colors.primaryPressed },
+  sendPressed: { backgroundColor: colors.brandPressed },
   sendIcon: { marginLeft: 3 },
   closed: {
     borderTopWidth: 1,

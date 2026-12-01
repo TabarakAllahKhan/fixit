@@ -1,17 +1,21 @@
 export const colors = {
-  // Approved Fixit brand tokens (Penpot "Brand Assets", rev 3.1). Mirrored in
-  // tailwind.config.js under the same semantic names.
+  // Approved Fixit tokens (Penpot "Brand Assets" + "Auth" library colors).
+  // Mirrored in tailwind.config.js under the same semantic names.
   brand: '#176B5B',
   brandPressed: '#12574A',
   brandSoft: '#E8F2EF',
   ivory: '#F6F8F5',
 
-  /** @deprecated Alias of `brand`; migrate usages when each screen is redesigned. */
-  primary: '#176B5B',
-  /** @deprecated Alias of `brandPressed`. */
-  primaryPressed: '#12574A',
-  /** @deprecated Alias of `brandSoft`. */
-  primarySoft: '#E8F2EF',
+  // Text roles (Tailwind: text-primary / text-secondary / text-muted / text-on-brand).
+  textPrimary: '#192722',
+  textSecondary: '#68756E',
+  textMuted: '#8A9590',
+  textOnBrand: '#FFFFFF',
+  /** Resting input outline: 3.1:1 on white (WCAG UI-component contrast). */
+  borderInput: '#8A9590',
+  /** Error text: 5.7:1 on white, 5.2:1 on errorSoft. `error` stays for strokes/icons. */
+  errorStrong: '#B23F36',
+
   background: '#F6F8F5',
   surface: '#FFFFFF',
   surfaceAlt: '#FBFCFA',
@@ -48,12 +52,12 @@ export const colors = {
 } as const;
 
 /**
- * Fills for the approved V2 logo (Penpot "Brand Assets", rev 4.1). SVG props
+ * Fills for the approved V2 logo (Penpot "Brand Assets", rev 5). SVG props
  * cannot use className. Roles map to the named Penpot layers.
  */
 export const logoColors = {
   container: colors.brand,
-  /** Control panel, appliance body and feet. */
+  /** Visor head (appliance body) and feet. */
   body: colors.background,
   visor: colors.heading,
   eyes: colors.accent,
@@ -64,22 +68,78 @@ export const logoColors = {
 } as const;
 
 /**
- * Approved V2 logo motion (≈1.1s entrance, UI thread). Delays and durations
- * are in ms, offsets in 100-unit icon space; springs use Reanimated config.
+ * Approved V2 rev 5 logo motion (≈1.0s entrance, UI thread). Delays and
+ * durations are in ms, offsets in 100-unit icon space; springs use Reanimated
+ * config.
  */
 export const logoMotion = {
   container: { delay: 0, duration: 240, fromScale: 0.96 },
-  body: { delay: 60, offset: 6, spring: { damping: 18, stiffness: 180 } },
-  controlPanel: { delay: 160, duration: 180, offset: -4 },
-  visor: { delay: 260, duration: 220 },
-  eyes: { delay: 480, fromScale: 0.2, spring: { damping: 14, stiffness: 200 } },
-  wordmark: { delay: 620, duration: 240, offset: 4 },
-  iDots: { delay: 860, stagger: 70, spring: { damping: 12, stiffness: 260 } },
+  /** Visor head (body, visor, eyes, feet) rises into place. */
+  body: { delay: 0, offset: 4, spring: { damping: 18, stiffness: 180 } },
+  visor: { delay: 180, duration: 280 },
+  eyes: { delay: 420, fromScale: 0.2, spring: { damping: 14, stiffness: 200 } },
+  wordmark: { delay: 560, duration: 240, offset: 4 },
+  iDots: { delay: 800, stagger: 70, spring: { damping: 12, stiffness: 260 } },
+  /**
+   * Eye blink: scaleY 1 → `closedScale` → 1 from each eye's centre
+   * (close + hold + open ≈ 180ms). First blink right after the entrance, then
+   * calm blinks at `idleGaps`; `thinkingGaps` (ending in a double blink) while
+   * the AI is working. Gaps cycle in order, so the rhythm feels unmechanical.
+   */
+  blink: {
+    closedScale: 0.12,
+    close: 70,
+    hold: 40,
+    open: 70,
+    firstDelay: 1000,
+    idleGaps: [4200, 6100, 5200],
+    thinkingGaps: [1600, 2400, 1900],
+    doubleGap: 140,
+  },
   thinking: { offset: 3, duration: 600 },
 } as const;
 
-/** At or below this size (dp) the text-free micro-mark replaces the full logo. */
-export const logoMicroMaxSize = 32;
+/**
+ * At or below this size (dp) the text-free micro-mark replaces the full logo.
+ * 36 covers the auth header mark (approved Penpot "Auth — 02 Login").
+ */
+export const logoMicroMaxSize = 36;
+
+/**
+ * Approved auth-screen motion (Penpot "Auth — 05 Motion Spec"). ms; offsets
+ * in dp. Runs on the UI thread; skipped entirely under reduced motion.
+ */
+export const authMotion = {
+  title: { delay: 0, duration: 220, offset: 8 },
+  sheet: { delay: 180, duration: 300, offset: 36 },
+  /** Tab switch: pill slide + sheet layout change (cubic ease-out, no bounce). */
+  switcher: { duration: 240 },
+  layout: { duration: 240 },
+  /** Tab switch cross-fades: form fields and heading text (opacity only). */
+  fields: { duration: 180 },
+  heading: { duration: 140 },
+  field: { duration: 160 },
+} as const;
+
+/** Switcher label type (Tailwind `text-body`) for animated text, which cannot use className. */
+export const switcherLabel = { fontSize: 14, lineHeight: 20 } as const;
+
+/**
+ * Elevations from the approved Penpot boards. RN 0.76+ `boxShadow` works on
+ * iOS, Android and web; mirrored in tailwind.config.js `boxShadow`.
+ */
+export const shadows = {
+  /** Form sheet: 0 -8 32 heading @ 5%. */
+  sheet: { boxShadow: '0px -8px 32px 0px rgba(25, 39, 34, 0.05)' },
+  /** Brand CTA: 0 8 16 brand @ 18%. */
+  cta: { boxShadow: '0px 8px 16px 0px rgba(23, 107, 91, 0.18)' },
+  /** Welcome action bar: 0 12 32 heading @ 8%. */
+  actionBar: { boxShadow: '0px 12px 32px 0px rgba(25, 39, 34, 0.08)' },
+  /** Active switcher segment: 0 4 12 heading @ 8%. */
+  segment: { boxShadow: '0px 4px 12px 0px rgba(25, 39, 34, 0.08)' },
+  /** Focused input ring: 4dp brandSoft spread. */
+  focusRing: { boxShadow: '0px 0px 0px 4px #E8F2EF' },
+} as const;
 
 export const spacing = {
   xs: 4,

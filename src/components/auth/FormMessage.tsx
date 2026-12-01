@@ -16,7 +16,7 @@ export function FormMessage({ message, tone, type }: Props) {
     <View
       accessibilityRole="alert"
       className={`flex-row items-start gap-2.5 rounded-[14px] border px-3.5 py-3 ${
-        isError ? 'border-line bg-error-soft' : 'border-line bg-primary-soft'
+        isError ? 'border-line bg-error-soft' : 'border-line bg-brand-soft'
       }`}
     >
       <MaterialCommunityIcons

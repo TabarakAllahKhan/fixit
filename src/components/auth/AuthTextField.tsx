@@ -45,15 +45,15 @@ export const AuthTextField = forwardRef<AuthTextInputRef, Props>(function AuthTe
     ? colors.error
     : focusProgress.interpolate({
         inputRange: [0, 1],
-        outputRange: [colors.border, colors.primary],
+        outputRange: [colors.border, colors.brand],
       });
   const backgroundColor = hasError
     ? colors.errorSoft
     : focusProgress.interpolate({
         inputRange: [0, 1],
-        outputRange: [colors.surface, colors.primarySoft],
+        outputRange: [colors.surface, colors.brandSoft],
       });
-  const iconColor = hasError ? colors.error : focused ? colors.primary : colors.muted;
+  const iconColor = hasError ? colors.error : focused ? colors.brand : colors.muted;
 
   return (
     <View className="gap-[7px]">
@@ -84,7 +84,7 @@ export const AuthTextField = forwardRef<AuthTextInputRef, Props>(function AuthTe
             ref={ref}
             {...props}
             placeholderTextColor={colors.muted}
-            selectionColor={colors.primary}
+            selectionColor={colors.brand}
             accessibilityLabel={props.accessibilityLabel ?? label}
             className="min-h-[52px] flex-1 py-[13px] font-manrope-medium text-[16px] leading-[22px] text-heading"
             onFocus={(event) => {
@@ -152,7 +152,7 @@ export const PasswordField = forwardRef<AuthTextInputRef, PasswordProps>(functio
             hitSlop={10}
             accessibilityRole="button"
             accessibilityLabel={visible ? 'Hide password' : 'Show password'}
-            android_ripple={{ color: colors.primarySoft, borderless: true }}
+            android_ripple={{ color: colors.brandSoft, borderless: true }}
             className="ml-1 h-10 w-10 items-center justify-center rounded-full"
           >
             <MaterialCommunityIcons

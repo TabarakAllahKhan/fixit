@@ -251,7 +251,7 @@ export default function Scan() {
   if (access === 'loading') {
     return (
       <View style={[styles.panel, styles.center]}>
-        <ActivityIndicator color={colors.primary} accessibilityLabel="Checking camera access" />
+        <ActivityIndicator color={colors.brand} accessibilityLabel="Checking camera access" />
       </View>
     );
   }
@@ -269,7 +269,7 @@ export default function Scan() {
       <SafeAreaView style={styles.panel} edges={['bottom', 'left', 'right']}>
         <ScrollView contentContainerStyle={styles.panelContent} showsVerticalScrollIndicator={false}>
           <View style={styles.iconBadge}>
-            <Ionicons name={cameraFailed || blocked ? 'videocam-off-outline' : 'camera-outline'} size={26} color={colors.primary} />
+            <Ionicons name={cameraFailed || blocked ? 'videocam-off-outline' : 'camera-outline'} size={26} color={colors.brand} />
           </View>
           <Text style={styles.title}>{title}</Text>
           <Text style={styles.body}>{body}</Text>
@@ -378,7 +378,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.primarySoft,
+    backgroundColor: colors.brandSoft,
     marginBottom: spacing.lg,
   },
   title: { fontFamily: fontFamily.bold, fontSize: 24, lineHeight: 30, color: colors.heading },

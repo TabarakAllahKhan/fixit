@@ -18,7 +18,7 @@ interface ButtonProps {
 export function ScanSecondaryButton({ label, onPress, icon, disabled = false, loading = false, tone = 'light' }: ButtonProps) {
   const isDisabled = disabled || loading;
   const dark = tone === 'dark';
-  const iconColor = dark ? colors.white : colors.primary;
+  const iconColor = dark ? colors.white : colors.brand;
 
   return (
     <Pressable
@@ -38,7 +38,7 @@ export function ScanSecondaryButton({ label, onPress, icon, disabled = false, lo
         <Ionicons name={icon} size={18} color={iconColor} />
       ) : null}
       <Text
-        className={`font-manrope-semibold text-[15px] leading-5 ${dark ? 'text-surface' : 'text-primary'}`}
+        className={`font-manrope-semibold text-[15px] leading-5 ${dark ? 'text-surface' : 'text-brand'}`}
       >
         {label}
       </Text>
@@ -62,9 +62,9 @@ export function ManualEntryLink({ onPress, tone = 'light' }: { onPress: () => vo
       style={({ pressed }) => (pressed ? styles.linkPressed : undefined)}
     >
       <View className="flex-row items-center gap-1.5">
-        <Ionicons name="create-outline" size={16} color={dark ? colors.white : colors.primary} />
+        <Ionicons name="create-outline" size={16} color={dark ? colors.white : colors.brand} />
         <Text
-          className={`font-manrope-semibold text-[15px] leading-5 underline ${dark ? 'text-surface' : 'text-primary'}`}
+          className={`font-manrope-semibold text-[15px] leading-5 underline ${dark ? 'text-surface' : 'text-brand'}`}
         >
           I can&apos;t find the model sticker
         </Text>
@@ -94,7 +94,7 @@ export function ShutterButton({ onPress, disabled, busy }: { onPress: () => void
 }
 
 const styles = StyleSheet.create({
-  lightPressed: { backgroundColor: colors.primarySoft },
+  lightPressed: { backgroundColor: colors.brandSoft },
   darkPressed: { backgroundColor: 'rgba(255,255,255,0.2)' },
   linkPressed: { opacity: 0.6 },
   shutterPressed: { transform: [{ scale: 0.94 }] },

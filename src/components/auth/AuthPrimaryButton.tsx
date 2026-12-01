@@ -26,9 +26,9 @@ export function AuthPrimaryButton({
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       disabled={isDisabled}
       onPress={onPress}
-      android_ripple={isDisabled ? undefined : { color: colors.primaryPressed }}
+      android_ripple={isDisabled ? undefined : { color: colors.brandPressed }}
       className={`min-h-[56px] w-full items-center justify-center rounded-[14px] px-5 ${
-        isDisabled ? 'bg-line' : 'bg-primary'
+        isDisabled ? 'bg-line' : 'bg-brand'
       }`}
       style={({ pressed }) => (!isDisabled && pressed ? styles.pressed : undefined)}
     >
@@ -55,7 +55,7 @@ export function AuthPrimaryButton({
 
 const styles = StyleSheet.create({
   pressed: {
-    backgroundColor: colors.primaryPressed,
+    backgroundColor: colors.brandPressed,
     transform: [{ scale: 0.985 }],
   },
 });

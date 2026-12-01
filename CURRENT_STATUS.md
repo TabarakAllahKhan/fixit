@@ -1,201 +1,170 @@
 # Fix-It — Current Status
 
-Concise handoff. Read `AGENTS.md`, `PROJECT_PLAN.md` and this file at the start
-of every session; backend contracts are in `fixit-backend/CONTEXT.md`. Replace
-stale sections; history lives in Git.
+This is the handoff snapshot. Read `CLAUDE.md` (rules), `PROJECT_PLAN.md` (product and phases) and
+this file at the start of every session. Backend contracts are in `fixit-backend/CONTEXT.md`.
+Replace stale sections rather than appending to them; history lives in Git.
 
-**Last updated:** 2026-11-30 (Phase 3.1 verified and approved: PASS WITH WARNINGS)
-**Branch:** `feat/backend-setup` · local = `origin` at `ba589e9`. `5a12e03`
-(Phase 3) and `ba589e9` (Claude Code workflow) were **pushed** 2026-11-30.
-Phase 3.1 is **uncommitted**; its checkpoint commit awaits user approval (§7).
+**Last audited:** 2026-12-01, a documentation audit run against the code and Git state.
 
-## 1. Where we are
+## 1. Git state (verified 2026-12-01)
 
-| Item | State |
+- Branch: `feat/backend-setup`, whose upstream is `origin/feat/backend-setup`. It is the only remote
+  branch and `origin/HEAD`. Older local-only branches exist (`master`, `chore/remove-supabase`)
+  and are not in use.
+- `HEAD` = `origin` = `10e60e94e910b6508f0ad5e00146bcf7cf59057c`
+  (`feat(branding): finalize Fixit logo and brand assets`). Checked with `git ls-remote`: 0 ahead, 0 behind.
+- Recent pushed commits:
+
+| Commit | Milestone |
 | --- | --- |
-| Phases 1, 2B, 2C + 2D | Committed and pushed (`e0f54d7`, `2852780`, `75ddcb3`). Do not reopen. |
-| Phase 2E (no appliance category, universal manual intake) | Committed and pushed (`3b99c41`). |
-| Phase 3: sticker OCR backend (`POST /ocr/sticker`, local Tesseract + `sharp`) | Done; in the milestone commit after `3b99c41`. |
-| Phase 3: frontend sticker OCR (upload, review, suggestions) | Done; verified in the real app (Android emulator). |
-| Phase 3: diagnosis starts as a chat (`POST /diagnosis/:id/initial-reply` + chat screen) | Done; verified in the real app (Android emulator). |
-| Phase 3.1: Home grids + delete appliance (with its history) from Home | Verified 2026-11-30 (unit, DB, API, Android emulator); **approved, PASS WITH WARNINGS** (§8). Uncommitted. |
+| `10e60e9` | Branding: logo V2 **rev 4.1**, brand SVGs, icons and splash, SVG/Reanimated logo |
+| `0f6d864` | Phase 3.1: Home grids and in-place appliance delete (with full history) |
+| `ba589e9` | Claude Code workflow: `CLAUDE.md` and the Penpot skill |
+| `5a12e03` | Phase 3: sticker OCR, and diagnosis starts as an AI chat |
+| `3b99c41` | Phase 2E: appliance category removed, universal manual intake |
 
-**Phase 3.1 summary.** Saved appliances (max 4) and recent diagnoses render in
-a two-column grid (`HomeGrid`; one column below 320 dp width; odd last card
-keeps column width). Each appliance card has a trash button → native confirm
-("Delete <brand (model)>?" / permanent-deletion warning / Cancel · Delete
-appliance) → `DELETE /appliances/:id`. **User decision 2026-11-30: deleting an
-appliance permanently deletes all its diagnosis sessions and their messages.**
-Backend `deleteAppliance` runs one interactive transaction: owner-scoped
-`SELECT … FOR UPDATE` on the appliance (missing/foreign → 404, nothing
-deleted; the lock blocks a concurrent session insert from being orphaned) →
-`message.deleteMany` → `diagnosisSession.deleteMany` → `appliance.delete`; any
-error rolls everything back. `Message` is the only model referencing a
-session; `ErrorCode`/knowledge rows are shared reference data and untouched.
-No schema/migration change (the FK is still `SET NULL`, now only relevant to
-direct SQL). Response unchanged (`{ message: 'Appliance deleted' }`); OpenAPI
-text updated. Note: every brand-path intake creates its own appliance, so an
-appliance usually owns exactly one diagnosis. Home removes the card and that
-appliance's diagnoses immediately on success; spinner + disabled card while
-deleting; duplicate taps ignored; failure keeps everything and offers "Try
-again" (no re-confirm); a 404 is treated as already deleted. Diagnosis cards
-show the symptom summary (fallback: error code), status pill, date and
-error code · appliance · verdict; tapping still opens `/diagnose/<id>`.
+- **Everything below in §2 is uncommitted** (30 modified files and 14 untracked files). Nothing is staged.
 
-## 2. Project identity and stack
+## 2. Uncommitted work, by feature
 
-Fix-It: AI troubleshooting for **any** electrical household appliance.
-Expo SDK 58 (`expo ~58.1.0`), React Native 0.88, Expo Router (`src/app/`),
-TypeScript, NativeWind 4 · Express 5 + Zod + Prisma 7 / PostgreSQL (Neon) in
-`fixit-backend/` · Gemini diagnosis (bounded tool loop) · optional Groq
-research/parts (off by default) · local Tesseract OCR. AI and OCR are advisory.
-
-## 3. Databases and the team-lead instruction
-
-- `fixit-test`: 7 migrations; isolated DB-test target. Development Neon
-  (`ep-winter-credit…`): 7 migrations, no drift; no seed run.
-- 2026-11-30: `test:db` ran on `fixit-test` only (approved; guard allowlists
-  `ep-withered-mode…`). Development DB touched only via the API with throwaway
-  `p31v…` accounts (own records). No migration, seed or direct SQL.
-
-> **Team-lead instruction:** the development Neon database will become
-> production and is **persistent and production-bound — never disposable.**
-> Never reset it, change its schema, run destructive SQL, reseed it or apply
-> migrations without: (1) explaining the operation, (2) read-only inspection,
-> (3) a backup/Neon snapshot when relevant, (4) explicit user approval.
-
-## 4. Product requirements (summary; details in PROJECT_PLAN.md)
-
-- No appliance category anywhere. Intake: **brand required**, model optional,
-  error code optional, **symptoms required**.
-- Manual entry and sticker scan share `DiagnosisIntakeForm` →
-  `createDiagnosisSession()` → `POST /diagnosis`.
-- OCR never invents or silently corrects: DETECTED is prefilled (editable),
-  UNCERTAIN only as tappable suggestions, NOT_FOUND blank.
-- **One submission → chat opens → intake is the first USER message → first AI
-  reply generated automatically → normal chat.** No intermediate screen or
-  extra button; first message and first reply each persisted exactly once.
-
-## 5. Completed user journey (implemented; see §6 for what is verified)
-
-1. **Manual:** Home → `/diagnose/new` → brand, optional model / error code,
-   symptoms → "Start diagnosis" → `router.replace('/diagnose/<id>')`.
-2. **Sticker:** `/scan` → camera or gallery → preview → **"Use this photo"** →
-   photo re-encoded to JPEG (`expo-image-manipulator`, ≤2400 px) → multipart
-   `POST /ocr/sticker` with the JPEG as an `expo-file-system` `File` part
-   (**SDK 58's global `fetch` is `expo/fetch`, which rejects React Native
-   `{ uri, name, type }` parts before sending** — that was the "can't reach
-   Fix-It" bug, fixed 2026-11-29) → `/diagnose/new` with validated params (DETECTED values,
-   UNCERTAIN suggestions, scan note) → review/edit → same submit. An empty scan
-   stays on the preview with retake guidance; network/429/503 errors offer
-   "Try again"; manual entry is always available.
-3. **Chat (`/diagnose/[id]`):** loads session + persisted messages; when only
-   the initial USER message exists it calls `POST /diagnosis/:id/initial-reply`
-   ("Fix-It is looking into your problem…", inline error + "Try again"); the
-   composer stays locked until the first reply exists; follow-ups are sent
-   with the round teal send (paper-plane) button — dimmed when empty, spinner
-   while sending, retry icon after a failure — via `/messages` with an
-   `expo-crypto` UUID reused on retry. (NativeWind note: Pressable base styles
-   must use `className`; a `style` callback only carries the pressed state —
-   the button was invisible before this was fixed.) Assistant messages
-   show the stage, troubleshooting steps and a safety flag; closed sessions show
-   a closed note. Reopening an answered chat never requests another reply.
-
-Backend mechanism (details `fixit-backend/CONTEXT.md` §6): the initial message
-now reads `Brand, model X` / `Error code: Y` / symptoms (absent lines omitted).
-The first reply is keyed by the initial message id on the existing unique
-index — exactly one persisted; repeats return it; AI failure persists nothing;
-refused once normal turns exist. Cross-process concurrent requests may both
-call Gemini but only one reply persists (accepted trade-off). `/messages`
-behaviour is unchanged (shared turn core refactored, covered by tests).
-
-## 6. Verification (this session, actual results)
-
-| Check | Result | Kind |
+| Group | Files | State |
 | --- | --- | --- |
-| Backend `npm test` | **1,978 passed (44 files)**; new: 17 initial-reply service tests, 4 route tests, session message-format tests | Mocked Prisma/AI |
-| Backend `typecheck`, `typecheck:test`, `build`, `git diff --check` | Pass | Static |
-| Backend `npm run test:ocr-real` | 3/3 | **Real Tesseract** on fixtures |
-| Real HTTP multipart round trip (scratch script, in-process app on a port, real JWT, no DB) | 401 without token; Samsung PNG and JPEG → brand DETECTED `Samsung`, model UNCERTAIN `RT21M6215SG/AA` first; blur → NOT_FOUND + retake message | **Real OCR over HTTP** |
-| Same real responses through frontend parse → route params → form values | DETECTED prefilled, 3 suggestions, empty scan stays on photo | Real data, frontend logic |
-| Frontend `npm test` | **61 passed (6 files)** (Phase 3.1 added 23: delete API call, confirm/cancel/retry flow, duplicate guard, failure keeps appliance, removal of the appliance's diagnoses only, grid rows, diagnosis card text) | Pure logic, fetch mocked |
-| Backend `npm test` (Phase 3.1) | **1,980 passed (44 files)**; delete tests rewritten: lock → messages → sessions → appliance order, owner/appliance scoping, foreign/missing → 404 with no deletes, mid-transaction failure propagates | Mocked Prisma |
-| Backend `typecheck`, `typecheck:test`, `build` (Phase 3.1) | Pass | Static |
-| Backend `npm run test:db` on `fixit-test` (2026-11-30, approved) | **59/59 pass (4 files)** incl. appliance delete (full history deletion, others untouched, foreign 404, real-transaction rollback) and the initial-reply DB tests. 3 stale `diagnosis.integration.test.ts` assertions were updated to the Phase 3 initial-message format (`TestBrand\nError code: FE\nNot draining`) | Real DB (`fixit-test` only) |
-| Frontend `npx tsc --noEmit`, `npx expo lint` | Pass | Static |
-| curl vs running dev backend (disposable mock account via real register/login) | Samsung → 200 brand DETECTED / model UNCERTAIN; blur → 200 NOT_FOUND; no token 401; wrong field 400 | **Real HTTP + OCR** |
-| Expo's own `convertFormDataAsync` → dev backend | fixed `bytes()` part → 200 with correct readings; old `{ uri }` part throws before sending | Real native encoder |
-| **Android emulator, Expo Go, real app** (mock account) | gallery → Use this photo → form (Samsung prefilled, 3 suggestions, selectable, editable) → submit → chat + first AI reply; blur → NOT_FOUND + retake/manual; airplane mode → network error → reconnect → Try again works; camera capture uploads (black emulator frame → NOT_FOUND); manual intake → chat + AI reply | **Real native app** |
+| A. Logo **rev 5** (after the commit) | `assets/brand/*.svg` (4), `assets/images/{icon,splash-icon,favicon,android-icon-foreground,android-icon-monochrome}.png`, `AuthLogoAnimation.tsx`, `logoColors`/`logoMotion` in `theme.ts`, the adaptive-icon `backgroundColor` in `app.json` (`#E6F4FE` → `#176B5B`) | Implemented. Rev 5 removes the control panel and re-centres the visor head, adds an eye blink (`logoMotion.blink`) and shortens the entrance to ≈1.0s. **User-approved** in Penpot "Brand Assets" (approval confirmed by the user on 2026-12-01; rev 4.1 is archived). Not committed. |
+| B. Token sync and `primary` → `brand` migration | `theme.ts`, `tailwind.config.js`, plus mechanical renames in `diagnose/[id].tsx`, `profile.tsx`, `scan.tsx`, `ChatMessage.tsx`, `ReadingSuggestions.tsx`, `ScanButtons.tsx`, `AuthPrimaryButton.tsx`, `AuthScreenShell.tsx`, `AuthTextField.tsx`, `FormMessage.tsx` | Implemented. The `primary*` aliases are removed and no usages remain (grep). New tokens cover text roles, `border-input`, `error-strong`, the type scale, radii and shadows (`authMotion`, `switcherLabel`, `shadows`), and `darkMode: 'class'`. These screens change only in color-token names, with no logic changes (diff reviewed). |
+| C. Auth redesign | Deleted (user request, 2026-12-01): the orphaned `AuthScreenShell.tsx`. New: `(auth)/welcome.tsx`, `AuthFormScreen`, `AuthHeader`, `AuthModeSwitcher`, `AuthFormField`, `AuthNotice`, `AuthSubmitButton`, `WelcomeHero`, `WelcomeActions`, `SoftGlow`, `AnimatedView.ts`, `hooks/useLoginForm.ts`, `useSignupForm.ts` and `useKeyboardVisible.ts`. Modified: `login.tsx`, `signup.tsx`, `(auth)/_layout.tsx` and `_layout.tsx` | Implemented (§3). Not committed. |
+| D. Local and personal (never commit with project work) | `.claude/settings.json` (model and effort, and denies Claude `git add/commit/push`), `app.json` placeholder `android.package` and `web.bundler`, and `flow-docs/` in `fixit-backend/.gitignore` | Preserve. **`app.json` mixes local changes with the group A branding change**, so stage its hunks selectively. |
+| E. Docs | `CLAUDE.md`, `CURRENT_STATUS.md`, `PROJECT_PLAN.md` and `fixit-backend/CONTEXT.md` | Rewritten by this audit |
 
-| Phase 3.1 re-run (2026-11-30) | Backend 1,980/1,980 + typechecks + build; `test:db` 59/59; frontend 61/61, `tsc`, lint | Same as above |
-| Phase 3.1 API vs dev backend (throwaway accounts, no AI) | Delete with 0 / 1 / 3 sessions → 200, then sessions and messages 404; repeat or unknown id → 404; foreign → 404, owner data intact; no token 401; bad id 400; unrelated appliance + history intact | **Real HTTP + dev DB** |
-| **Phase 3.1 Android emulator** (Pixel_9_Pro, Expo Go, throwaway account) | 2-column grids, odd card keeps width; diagnosis card → correct chat; Cancel keeps all; backend cut → "Couldn't delete appliance" + Try again → appliance and its 2 diagnoses (one with an AI reply) removed; deleting state (dimmed + spinner); cold restart: nothing returns; last delete → all empty states; load-error states | **Real native app** |
+## 3. Authentication redesign (group C)
 
-**Not run:** first-load skeleton (too fast); duplicate-tap guard in the UI
-(unit-tested); appliance-card tap; iOS; physical phone; `expo-doctor`.
+**Approval:** the Penpot Auth boards are **user-approved**. The user explicitly approved them in an
+earlier session and confirmed this on 2026-12-01. The boards are 01 Welcome, 02 Login, 03 Signup,
+04 States & Keyboard (code comments call this "04 States" and "04b Keyboard-Up") and 05 Motion Spec.
 
-## 7. Git state
+What is implemented, verified from the source:
 
-- Pushed 2026-11-30: `5a12e03` (Phase 3 milestone, 56 files) and `ba589e9`
-  (`chore`: `CLAUDE.md`, `AGENTS.md` UI/UX section, `penpot-uiux-design`
-  skill, `skills-lock.json`, `.gitignore`). Push only with explicit approval.
-  Never `git add .` / `-A`; stage explicit paths only.
-- **Unrelated local changes — preserve, never commit with project work:**
-  `.claude/settings.json` (local only; denies Claude `git add/commit/push`),
-  `app.json` (placeholder Android `package` + web `bundler`).
-- **Logo (2026-12-01):** approved V2 rev 4.1 (Penpot "Brand Assets"). Files:
-  `assets/brand/fixit-app-icon.svg`, `fixit-mark.svg`, `fixit-mark-on-dark.svg`,
-  `fixit-micro-mark.svg` (≤ 32px). Old lockup SVGs and the unused
-  `fixit-auth-mark.png` / `fixit-auth-wordmark.png` were removed on request.
-  `AuthLogoAnimation` renders V2 (micro-mark at ≤ 32dp).
-- **OCR fixture images** in `fixit-backend/tests/ocr-real/fixtures/` are
-  git-ignored — never commit without approval.
+- **Routing:** signed-out users are redirected to `/welcome` (previously `/login`). The `(auth)` stack
+  anchors on `welcome`, so a deep link to `/login` or `/signup` still has a back target. Welcome's
+  "Sign up" and "Log in" buttons push `/signup` and `/login`.
+- **One shared screen:** `/login` and `/signup` both render `AuthFormScreen` with a different
+  `initialMode`. The Log in / Sign up pill (`AuthModeSwitcher`) switches tabs **in local state with
+  no navigation**. Both forms' state lives in hooks for the whole visit, and the header, logo and
+  sheet stay mounted.
+- **Logic preserved:** `useLoginForm` and `useSignupForm` hold the former screens' logic,
+  checked against `HEAD`:
+  - validation (`auth-validation`)
+  - email or username login normalization
+  - the double-submit guard (`submittingRef`)
+  - `getAuthErrorMessage`
+  - signup `EMAIL_ALREADY_EXISTS` / `USERNAME_ALREADY_EXISTS` field errors
+  - the 900 ms success message followed by `finishSignUp()`
+  - `Keyboard.dismiss()`
+  - the "Forgot password?" notice ("Password recovery isn't available yet.")
 
-## 8. Remaining work and known limitations
+  After login or signup, the `Stack.Protected` guards in `_layout.tsx` move the user to `(app)`.
+- **Deviations from the old screens:**
+  - The old `Link` cross-links (a11y labels "Create an account" and "Sign in") were replaced by the
+    tab pill (tabs "Log in" and "Sign up").
+  - The login loading label changed from "Signing in…" to "Logging in…".
 
-- **Physical phone (not done; Android emulator done):** real sticker photo
-  from the camera, HEIC gallery photo on iOS, iOS keyboard offset
-  (safe-area top + 44), long conversations.
-- Profile "Sign out" label is nearly invisible (light text on light
-  background) — pre-existing UI bug.
-- Throwaway accounts in the development DB: `ocrcheck_…` (2 test diagnoses)
-  and `p31v…` (empty).
-- Home shows the 5 newest diagnoses; after a delete it shrinks until refocus.
-- Phase 3.1 warnings: appliance card opens the list (no detail screen);
-  large gap between pill and title on diagnosis cards (redesign); a Metro
-  started with a stale API URL can't reach the backend (emulator fix:
-  `adb reverse tcp:3000 tcp:3000` + `EXPO_PUBLIC_API_URL=http://127.0.0.1:3000`).
-- The backend safety gate answered two ordinary emulator test messages
-  (kettle cut-out; fridge frost) with the generic technician escalation —
-  possibly over-cautious; not investigated.
-- Chat does not yet show parts, research sources, citations or the
-  confirm/complete actions (backend supports them).
-- Back from the chat returns to the previous stack screen (scan preview on the
-  sticker path) rather than home.
-- OCR accuracy measured on one real photo; brand only from the reviewed list;
-  per-process OCR concurrency cap and rate limits; Tesseract data downloaded
-  from jsDelivr on first use; `sharp` not run on Linux.
-- Microwave safety context reads only recent turns; seed host allowlist names
-  an old Neon project; appliance form sends ignored `nickname`.
-- `npm install` reports 3 moderate advisories (not investigated).
+  Both are UI-only changes. **The user approved both on 2026-12-01.**
+- **Keyboard:**
+  - `useKeyboardVisible` compacts the title and spacing while the keyboard is up.
+  - Android uses `KeyboardAvoidingView` with `padding`.
+  - iOS uses `automaticallyAdjustKeyboardInsets` and interactive dismiss.
+- **Motion** (`authMotion`; UI thread; skipped under reduced motion):
+  - entrance: the title animates over 0–220 ms, then the sheet rises 36 → 0 over 180–480 ms
+  - tab switch: the pill slides over 240 ms, the fields cross-fade over 180 ms, the heading over
+    140 ms, and the layout glides
+- **Cleanup:** the orphaned `AuthScreenShell.tsx` was deleted on 2026-12-01 at the user's request.
+  Nothing imported it. `AuthPrimaryButton`, `AuthTextField` and `FormMessage` are still used by
+  the diagnosis, scan and appliance screens.
 
-## 9. Next recommended task
+**Verified:** Vitest passes 61/61 (6 files) on 2026-12-01. `npx tsc --noEmit` and `npx expo lint`
+pass, re-run after the deletion.
+**Physical device (user-reported, 2026-12-01):** the user tested the logo rev 5 animations and
+the Welcome / Login / Signup flow on their physical phone and reported that everything works.
+The detailed test cases were not recorded.
+**Not yet tested (or not reported):**
+- no auth unit tests exist (the auth hooks have no tests)
+- edge cases not explicitly reported: duplicate email or username, network error, keyboard on
+  small screens, reduced motion, deep links, web, iOS vs Android coverage
 
-Phase 3.1 checkpoint commit (with approval) → main UI/UX redesign, Penpot
-first per `CLAUDE.md` (no visual code before `approved`). Later: physical-phone
-test with the backend on the LAN; review the safety-gate over-escalation (§8).
+## 4. Completed milestones (committed and pushed)
 
-## 10. Workflow rules for every session
+- **Backend:** Phases 1–2E. These cover general appliance input, the Groq research service
+  (off by default), backend safety, the outcome gate, evidence guards and the category removal.
+  Contracts are in `fixit-backend/CONTEXT.md`.
+- **Phase 3:** sticker OCR (`POST /ocr/sticker`, local Tesseract) and diagnosis that starts as a chat
+  (`/initial-reply`). Verified on the Android emulator (Expo Go) on 2026-11-29.
+- **Phase 3.1:** two-column Home grids and appliance delete, which removes all of the appliance's
+  sessions and messages in one transaction. Verified on 2026-11-30 (backend 1,980 tests, `test:db`
+  59/59 on `fixit-test`, API, emulator); approved as PASS WITH WARNINGS. Committed as `0f6d864`.
+- **Branding rev 4.1:** committed as `10e60e9`. Rev 5 is uncommitted (§2 A).
 
-- Keep phases small; stop for user review after each phase.
-- **Never stage, commit, push, amend, reset, revert or discard without explicit
-  approval**; stage explicit paths only; preserve unrelated changes (§7).
-- Never read real `.env` files (`.env.example` is fine).
-- Never run migrations, seeds, `npm run test:db`, destructive SQL or live
-  provider calls without separate explicit approval.
-- Report actual verification results only; say what was not run.
-- Checks — backend (`fixit-backend/`): `npm test`, `typecheck`,
-  `typecheck:test`, `build` (optional `test:ocr-real`); frontend:
-  `npx expo lint`, `npx tsc --noEmit`, `npm test`. In PowerShell quote the
-  separator: `npx expo install <pkg> '--' --save-dev`.
-- Update this file by **replacing** stale content; keep it under 200 lines.
+## 5. Verification this audit (2026-12-01)
+
+| Check | Result |
+| --- | --- |
+| Frontend `tsc`, `expo lint`, `npm test` | Pass, pass, 61/61 |
+| Backend `typecheck` / `npm test` | **Not run** (blocked by a permission prompt in the audit session). Last known: 1,980/1,980 on 2026-11-30 |
+| `test:db`, migrations, live AI/OCR | Not run (need approval) |
+| Real app (emulator or device) for groups A–C | **Not run** |
+| Backend source vs `CONTEXT.md` | Matches: 7 migrations, 9 models, routes as documented |
+
+## 6. Databases
+
+- `fixit-test`: isolated DB-test target (guard allowlist). The development Neon DB has 7 migrations,
+  no drift and no seed run.
+
+> **Team-lead instruction:** the development Neon database will become production and is
+> **persistent and production-bound, never disposable.** Before you reset it, change its schema, run
+> destructive SQL, reseed it or apply migrations, you must (1) explain the operation, (2) inspect it
+> read-only, (3) take a backup or Neon snapshot when relevant, and (4) get explicit user approval.
+
+- Throwaway accounts in the development DB: `ocrcheck_…` (2 test diagnoses) and `p31v…` (empty).
+
+## 7. Outstanding bugs, warnings and gaps
+
+- **Auth:** the runtime is untested (§3). Password recovery is not available, and the backend has
+  no reset endpoint either.
+- **Profile:** the "Sign out" label is nearly invisible (light text on a light background). This
+  bug predates the redesign.
+- **iOS:** the app still uses the template `assets/expo.icon`, not the Fixit logo.
+- **Physical phone (not done):**
+  - real camera sticker photo
+  - HEIC from the iOS gallery
+  - iOS keyboard offset
+  - long conversations
+  - an iOS run in general
+- **Phase 3.1 warnings:**
+  - Tapping an appliance card opens the list (there is no detail screen).
+  - Diagnosis cards have a large gap between the pill and the title.
+  - Home shows the 5 newest diagnoses and shrinks after a delete until it is refocused.
+  - Metro started with a stale API URL can't reach the backend. On the emulator, fix it with
+    `adb reverse tcp:3000 tcp:3000` and `EXPO_PUBLIC_API_URL=http://127.0.0.1:3000`.
+- **Safety gate:** it escalated two ordinary test messages (kettle cut-out, fridge frost) to a
+  technician. It may be over-cautious; not investigated.
+- **Chat:**
+  - It does not show parts, research sources, citations or the confirm/complete actions, although
+    the backend supports them.
+  - Back from the chat returns to the previous stack screen (the scan preview on the sticker path).
+- **OCR:**
+  - accuracy measured on one real photo
+  - per-process concurrency cap and rate limits
+  - Tesseract data downloaded from jsDelivr on first use
+  - `sharp` not yet run on Linux
+- `npm install` reports 3 moderate advisories (not investigated). `expo-doctor` has not been run.
+
+## 8. Next action
+
+1. Approvals are recorded (logo rev 5, the Auth boards and the copy changes, all 2026-12-01).
+2. Done: device test by the user (see §3).
+3. Two commits on top of `10e60e9` (user-requested 2026-12-01; the user runs `git commit`, which
+   is denied to Claude by `.claude/settings.json`):
+   `58af8f7` `feat(branding): finalize rev 5 Visor Appliance logo with eye-blink motion` (group A,
+   committed, not pushed) and
+   `feat(auth): implement responsive Welcome, Login, and Signup flow with NativeWind tokens`
+   (groups B, C and E). Group D and the local lines in `app.json` stay unstaged. Not pushed.
+   After the commits, update §1 and §2 with the hashes.
+4. Then continue the Penpot-first redesign of the remaining screens (`PROJECT_PLAN.md` §11).

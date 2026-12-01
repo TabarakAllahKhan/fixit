@@ -38,11 +38,11 @@ export function ReadingSuggestions({ fieldLabel, suggestions, value, onSelect, d
               onPress={() => onSelect(suggestion)}
               hitSlop={4}
               className={`min-h-[40px] flex-row items-center gap-1.5 rounded-[10px] border px-3 ${
-                chosen ? 'border-primary bg-primary-soft' : 'border-line-strong bg-surface'
+                chosen ? 'border-brand bg-brand-soft' : 'border-line-strong bg-surface'
               } ${disabled ? 'opacity-50' : ''}`}
               style={({ pressed }) => (pressed && !disabled ? styles.pressed : undefined)}
             >
-              {chosen ? <Ionicons name="checkmark" size={16} color={colors.primary} /> : null}
+              {chosen ? <Ionicons name="checkmark" size={16} color={colors.brand} /> : null}
               <Text className="font-manrope-semibold text-[14px] leading-5 text-heading">{suggestion}</Text>
             </Pressable>
           );
@@ -53,5 +53,5 @@ export function ReadingSuggestions({ fieldLabel, suggestions, value, onSelect, d
 }
 
 const styles = StyleSheet.create({
-  pressed: { backgroundColor: colors.primarySoft },
+  pressed: { backgroundColor: colors.brandSoft },
 });

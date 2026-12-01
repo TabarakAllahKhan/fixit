@@ -1,114 +1,183 @@
 # CLAUDE.md
 
-Fixit is an Expo / React Native mobile app (Expo SDK 58, NativeWind 4, Reanimated 4). General project, Expo, routing and EAS guidance lives in `AGENTS.md`. Follow it, **except** where this file overrides it. Where the two conflict, this file wins.
+Fixit (also written "Fix-It") is a mobile app that helps people troubleshoot **any** electrical
+household appliance through a safety-first AI chat. Users enter a brand (required), an optional
+model and error code, and symptoms (typed, or read from the model sticker by OCR). The app then
+opens a diagnosis chat.
+
+**Document map:** this file holds persistent rules and conventions. Where the documents conflict,
+this file wins.
+
+| File | Holds |
+| --- | --- |
+| `AGENTS.md` | Expo / EAS / Expo Router guidance and the frontend command list |
+| `fixit-backend/CONTEXT.md` | Backend architecture, API contracts, env vars, backend commands and rules |
+| `PROJECT_PLAN.md` | Approved product behaviour, safety model and delivery phases |
+| `CURRENT_STATUS.md` | Current snapshot: Git state, uncommitted work, verification, next action |
+
+Read `CURRENT_STATUS.md` at the start of every session. Do not trust it blindly: check Git.
+
+## 0. Architecture and conventions (summary)
+
+- **Frontend** (repo root): Expo SDK 58, React Native 0.88, React 19.3, Expo Router (`src/app/`,
+  groups `(auth)` and `(app)` guarded by `Stack.Protected` in `src/app/_layout.tsx`), TypeScript,
+  NativeWind 4 (Tailwind 3), Reanimated 4, `react-native-svg`, Manrope fonts. API client and auth
+  live in `src/lib/` and `src/context/AuthContext.tsx` (tokens in `expo-secure-store`). Form state
+  lives in hooks (`src/hooks/`). The import alias is `@/` → `src/`. Use npm (`package-lock.json`).
+- **Backend** (`fixit-backend/`): Express 5 + Zod 4 + Prisma 7 / PostgreSQL (Neon), Gemini diagnosis,
+  optional Groq research and parts lookup (off by default), and local Tesseract OCR. The layering is
+  route → controller → service → Prisma. See `fixit-backend/CONTEXT.md`.
+- **Commands:** frontend in `AGENTS.md` (`npx expo lint`, `npx tsc --noEmit`, plus `npm test` for
+  Vitest); backend in `fixit-backend/CONTEXT.md` §10. Run the relevant checks before you call a task
+  done, and report the real results.
+- Install packages only with `npx expo install` (in PowerShell: `npx expo install <pkg> '--' --save-dev`).
 
 ## 1. UI/UX skills (overrides legacy UI rules)
 
-For every UI/UX task (planning, designing, reviewing or implementing screens and components), use only these skills:
+For every UI/UX task (planning, designing, reviewing or implementing screens and components), use only:
 
-- `penpot-uiux-design`
-- `ui-ux-pro-max:ui-ux-pro-max`
-- `ui-ux-pro-max:design-system`
-- `ui-ux-pro-max:ui-styling`
-- For brand and logo work, also use `ui-ux-pro-max:brand` and `ui-ux-pro-max:design` (see section 4).
+- `penpot-uiux-design`: building boards in Penpot.
+- `ui-ux-pro-max:ui-ux-pro-max`: UX guidelines, accessibility and layout.
+- `ui-ux-pro-max:design-system`: token architecture and component specs.
+- `ui-ux-pro-max:ui-styling`: Tailwind / NativeWind styling patterns.
+- For brand and logo work, also `ui-ux-pro-max:brand` and `ui-ux-pro-max:design` (section 4).
 
-Do **NOT** read or follow:
-
-- `.opencode/skills/ui-ux-design/SKILL.md` (retired)
-- `anthropic-skills:fixit-mobile-ui-ux` (retired)
+Do **NOT** read or follow `.opencode/skills/ui-ux-design/SKILL.md` or
+`anthropic-skills:fixit-mobile-ui-ux`. Both are retired.
 
 ## 2. Design-first approval gate
 
-Every new or changed UI/UX layout is designed in **Penpot first**, through the `penpot` MCP server. Read its `high_level_overview` before using the other Penpot tools.
+Design every new or changed UI/UX layout in **Penpot first**, through the `penpot` MCP server.
+Read its `high_level_overview` before you use the other Penpot tools.
 
-Penpot board requirements:
+Penpot boards must use:
 
-- Mobile boards of **375 × 812**
-- **Flex Layout** for structure
-- Spacing, padding and gaps in **multiples of 8px**
-- Touch targets of at least **44 × 44px**
-- Text and UI contrast that meets **WCAG** (AA minimum: 4.5:1 for body text, 3:1 for large text and UI components)
+- **375 × 812** mobile boards
+- **Flex Layout**
+- spacing in **multiples of 8px**
+- touch targets of at least **44 × 44px**
+- **WCAG AA** contrast: 4.5:1 for body text, 3:1 for large text and UI components
 
-**Hard rule:** NEVER create or modify any React Native screen or component file (`src/app/**`, `src/components/**`, or any other file that renders UI) until the user replies **`approved`** in chat for that design.
+**Hard rule:** NEVER create or modify any React Native screen or component file (`src/app/**`,
+`src/components/**`, or any other file that renders UI) until the user replies **`approved`** in
+chat for that design.
 
-- Approval covers only the screens or components the user approved. A new or different UI change needs its own Penpot design and its own approval.
-- Feedback, partial praise or "looks good, but..." is **not** approval. Revise the design in Penpot and ask again.
+- Approval covers only the screens or components that were approved. Every other UI change needs
+  its own design and its own approval.
+- Feedback, partial praise or "looks good, but..." is **not** approval. Revise the design and ask again.
+- Record each approval (board name and date) in `CURRENT_STATUS.md`.
 
 ## 3. Design-to-code implementation
 
-After a Penpot screen is approved:
+After a board is approved:
 
-1. Inspect the approved board through the `penpot` MCP server and pull its exact colors, spacing, typography (family, size, weight, line height) and layer hierarchy. Do not estimate these from screenshots or from memory.
-2. Sync any new or changed tokens as described in section 5 before writing component code.
-3. Implement the screen in Expo React Native with NativeWind `className` utilities (section 5), and keep the layer hierarchy and Flex structure as close to the board as possible.
+1. Inspect the board through the `penpot` MCP server and pull its exact colors, spacing,
+   typography and layer hierarchy. Never estimate them from screenshots or from memory.
+2. Sync new or changed tokens (section 5) before you write component code.
+3. Implement the screen with NativeWind `className`, and keep the board's Flex structure.
 4. Preserve all existing logic (section 6).
-5. Follow `AGENTS.md` for Expo APIs (versioned docs), Expo Router conventions and the lint and typecheck commands to run before declaring the task done.
+5. Follow `AGENTS.md` for Expo APIs (use the versioned docs) and Expo Router conventions.
+
+Known NativeWind pitfalls in this repo:
+
+- Put `Pressable` base styles in `className`. A `style` callback carries only the pressed state.
+- Do not use `cssInterop` on Reanimated `Animated.View` (it drops `style`). Instead, nest a plain
+  className `View` inside an `Animated.View` that carries only the animated style
+  (`src/components/auth/AnimatedView.ts`).
+- `darkMode: 'class'` is required: the app is light-only, and `media` throws on web.
 
 ## 4. Brand logo and 60fps motion
 
-**Design (Penpot first):**
+The logo is done: approved V2 "Visor head with integrated wordmark", designed on the Penpot
+**Brand Assets** board. The current revision and its commit state are in `CURRENT_STATUS.md`.
 
-- Use `ui-ux-pro-max:brand`, `ui-ux-pro-max:design` and `penpot-uiux-design`.
-- Design a minimal, premium, geometric vector logo for Fixit on a dedicated **Brand Assets** board in Penpot. It contains:
-  - an **app icon mark**
-  - a **wordmark**
-- Give every part that may animate its own **separately named** vector layer or group (for example `mark/outer`, `mark/tool`, `wordmark/letters`). Never flatten them into one path.
-
-**Approval gate:** write no logo code until the user replies **`approved`** to the static logo in Penpot. The rules in section 2 apply.
-
-**Implementation (after approval):**
-
-1. Export the named logo layers from Penpot as SVG through the `penpot` MCP server, keeping their paths and group structure.
-2. Build a custom animated logo component with `react-native-reanimated` and `react-native-svg`.
-   - `react-native-svg` is not installed yet. Add it with `npx expo install react-native-svg` (never npm/yarn/bun add), and note that it needs a development build.
-3. Motion must be subtle and purposeful and run at **60fps** on the UI thread:
-   - Use shared values, `useAnimatedProps` and `withTiming`/`withSpring`. Never drive animation from React state or `setInterval`.
-   - Keep it short (under about 1.2s for an entrance) and avoid infinite loops unless they show a real loading state.
-   - Respect reduced motion (`useReducedMotion` from Reanimated). Show the static logo when it is on.
-4. This component **replaces the old Lottie logo** (`src/components/auth/AuthLogoAnimation.tsx`). Keep the props and call sites working. Once nothing imports Lottie, remove `lottie-react-native` and its JSON asset.
-5. Take SVG fills, strokes and timings from `src/constants/theme.ts`, never from inline hex values.
+- Source SVGs: `assets/brand/` (`fixit-app-icon`, `fixit-mark`, `fixit-mark-on-dark` and
+  `fixit-micro-mark`, used at ≤ 36dp). The native icon, splash and favicon PNGs in `assets/images/`
+  are generated from these SVGs.
+- Component: `src/components/auth/AuthLogoAnimation.tsx` (`react-native-svg` + Reanimated). It
+  replaced the Lottie logo, and `lottie-react-native` is uninstalled. Keep its props
+  (`size`, `speed`, `thinking`, and the deprecated `loop`, `variant` and `tone`) and its call sites working.
+- Any logo change goes through the Penpot Brand Assets board and needs `approved` before any
+  code. Keep animatable parts as separately named layers (`mark/…`, `wordmark/…`).
+- Motion rules (logo and all UI motion):
+  - Run on the UI thread with shared values, `useAnimatedProps` / `useAnimatedStyle` and
+    `withTiming` / `withSpring`. Never drive animation from React state or `setInterval`.
+  - Keep entrances short (under about 1.2s). Use no decorative infinite loops; the logo's idle
+    blink and `thinking` state are the approved exceptions.
+  - Respect `useReducedMotion()` and show the static final frame when it is on.
+  - Take fills, timings and offsets from `src/constants/theme.ts` (`logoColors`, `logoMotion`,
+    `authMotion`), never from inline values.
 
 ## 5. NativeWind and design token sync
 
-**Single source of truth:** approved Penpot tokens. Sync them into **both** files, using the same semantic names:
+**Single source of truth:** approved Penpot tokens. Sync them into **both** of these files, with the
+same semantic names and in the same change:
 
-- `src/constants/theme.ts`: typed values for JS consumers (SVG props, Reanimated, navigation theme, anything without `className`).
+- `src/constants/theme.ts`: typed values for JS consumers (SVG props, Reanimated,
+  `interpolateColor`, navigation, `shadows`).
 - `tailwind.config.js` (`theme.extend`): the same tokens for NativeWind.
 
-Semantic naming:
+Token names:
 
-- Name tokens by role, not by hue. For example: `background`, `surface`, `surface-alt`, `brand`, `brand-pressed`, `brand-soft`, `border`, `success`, `warning`, `error`.
-- Text roles get their own tokens (`text-primary`, `text-secondary`, `text-muted`, `text-on-brand`).
-  - The brand color is `brand`, **not** `primary`. In Tailwind, `primary` would make `text-primary` mean the brand color.
-  - The current `primary` token (brand green) migrates to `brand` the next time tokens are synced. Update every usage in the same change.
-- Sync typography (font family, size, line height) and spacing (8px scale) the same way.
-- When either file changes, both must change in the same task so they never drift apart.
+- Name tokens by role, not by hue. Colors include `background`, `surface`, `surface-alt`, `brand`,
+  `brand-pressed`, `brand-soft`, `accent`, `border` / `border-input`, `success`, `warning`,
+  `error`, `error-soft` and `error-strong`.
+- Text roles (`textColor`): `text-primary`, `text-secondary`, `text-muted` and `text-on-brand`.
+  The brand color is `brand`, **never** `primary`. The old `primary*` aliases were removed, and
+  `text-primary` now means dark body text.
+- Type scale (`fontSize`): `display`, `headline`, `title-compact`, `body-lg`, `body`, `label` and
+  `caption`. Radii: `field`, `sheet` and `pill`. Shadows: `sheet`, `cta`, `action-bar`, `segment`
+  and `focus-ring`. Spacing follows the 8px scale.
 
-**Using tokens in components:**
+When you use tokens in components:
 
-- Use NativeWind `className` utilities for all layout, spacing, borders, radii and colors in approved screens (for example `bg-background`, `bg-surface`, `text-primary`, `bg-brand`, `p-4`, `gap-2`).
-- **Never** hardcode raw hex, `rgb()` or color names in components. No arbitrary values like `bg-[#176B5B]`.
-- Where `className` cannot apply (SVG `fill`/`stroke`, Reanimated `interpolateColor`, third-party props), import the value from `src/constants/theme.ts`.
-- Do not mix `StyleSheet` color/spacing values with `className` in a component you migrate. Move them to tokens.
+- Use `className` utilities for layout, spacing, borders, radii and colors in approved screens.
+- **Never** hardcode hex, `rgb()` or color names in components, and never use arbitrary color
+  values such as `bg-[#176B5B]`.
+- Where `className` cannot apply, import the value from `src/constants/theme.ts`.
+- In a component you migrate, do not mix `StyleSheet` color or spacing values with `className`.
+  Unredesigned screens still use `StyleSheet` with theme values; migrate them when they are redesigned.
 
 ## 6. Preserve backend and existing logic (critical)
 
-The existing screens are a **working functional prototype**. They contain wired API calls, OCR and backend integrations, state management, error handling and navigation logic.
+The existing screens are a **working functional prototype**: they wire up API calls, OCR, state,
+error handling and navigation. When you apply an approved design to an existing screen:
 
-When implementing an approved Penpot design into an existing screen or component:
+- Preserve **100%** of the existing API hooks, service calls, state, effects, handlers, loading,
+  empty and error states, navigation calls and params, accessibility labels and test IDs.
+- Change **only** the JSX structure and the styling. Moving logic unchanged into a hook is fine;
+  say that you did it.
+- **Never** break, mock, stub, hardcode or delete working backend logic, and never replace real
+  data with placeholders.
+- If a design seems to need a logic change, **stop and ask** first.
+- Before you call the work done, diff the file, confirm that every hook, handler and service call
+  is still wired, and run lint, typecheck and tests.
 
-- Preserve **100%** of existing:
-  - API hooks
-  - service calls
-  - state variables
-  - effects
-  - handlers
-  - loading, empty and error states
-  - navigation calls and params
-  - accessibility labels and test IDs
-- Change **only** the JSX structure and NativeWind styling needed to match the design.
-- **Never** break, mock, stub, hardcode or delete working backend logic or data flow. Never replace real data with placeholder data.
-- If the design seems to need a logic change (new data, removed field, new action), stop and ask the user before touching the logic.
-- Before declaring done:
-  - Diff the file and confirm that every hook, handler and service call from before is still present and wired.
-  - Run lint and typecheck.
+## 7. Product, auth and diagnosis safety requirements
+
+- There is no appliance category anywhere. Intake: brand is required; model and error code are
+  optional; symptoms are required. Manual entry and sticker OCR share
+  `DiagnosisIntakeForm` → `POST /diagnosis`.
+- OCR never invents values: a DETECTED value is prefilled, an UNCERTAIN one appears only as a
+  suggestion, and NOT_FOUND leaves the field blank.
+- **One submission opens the chat.** The intake becomes the first USER message, and the first AI
+  reply is generated once (`/initial-reply`, idempotent).
+- All AI and OCR output is advisory. The backend alone decides verdicts, safety escalation, parts
+  and `FIXED` (only through the confirmation challenge). Never weaken the backend safety,
+  validation, ownership or idempotency rules (`fixit-backend/CONTEXT.md` §12).
+- Auth: JWT access tokens (15 min) and rotating refresh tokens; ownership always comes from the
+  token. The client must never log or persist tokens anywhere except secure store.
+
+## 8. Git, data and safety discipline
+
+- **Never stage, commit, push, amend, reset, revert, stash or discard without explicit user
+  approval.** Stage explicit paths only (never `git add .` / `-A`). Push only when asked.
+- Preserve unrelated local changes: `.claude/settings.json`, the placeholder `package` and web
+  `bundler` in `app.json`, and `flow-docs/` in `fixit-backend/.gitignore`.
+- Never read real `.env` files (`.env.example` is fine). Never print secrets or full DB URLs.
+- The development Neon DB is **production-bound**. Never run migrations, seeds, `npm run test:db`,
+  destructive SQL or live provider calls without separate explicit approval.
+- Keep phases small and stop for user review after each one. Report only verification you
+  actually ran, and say what was not run.
+- Update `CURRENT_STATUS.md` by replacing stale content (keep it under 200 lines). Change
+  `PROJECT_PLAN.md` only when approved requirements or phases change.

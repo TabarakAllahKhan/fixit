@@ -6,6 +6,9 @@ behaviour lives in `PROJECT_PLAN.md`. Per-phase implementation diaries were remo
 2026-11-29; they remain in Git history (this file before that date).
 
 **Last consolidated:** 2026-11-29 (diagnosis-starts-as-a-chat + sticker OCR integration).
+**Audited against source:** 2026-12-01 (routes, 7 migrations, 9 models match; no backend changes
+since `0f6d864`). Frontend consumers: `src/lib/` (auth: register/login/refresh/logout/me;
+diagnosis; appliances incl. delete; `/ocr/sticker`).
 
 ## 1. What this is
 
@@ -312,12 +315,11 @@ Mobile clients must reach the API at `http://<LAN-IP>:3000` (`EXPO_PUBLIC_API_UR
 
 ## 13. Remaining backend work and known gaps
 
-1. **DB tests pending:** the initial-reply DB integration tests
-   (`tests/db/diagnosis.integration.test.ts`) have not been executed (`test:db` needs approval).
-   The live intake → `/initial-reply` → `/messages` flow was exercised against the development
-   backend from the real app (Android emulator, Expo Go, disposable account) on 2026-11-29.
-   The safety gate escalated two ordinary test messages to a technician — possibly
-   over-cautious; not investigated.
+1. **Safety-gate over-escalation (open):** two ordinary emulator test messages (kettle
+   cut-out, fridge frost) got the generic technician escalation — possibly over-cautious; not
+   investigated. (DB tests incl. initial-reply and appliance delete ran 59/59 on `fixit-test`
+   on 2026-11-30; the live intake → `/initial-reply` → `/messages` flow was exercised from the
+   Android emulator on 2026-11-29.)
 2. Cross-process duplicate first-reply provider calls are possible (only one persists) — §6.2.
 3. Microwave/safety context reads only recent turns (targeted fix needed).
 4. Real-knowledge `/confirm` end to end untested (`fixit-test` has no approved knowledge).
