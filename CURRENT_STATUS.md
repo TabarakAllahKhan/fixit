@@ -142,8 +142,12 @@ behaviour is unchanged (shared turn core refactored, covered by tests).
   Never `git add .` / `-A`; stage explicit paths only.
 - **Unrelated local changes — preserve, never commit with project work:**
   `.claude/settings.json` (local only; denies Claude `git add/commit/push`),
-  `app.json` (placeholder Android `package` + web `bundler`),
-  `assets/images/fixit-auth-mark.png`, `assets/images/fixit-auth-wordmark.png`.
+  `app.json` (placeholder Android `package` + web `bundler`).
+- **Logo (2026-12-01):** approved V2 rev 4.1 (Penpot "Brand Assets"). Files:
+  `assets/brand/fixit-app-icon.svg`, `fixit-mark.svg`, `fixit-mark-on-dark.svg`,
+  `fixit-micro-mark.svg` (≤ 32px). Old lockup SVGs and the unused
+  `fixit-auth-mark.png` / `fixit-auth-wordmark.png` were removed on request.
+  `AuthLogoAnimation` renders V2 (micro-mark at ≤ 32dp).
 - **OCR fixture images** in `fixit-backend/tests/ocr-real/fixtures/` are
   git-ignored — never commit without approval.
 
@@ -152,8 +156,6 @@ behaviour is unchanged (shared turn core refactored, covered by tests).
 - **Physical phone (not done; Android emulator done):** real sticker photo
   from the camera, HEIC gallery photo on iOS, iOS keyboard offset
   (safe-area top + 44), long conversations.
-- Web build fails before OCR: `lottie-react-native` web needs the missing
-  `@lottiefiles/dotlottie-react` (pre-existing; web is not a target yet).
 - Profile "Sign out" label is nearly invisible (light text on light
   background) — pre-existing UI bug.
 - Throwaway accounts in the development DB: `ocrcheck_…` (2 test diagnoses)

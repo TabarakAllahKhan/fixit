@@ -1,6 +1,16 @@
 export const colors = {
+  // Approved Fixit brand tokens (Penpot "Brand Assets", rev 3.1). Mirrored in
+  // tailwind.config.js under the same semantic names.
+  brand: '#176B5B',
+  brandPressed: '#12574A',
+  brandSoft: '#E8F2EF',
+  ivory: '#F6F8F5',
+
+  /** @deprecated Alias of `brand`; migrate usages when each screen is redesigned. */
   primary: '#176B5B',
+  /** @deprecated Alias of `brandPressed`. */
   primaryPressed: '#12574A',
+  /** @deprecated Alias of `brandSoft`. */
   primarySoft: '#E8F2EF',
   background: '#F6F8F5',
   surface: '#FFFFFF',
@@ -36,6 +46,40 @@ export const colors = {
   secondaryFill: 'rgba(255,255,255,0.12)',
   secondaryBorder: 'rgba(255,255,255,0.22)',
 } as const;
+
+/**
+ * Fills for the approved V2 logo (Penpot "Brand Assets", rev 4.1). SVG props
+ * cannot use className. Roles map to the named Penpot layers.
+ */
+export const logoColors = {
+  container: colors.brand,
+  /** Control panel, appliance body and feet. */
+  body: colors.background,
+  visor: colors.heading,
+  eyes: colors.accent,
+  /** Outlined "fixit" letters inside the icon. */
+  wordmark: colors.background,
+  /** The two i-dots echo the eyes. */
+  iDot: colors.accent,
+} as const;
+
+/**
+ * Approved V2 logo motion (≈1.1s entrance, UI thread). Delays and durations
+ * are in ms, offsets in 100-unit icon space; springs use Reanimated config.
+ */
+export const logoMotion = {
+  container: { delay: 0, duration: 240, fromScale: 0.96 },
+  body: { delay: 60, offset: 6, spring: { damping: 18, stiffness: 180 } },
+  controlPanel: { delay: 160, duration: 180, offset: -4 },
+  visor: { delay: 260, duration: 220 },
+  eyes: { delay: 480, fromScale: 0.2, spring: { damping: 14, stiffness: 200 } },
+  wordmark: { delay: 620, duration: 240, offset: 4 },
+  iDots: { delay: 860, stagger: 70, spring: { damping: 12, stiffness: 260 } },
+  thinking: { offset: 3, duration: 600 },
+} as const;
+
+/** At or below this size (dp) the text-free micro-mark replaces the full logo. */
+export const logoMicroMaxSize = 32;
 
 export const spacing = {
   xs: 4,
