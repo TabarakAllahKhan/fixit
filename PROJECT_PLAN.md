@@ -277,9 +277,9 @@ decision, not a repeat of the same confirmation challenge.
 | — | Claude Code workflow: `CLAUDE.md`, Penpot UI/UX skill | Committed and pushed (`ba589e9`) |
 | 3.1 | Home: two-column grids for saved appliances and diagnosis history; confirmed in-place appliance delete that permanently removes the appliance and all its diagnosis sessions and messages in one transaction (`DELETE /appliances/:id`) | Verified 2026-11-30 (unit, `test:db` 59/59, API, Android emulator); approved, PASS WITH WARNINGS; committed and pushed (`0f6d864`) |
 | — | Main UI/UX redesign, Penpot first (`CLAUDE.md`) | **In progress**, see the sub-steps below |
-| — | ↳ Brand logo V2 (Penpot Brand Assets), SVG + Reanimated logo replacing Lottie, icons and splash | Rev 4.1 committed and pushed (`10e60e9`); rev 5 + blink approved and implemented, uncommitted |
-| — | ↳ Design-token sync (`theme.ts` ↔ `tailwind.config.js`), `primary` → `brand` migration | Implemented, uncommitted |
-| — | ↳ Auth: Welcome screen + shared Login/Signup screen with in-place tab switch and motion spec | Penpot boards 01–05 approved; implemented, uncommitted; lint/typecheck pass; not yet run in the app |
+| — | ↳ Brand logo V2 (Penpot Brand Assets), SVG + Reanimated logo replacing Lottie, icons and splash | Rev 4.1 committed and pushed (`10e60e9`); rev 5 + blink approved, committed (`58af8f7`, not pushed) |
+| — | ↳ Design-token sync (`theme.ts` ↔ `tailwind.config.js`), `primary` → `brand` migration | Committed (`9f9a19e`, not pushed) |
+| — | ↳ Auth: Welcome screen + shared Login/Signup screen with in-place tab switch and motion spec | Penpot boards 01–05 approved; committed (`9f9a19e`, not pushed); lint/typecheck pass; user-tested on a physical device |
 | — | ↳ Remaining screens: Home, diagnosis intake, scan, chat, appliances, profile | Planned (each needs its own Penpot design + `approved`) |
 | 4 | Backend contract freeze, local HTTP verification, final backend checkpoint | Planned |
 | — | Release readiness: physical-device (Android + iOS) testing, iOS icon, auth/UI tests, `expo-doctor`, dependency advisories | Planned (no phase number assigned yet) |

@@ -11,29 +11,31 @@ Replace stale sections rather than appending to them; history lives in Git.
 - Branch: `feat/backend-setup`, whose upstream is `origin/feat/backend-setup`. It is the only remote
   branch and `origin/HEAD`. Older local-only branches exist (`master`, `chore/remove-supabase`)
   and are not in use.
-- `HEAD` = `origin` = `10e60e94e910b6508f0ad5e00146bcf7cf59057c`
-  (`feat(branding): finalize Fixit logo and brand assets`). Checked with `git ls-remote`: 0 ahead, 0 behind.
-- Recent pushed commits:
+- `origin` = `10e60e9`. Local `HEAD` is **3 commits ahead and not pushed**: the two commits below,
+  plus a docs commit that records these hashes. Push only when the user asks.
 
 | Commit | Milestone |
 | --- | --- |
-| `10e60e9` | Branding: logo V2 **rev 4.1**, brand SVGs, icons and splash, SVG/Reanimated logo |
+| `9f9a19e` | **Local, not pushed.** Auth redesign, token sync, `primary` → `brand` renames, docs audit |
+| `58af8f7` | **Local, not pushed.** Logo rev 5 with eye blink, regenerated native icons, `app.json` adaptive-icon color |
+| `10e60e9` | Pushed. Branding: logo V2 **rev 4.1**, brand SVGs, icons and splash, SVG/Reanimated logo |
 | `0f6d864` | Phase 3.1: Home grids and in-place appliance delete (with full history) |
 | `ba589e9` | Claude Code workflow: `CLAUDE.md` and the Penpot skill |
 | `5a12e03` | Phase 3: sticker OCR, and diagnosis starts as an AI chat |
 | `3b99c41` | Phase 2E: appliance category removed, universal manual intake |
 
-- **Everything below in §2 is uncommitted** (30 modified files and 14 untracked files). Nothing is staged.
+- The commits before `10e60e9` (`0f6d864`, `ba589e9`, `5a12e03`, `3b99c41`) are all pushed.
+- **Uncommitted:** only group D (local-only files). Groups A–C and E are committed.
 
-## 2. Uncommitted work, by feature
+## 2. Recent work, by feature (A → `58af8f7`; B, C, E → `9f9a19e`; D stays local)
 
 | Group | Files | State |
 | --- | --- | --- |
-| A. Logo **rev 5** (after the commit) | `assets/brand/*.svg` (4), `assets/images/{icon,splash-icon,favicon,android-icon-foreground,android-icon-monochrome}.png`, `AuthLogoAnimation.tsx`, `logoColors`/`logoMotion` in `theme.ts`, the adaptive-icon `backgroundColor` in `app.json` (`#E6F4FE` → `#176B5B`) | Implemented. Rev 5 removes the control panel and re-centres the visor head, adds an eye blink (`logoMotion.blink`) and shortens the entrance to ≈1.0s. **User-approved** in Penpot "Brand Assets" (approval confirmed by the user on 2026-12-01; rev 4.1 is archived). Not committed. |
+| A. Logo **rev 5** (after the commit) | `assets/brand/*.svg` (4), `assets/images/{icon,splash-icon,favicon,android-icon-foreground,android-icon-monochrome}.png`, `AuthLogoAnimation.tsx`, `logoColors`/`logoMotion` in `theme.ts`, the adaptive-icon `backgroundColor` in `app.json` (`#E6F4FE` → `#176B5B`) | Implemented. Rev 5 removes the control panel and re-centres the visor head, adds an eye blink (`logoMotion.blink`) and shortens the entrance to ≈1.0s. **User-approved** in Penpot "Brand Assets" (approval confirmed by the user on 2026-12-01; rev 4.1 is archived). Committed `58af8f7`. |
 | B. Token sync and `primary` → `brand` migration | `theme.ts`, `tailwind.config.js`, plus mechanical renames in `diagnose/[id].tsx`, `profile.tsx`, `scan.tsx`, `ChatMessage.tsx`, `ReadingSuggestions.tsx`, `ScanButtons.tsx`, `AuthPrimaryButton.tsx`, `AuthScreenShell.tsx`, `AuthTextField.tsx`, `FormMessage.tsx` | Implemented. The `primary*` aliases are removed and no usages remain (grep). New tokens cover text roles, `border-input`, `error-strong`, the type scale, radii and shadows (`authMotion`, `switcherLabel`, `shadows`), and `darkMode: 'class'`. These screens change only in color-token names, with no logic changes (diff reviewed). |
-| C. Auth redesign | Deleted (user request, 2026-12-01): the orphaned `AuthScreenShell.tsx`. New: `(auth)/welcome.tsx`, `AuthFormScreen`, `AuthHeader`, `AuthModeSwitcher`, `AuthFormField`, `AuthNotice`, `AuthSubmitButton`, `WelcomeHero`, `WelcomeActions`, `SoftGlow`, `AnimatedView.ts`, `hooks/useLoginForm.ts`, `useSignupForm.ts` and `useKeyboardVisible.ts`. Modified: `login.tsx`, `signup.tsx`, `(auth)/_layout.tsx` and `_layout.tsx` | Implemented (§3). Not committed. |
-| D. Local and personal (never commit with project work) | `.claude/settings.json` (model and effort, and denies Claude `git add/commit/push`), `app.json` placeholder `android.package` and `web.bundler`, and `flow-docs/` in `fixit-backend/.gitignore` | Preserve. **`app.json` mixes local changes with the group A branding change**, so stage its hunks selectively. |
-| E. Docs | `CLAUDE.md`, `CURRENT_STATUS.md`, `PROJECT_PLAN.md` and `fixit-backend/CONTEXT.md` | Rewritten by this audit |
+| C. Auth redesign | Deleted (user request, 2026-12-01): the orphaned `AuthScreenShell.tsx`. New: `(auth)/welcome.tsx`, `AuthFormScreen`, `AuthHeader`, `AuthModeSwitcher`, `AuthFormField`, `AuthNotice`, `AuthSubmitButton`, `WelcomeHero`, `WelcomeActions`, `SoftGlow`, `AnimatedView.ts`, `hooks/useLoginForm.ts`, `useSignupForm.ts` and `useKeyboardVisible.ts`. Modified: `login.tsx`, `signup.tsx`, `(auth)/_layout.tsx` and `_layout.tsx` | Implemented (§3). Committed `9f9a19e`. |
+| D. Local and personal (never commit with project work) | `.claude/settings.json` (model and effort, and denies Claude `git add/commit/push`), `app.json` placeholder `android.package` and `web.bundler`, and `flow-docs/` in `fixit-backend/.gitignore` | Preserve and never commit. Only the brand-colour line of `app.json` was committed (`58af8f7`). |
+| E. Docs | `CLAUDE.md`, `AGENTS.md`, `CURRENT_STATUS.md`, `PROJECT_PLAN.md` and `fixit-backend/CONTEXT.md` | Rewritten by the audit and committed in `9f9a19e` |
 
 ## 3. Authentication redesign (group C)
 
@@ -160,11 +162,6 @@ The detailed test cases were not recorded.
 
 1. Approvals are recorded (logo rev 5, the Auth boards and the copy changes, all 2026-12-01).
 2. Done: device test by the user (see §3).
-3. Two commits on top of `10e60e9` (user-requested 2026-12-01; the user runs `git commit`, which
-   is denied to Claude by `.claude/settings.json`):
-   `58af8f7` `feat(branding): finalize rev 5 Visor Appliance logo with eye-blink motion` (group A,
-   committed, not pushed) and
-   `feat(auth): implement responsive Welcome, Login, and Signup flow with NativeWind tokens`
-   (groups B, C and E). Group D and the local lines in `app.json` stay unstaged. Not pushed.
-   After the commits, update §1 and §2 with the hashes.
+3. Done: `58af8f7` (logo rev 5) and `9f9a19e` (auth, tokens and docs) were committed on 2026-12-01.
+   They are **not pushed**. Push only when the user asks.
 4. Then continue the Penpot-first redesign of the remaining screens (`PROJECT_PLAN.md` §11).
