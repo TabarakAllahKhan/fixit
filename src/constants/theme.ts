@@ -29,6 +29,8 @@ export const colors = {
   accentSoft: '#F3F9DD',
   success: '#27845B',
   warning: '#E6A23C',
+  /** Tint behind the "diagnosis in progress" status dot (Penpot Home 01). */
+  warningSoft: '#FBF1DD',
   error: '#D85C52',
   errorSoft: '#FDF0EF',
   white: '#FFFFFF',
@@ -139,6 +141,56 @@ export const shadows = {
   segment: { boxShadow: '0px 4px 12px 0px rgba(25, 39, 34, 0.08)' },
   /** Focused input ring: 4dp brandSoft spread. */
   focusRing: { boxShadow: '0px 0px 0px 4px #E8F2EF' },
+  /** Home cards (Penpot Home 01): 0 2 8 heading @ 6%. */
+  card: { boxShadow: '0px 2px 8px 0px rgba(25, 39, 34, 0.06)' },
+  /** Hero scan CTA (lime pill on brand): 0 6 14 deep-brand @ 45%. */
+  heroCta: { boxShadow: '0px 6px 14px 0px rgba(11, 63, 52, 0.45)' },
+  /** Appliance overflow menu: 0 8 24 heading @ 16%. */
+  menu: { boxShadow: '0px 8px 24px 0px rgba(25, 39, 34, 0.16)' },
+  /** Floating tab dock (Penpot Home Rev 3): tight contact shadow plus a soft lift. */
+  dock: {
+    boxShadow: '0px 1px 2px 0px rgba(25, 39, 34, 0.08), 0px 6px 16px 0px rgba(25, 39, 34, 0.12)',
+  },
+} as const;
+
+/**
+ * Approved Home motion (Penpot "Home — 04 Motion Spec"). ms; offsets in dp.
+ * Everything runs on the UI thread and is skipped under reduced motion.
+ */
+export const homeMotion = {
+  /** Staggered entrance, 0–480 ms; easing Easing.out(Easing.cubic). */
+  entrance: {
+    header: { delay: 0, duration: 240, offset: 12 },
+    hero: { delay: 40, duration: 280, offset: 16 },
+    scan: { delay: 100, duration: 260, offset: 16 },
+    details: { delay: 130, duration: 260, offset: 16 },
+    active: { delay: 190, duration: 260, offset: 16 },
+    past: { delay: 220, duration: 260, offset: 12 },
+    issues: { delay: 230, duration: 250, offset: 12 },
+  },
+  /** Floating dock: the active capsule cross-fades (opacity only). */
+  dock: { fade: 160 },
+  /** Cards appearing after their data loads: opacity only. */
+  cardReveal: { delay: 0, duration: 160, offset: 0 },
+  /** Tactile press: scale 1 → 0.97 and back. */
+  press: {
+    scale: 0.97,
+    in: { damping: 18, stiffness: 420, mass: 0.5 },
+    out: { damping: 14, stiffness: 320, mass: 0.6 },
+  },
+  /** Ambient loops (focused Home only). `half` is one direction of the loop. */
+  beam: {
+    half: 2400,
+    /** Sweep range as a fraction of the scanner plate height. */
+    from: 0.08,
+    to: 0.92,
+    /** Opacity ramp over sweep progress, so the beam fades in and out at the edges. */
+    inputRange: [0, 0.14, 0.86, 1],
+    outputRange: [0, 0.6, 0.6, 0],
+    rest: { progress: 0.5, opacity: 0.6 },
+  },
+  glow: { half: 1600, delay: 400, from: 0.55, to: 0.9, rest: 0.7 },
+  dot: { half: 1600, scaleTo: 1.35, opacityTo: 0.55 },
 } as const;
 
 export const spacing = {
@@ -158,29 +210,40 @@ export const radius = {
   card: 16,
   lg: 18,
   xl: 24,
+  /** Approved Home hero card (Penpot Home 01); Tailwind `rounded-hero`. */
+  hero: 24,
+  /** Floating tab dock (Penpot Home 01); Tailwind `rounded-dock`. */
+  dock: 28,
+  /** Small icon badge on Home cards; Tailwind `rounded-badge`. */
+  badge: 10,
   pill: 999,
 } as const;
 
 /**
- * NativeWind equivalents of the Home StyleSheet tokens. Pressable base styles
- * must come from `className` in this SDK/NativeWind combination; `style` is
- * reserved for the transient pressed state.
+ * Approved Home type roles (Penpot Home 01–03): size / line height / tracking.
+ * Mirrored in tailwind.config.js `fontSize` under the same names, for values
+ * className cannot reach (e.g. measured text).
+ */
+export const homeType = {
+  eyebrow: { fontSize: 11, lineHeight: 14, letterSpacing: 1.2 },
+  status: { fontSize: 11, lineHeight: 13, letterSpacing: 0.4 },
+  bodySm: { fontSize: 13, lineHeight: 18 },
+  cardTitle: { fontSize: 15, lineHeight: 20 },
+  sectionTitle: { fontSize: 17, lineHeight: 22 },
+  username: { fontSize: 20, lineHeight: 25 },
+  heroTitle: { fontSize: 22, lineHeight: 28 },
+  heroTitleCompact: { fontSize: 20, lineHeight: 24 },
+} as const;
+
+/**
+ * NativeWind class for the list-style appliance row (Appliances screen). Home
+ * itself no longer uses this: its cards are styled with token classes. Pressable
+ * base styles must come from `className` in this SDK/NativeWind combination;
+ * `style` is reserved for the transient pressed state.
  */
 export const homeClassName = {
-  avatar: 'h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full bg-[#D9EE7E]',
-  heroAction:
-    'min-h-[48px] min-w-0 flex-1 flex-row items-center justify-center gap-[5px] rounded-[14px] px-[8px] py-[6px]',
-  heroPrimary: 'bg-[#D9EE7E]',
-  heroSecondary: 'border border-[#FFFFFF38] bg-[#FFFFFF1F]',
-  chevronTouch: 'shrink-0 p-1',
   listCard:
     'flex-row items-center justify-between rounded-[16px] border border-[#E2E8E4] bg-white p-[14px]',
-  // Grid cards use min-height (not a fixed height) so large accessibility text
-  // grows the card instead of clipping; cards in one row stretch to match.
-  gridCard: 'min-h-[128px] min-w-0 flex-1 rounded-[16px] border border-[#E2E8E4] bg-white p-[12px]',
-  diagnosisGridCard:
-    'min-h-[140px] min-w-0 flex-1 rounded-[16px] border border-[#E2E8E4] bg-white p-[12px]',
-  gridIconButton: 'h-[40px] w-[40px] items-center justify-center rounded-full',
 } as const;
 
 export const fontFamily = {

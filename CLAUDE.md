@@ -102,11 +102,14 @@ The logo is done: approved V2 "Visor head with integrated wordmark", designed on
 - Motion rules (logo and all UI motion):
   - Run on the UI thread with shared values, `useAnimatedProps` / `useAnimatedStyle` and
     `withTiming` / `withSpring`. Never drive animation from React state or `setInterval`.
-  - Keep entrances short (under about 1.2s). Use no decorative infinite loops; the logo's idle
-    blink and `thinking` state are the approved exceptions.
+  - Keep entrances short (under about 1.2s). Use no decorative infinite loops; the approved
+    exceptions are the logo's idle blink and `thinking` state, and the three Home ambient loops
+    approved on 2026-12-02 (Penpot "Home — 04 Motion Spec"): the hero scan beam, the hero corner
+    glow and the IN PROGRESS breathing dot. They run only while Home is focused, stop under
+    reduced motion, and any further ambient loop needs its own approval.
   - Respect `useReducedMotion()` and show the static final frame when it is on.
   - Take fills, timings and offsets from `src/constants/theme.ts` (`logoColors`, `logoMotion`,
-    `authMotion`), never from inline values.
+    `authMotion`, `homeMotion`), never from inline values.
 
 ## 5. NativeWind and design token sync
 

@@ -277,11 +277,180 @@ decision, not a repeat of the same confirmation challenge.
 | — | Claude Code workflow: `CLAUDE.md`, Penpot UI/UX skill | Committed and pushed (`ba589e9`) |
 | 3.1 | Home: two-column grids for saved appliances and diagnosis history; confirmed in-place appliance delete that permanently removes the appliance and all its diagnosis sessions and messages in one transaction (`DELETE /appliances/:id`) | Verified 2026-11-30 (unit, `test:db` 59/59, API, Android emulator); approved, PASS WITH WARNINGS; committed and pushed (`0f6d864`) |
 | — | Main UI/UX redesign, Penpot first (`CLAUDE.md`) | **In progress**, see the sub-steps below |
-| — | ↳ Brand logo V2 (Penpot Brand Assets), SVG + Reanimated logo replacing Lottie, icons and splash | Rev 4.1 committed and pushed (`10e60e9`); rev 5 + blink approved, committed (`58af8f7`, not pushed) |
-| — | ↳ Design-token sync (`theme.ts` ↔ `tailwind.config.js`), `primary` → `brand` migration | Committed (`9f9a19e`, not pushed) |
-| — | ↳ Auth: Welcome screen + shared Login/Signup screen with in-place tab switch and motion spec | Penpot boards 01–05 approved; committed (`9f9a19e`, not pushed); lint/typecheck pass; user-tested on a physical device |
+| — | ↳ Brand logo V2 (Penpot Brand Assets), SVG + Reanimated logo replacing Lottie, icons and splash | Rev 4.1 committed and pushed (`10e60e9`); rev 5 + blink approved, committed and pushed (`58af8f7`) |
+| — | ↳ Design-token sync (`theme.ts` ↔ `tailwind.config.js`), `primary` → `brand` migration | Committed and pushed (`9f9a19e`) |
+| — | ↳ Auth: Welcome screen + shared Login/Signup screen with in-place tab switch and motion spec | Penpot boards 01–05 approved; committed and pushed (`9f9a19e`); lint/typecheck pass; user-tested on a physical device |
 | — | ↳ Remaining screens: Home, diagnosis intake, scan, chat, appliances, profile | Planned (each needs its own Penpot design + `approved`) |
+| 3.3 | Appliance details + per-appliance diagnosis history (§12) | Plan and Penpot boards approved 2026-12-02. Implemented (uncommitted): `GET /diagnosis` `applianceId` + `sort=updated`, Details, History, saved-appliance intake, `TECHNICIAN_REQUIRED` chat banner, Delete appliance. DB-free checks pass; emulator and `test:db` not run |
 | 4 | Backend contract freeze, local HTTP verification, final backend checkpoint | Planned |
 | — | Release readiness: physical-device (Android + iOS) testing, iOS icon, auth/UI tests, `expo-doctor`, dependency advisories | Planned (no phase number assigned yet) |
 
 Current progress, checkpoint state and known limitations: `CURRENT_STATUS.md`.
+
+## 12. Phase 3.3 — Appliance details and diagnosis history (technical plan)
+
+Stage 1 audit, 2026-12-02. The user approved the plan with these decisions (2026-12-02): group by
+`applianceId`; Details shows info, Start new diagnosis, 5 recent sessions, View all history and Delete;
+History loads 20 per page without messages; `TECHNICIAN_REQUIRED` sessions stay continuable behind a
+persistent safety banner; status labels COMPLETED → OPEN+TECHNICIAN_REQUIRED → NEEDS_PART → FIXED →
+UNRESOLVED → In Progress (verdict and status stay separate); saved-appliance intake is read-only brand/model,
+no sticker scan; Delete appliance keeps the 3.1 cascade (sessions and messages go with it) and says so.
+The Penpot boards on the `Appliance` page are approved, and §12.11 is answered by the above.
+
+### 12.1 Current architecture (verified from source)
+
+| Area | Files |
+| --- | --- |
+| Schema | `fixit-backend/prisma/schema.prisma` (`Appliance`, `DiagnosisSession`, `Message`) |
+| Appliance API | `routes/appliance.routes.ts`, `controllers/appliance.controller.ts`, `services/appliance.service.ts`, `types/appliance.dto.ts` |
+| Diagnosis API | `routes/diagnosis.routes.ts`, `validators/diagnosis.validator.ts`, `services/session.service.ts` (create/list/get), `services/diagnosis.service.ts` (messages, turns, confirm/complete), `types/diagnosis.dto.ts` |
+| Client API | `src/lib/appliance-api.ts`, `src/lib/diagnosis-api.ts`, `src/lib/home-api.ts`, `src/lib/authenticated-api.ts` |
+| Screens | `(tabs)/appliances.tsx` + `components/appliances/ApplianceListView.tsx`/`ApplianceRow.tsx`; `diagnose/new.tsx` + `components/diagnosis/DiagnosisIntakeForm.tsx`; `diagnose/[id].tsx` (chat); `(tabs)/diagnoses.tsx` + `hooks/useDiagnosisHistory.ts` + `components/home/DiagnosisHistoryCard.tsx` |
+| Stack | `src/app/(app)/_layout.tsx` registers `scan`, `appliances/new`, `diagnose/new`, `diagnose/[id]` (no `appliances/[id]`) |
+
+### 12.2 Verified data relationships
+
+- `User 1─* Appliance 1─* DiagnosisSession 1─* Message`. One appliance already has many sessions,
+  linked by `DiagnosisSession.applianceId` (nullable, `@@index([applianceId])`; also `@@index([userId])`).
+  Two appliances with identical brand/model are separate rows with separate UUIDs; nothing groups by text.
+- Each session owns `symptom`, `errorCode` (user text), `status` (`OPEN|COMPLETED|ABANDONED`),
+  `verdict` (nullable), `context`, `createdAt`, `updatedAt` and its messages. The appliance has only
+  `brand`, `modelNumber`, legacy `nickname` (never exposed), `createdAt`, `updatedAt`. **No appliance
+  type exists**, so none is shown (the Home icon keyword guess in `lib/appliance-card.ts` is a guess, not data).
+- `updatedAt` moves on every persisted AI turn (conditional `updateMany` claim), on `/confirm` and on
+  `/complete`, so "most recently updated" = last activity. (Prisma's `@updatedAt` on `updateMany`;
+  pin it with a test.)
+- `DELETE /appliances/:id` removes the appliance, its sessions and their messages in one transaction,
+  so an appliance's sessions cannot outlive it through the app.
+
+### 12.3 Existing APIs and what they can do
+
+| Endpoint | Capability | Gap for this feature |
+| --- | --- | --- |
+| `GET /appliances/:id` | Owner-scoped; foreign or missing → identical 404 `APPLIANCE_NOT_FOUND`. DTO: id, brand, modelNumber, createdAt, updatedAt | None for appliance info |
+| `GET /diagnosis?page&limit` | Owner-scoped, `SessionDto` summaries (no messages), `createdAt DESC, id DESC`, max 100 | **No `applianceId` filter, no `updatedAt` order** |
+| `GET /diagnosis/:id`, `GET /diagnosis/:id/messages` | Owner-scoped (`requireOwnedSession`), messages `createdAt ASC`, paginated; reading creates nothing | None. The chat already reopens any session (`listAllDiagnosisMessages`, ≤500 messages) |
+| `POST /diagnosis` | Accepts **exactly one** of `applianceId` (owned, else 404) or inline `brand`; the saved path reuses the row and creates no appliance | Backend ready; **the client never sends `applianceId`** (`normalizeCreateDiagnosis` emits brand only; `CreateDiagnosisForApplianceInput` type exists unused) |
+| `POST /diagnosis/:id/messages`, `/initial-reply` | Continue a session: only checks `status === OPEN` and an appliance present (`SESSION_CLOSED` / `APPLIANCE_NOT_AVAILABLE`) | None |
+
+**Continuation rules (audited):** a session is continuable iff `status === 'OPEN'` (the appliance is
+always present while it exists). `TECHNICIAN_REQUIRED`, `NEEDS_PART` and `UNRESOLVED` are verdicts on a
+still-OPEN session: the backend accepts further messages, and safety stays backend-enforced (sticky
+hazards in `context`, the 6-turn restricted follow-up window, no fix challenge or parts for the hazard).
+`COMPLETED` only comes from `/confirm` (FIXED) or `/complete`; neither has client UI yet, and ABANDONED
+has no endpoint. So today practically every session is OPEN, and the chat already hides the composer
+when it is not.
+
+### 12.4 Gaps
+
+1. No efficient per-appliance session query (the client would have to load all sessions and filter, and
+   could only sort by `createdAt` past 100 sessions).
+2. The Appliances tab pushes `/appliances/<id>` but that route does not exist (a tap today lands on
+   Expo Router's unmatched screen).
+3. No Appliance Details or per-appliance history screens.
+4. The intake cannot start from a saved appliance (always creates a new appliance row → duplicates).
+5. The status pill reads "IN PROGRESS" for nearly everything (see 12.3); the verdict is the meaningful label.
+6. Appliance delete has had no UI since Home Rev 3 (logic kept in `useHomeData`, `lib/appliance-deletion*`).
+
+### 12.5 Recommended API change (one, small, backward compatible)
+
+Extend **`GET /diagnosis`** (no new endpoint, no DTO change, no schema change, no migration):
+
+- `applianceId` (optional UUID): when present, first check `appliance.findFirst({ id, userId })`; a
+  foreign or missing id → 404 `APPLIANCE_NOT_FOUND` (same as `GET /appliances/:id`). The session
+  query is `where: { userId, applianceId }`, always ANDed with the token's user.
+- `sort` (optional, `created` | `updated`, default `created`): `updated` orders by
+  `updatedAt DESC, id DESC`. The default keeps today's order, so Home and the Diagnoses tab are unchanged.
+- Existing `page`/`limit` (≤100) and the `{ items, page, limit, total, totalPages }` envelope are reused;
+  `total` gives the "View all (N)" count.
+- Update `docs/openapi.ts` (query params only; the 8 pinned operations stay 8) and `CONTEXT.md` §5.
+
+Rejected: filtering all sessions client-side (unbounded, wrong order); embedding `recentSessions` in
+`GET /appliances/:id` plus a nested `/appliances/:id/diagnoses` (two new contracts for the same query).
+**Indexing:** not justified now. Per-appliance session counts are small and `@@index([applianceId])` covers
+the filter; a composite `(applianceId, updatedAt)` index would need a migration, which §9 forbids
+without a concrete blocker. Revisit if a slow query is measured.
+
+### 12.6 Frontend routes and components
+
+| Item | Plan |
+| --- | --- |
+| `src/app/(app)/appliances/[id]/index.tsx` | Appliance Details (stack screen, dock hidden). Static `appliances/new` keeps precedence over `[id]` |
+| `src/app/(app)/appliances/[id]/history.tsx` | Full history for that appliance, incremental loading |
+| `(app)/_layout.tsx` | Register both screens |
+| `diagnose/new?applianceId=<uuid>` | Same route and form in a **saved-appliance mode**: brand/model shown read-only from `GET /appliances/:id`, error code + symptom editable, submits `{ applianceId, errorCode, symptom }`, then the unchanged `router.replace('/diagnose/<id>')`. The sticker scan is not offered in this mode (identity is known); the inline and OCR paths are unchanged |
+| `diagnose/[id].tsx` | Works as-is for reopening. Optional, design-gated: a verdict banner (for example "Technician required: follow the safety advice") and closed-state copy pointing back to the appliance rather than Home |
+| `(tabs)/appliances.tsx` | Already pushes `/appliances/${id}`; no change needed (encode the id when touched) |
+| Client lib | `listApplianceDiagnoses(token, applianceId, { page, limit, sort: 'updated' })` in `diagnosis-api.ts`; `normalizeCreateDiagnosis` handles the `applianceId` variant; `parseIntakeParams` validates `applianceId` as a UUID |
+| Hooks | `useApplianceDetails(id)` (appliance + 5 recent, `Promise.allSettled`, refetch on focus), `useApplianceHistory(id)` (pages of 20, append, dedupe by id, pull-to-refresh resets) |
+| Components | Details header/info card (brand, model, "Saved <date>", diagnosis count, last activity), Start New Diagnosis CTA, recent list reusing `DiagnosisHistoryCard` with an updated-date option and verdict-first labelling, "View all history" (hidden when total ≤ shown) |
+
+Back stack: Appliances → Details → intake → (replace) chat; Back from the chat returns to Details.
+
+### 12.7 Data loading
+
+- Details: in parallel, `GET /appliances/:id` and `GET /diagnosis?applianceId=…&sort=updated&limit=5`.
+  Refetch on focus so a chat you just left moves to the top.
+- History: `limit=20`, load the next page on end reached while `page < totalPages`; dedupe by id
+  (offset paging over `updatedAt` can shift when a session is updated mid-scroll); pull-to-refresh
+  restarts at page 1.
+- Lists never load messages; messages load only in the chat (existing behaviour).
+
+### 12.8 Security and ownership
+
+- Every query keeps `userId` from `req.user.id`; `applianceId` is only an extra AND filter, and the
+  foreign-id 404 is indistinguishable from a missing id. Zod validates the UUID and the `sort` enum;
+  `requireAuth` stays before validation.
+- Opening a session keeps `requireOwnedSession`; `POST /diagnosis` keeps its owned-appliance check.
+- No backend safety, verdict, idempotency or completion rule changes. The client never decides
+  continuation beyond reading `status`, and it never logs tokens.
+
+### 12.9 Empty, loading and error states
+
+| Case | Behaviour |
+| --- | --- |
+| Loading | Skeleton info card + 3 skeleton rows; history shows a footer spinner while paging |
+| No history | "No diagnoses yet" card with the Start New Diagnosis CTA; no View all |
+| Appliance 404 (deleted or foreign) | "This appliance is no longer available" + back to Appliances (Details, History and the saved-mode intake) |
+| Sessions request fails, appliance ok | Info card still shows; the list section has an inline retry |
+| Session 404 in chat | Existing "could not be found" state (design may add a Back action) |
+| `POST /diagnosis` 404 in saved mode | Form error and a way back; no silent fallback to creating a new appliance |
+| `SESSION_CLOSED` while chatting | Existing handling (composer swaps to the closed notice) |
+
+### 12.10 Test plan
+
+- **Backend (DB-free, existing mock patterns):** validator (`applianceId` UUID, `sort` enum, defaults
+  unchanged); service (`where` has `userId` + `applianceId`, ownership 404 before listing, `updated`
+  order with `id` tiebreak, default path identical); HTTP (401 before 400, 400 bad UUID or sort, 404
+  foreign appliance, envelope); OpenAPI tests updated. `npm run typecheck` + `npm test`.
+- **Backend DB (needs separate approval, `fixit-test` only):** two users; two appliances with the same
+  brand/model stay separate; order follows the latest turn; cross-user 404.
+- **Frontend Vitest:** `parseIntakeParams` with `applianceId`; normalize the `applianceId` variant (no brand
+  sent); history page merge/dedupe; verdict-first card text with the updated date. Plus `tsc`, `expo lint`.
+- **Manual (emulator):** tap an appliance → Details → open a session → continue → Back (list reordered);
+  start a new diagnosis from Details (no new appliance row); empty appliance; deleted appliance; paging past 20.
+
+### 12.11 Risks and open questions (need user decisions)
+
+1. **`TECHNICIAN_REQUIRED` sessions:** the backend lets them continue (still OPEN, safety enforced
+   server-side). Recommendation: allow it, and show a safety banner. The alternative is to make them
+   read-only in the UI.
+2. **Status label:** show the verdict when set, otherwise "In progress"? (Today the pill says IN PROGRESS for almost all.)
+3. **Delete appliance** on the Details screen (reusing the existing prompts and service)? Recommended, since it has no UI today.
+4. **Edit brand/model** (`PATCH` exists): out of scope unless requested.
+5. **Saved-appliance intake:** confirm there is no sticker scan in that mode, and the read-only identity.
+6. The confirm/complete UI is still deferred (§10), so `COMPLETED` stays rare.
+7. **Uncommitted Home Rev 3 work** is in the working tree; commit it first so this phase's diff is reviewable.
+8. Offset paging can drift under concurrent updates (mitigated by dedupe). The chat caps at 500 messages (existing).
+
+### 12.12 Proposed phases (stop for review after each)
+
+| Step | Scope | Gate |
+| --- | --- | --- |
+| A | This audit + plan | User approves the plan and answers 12.11 |
+| B | Penpot boards: `Appliance — 01 Details`, `01b Details (no history)`, `02 History`, `03 States` (loading, error, not available), `Intake — Saved appliance`, optional chat verdict banner. 375×812, Flex, 8px, ≥44px, WCAG AA | `approved` per board |
+| C | Backend: `applianceId` + `sort` on `GET /diagnosis`, tests, OpenAPI, `CONTEXT.md` | typecheck + `npm test`; `test:db` only with approval |
+| D | Client data layer: API function, normalize/parse helpers, hooks, Vitest (no UI files) | tsc, lint, Vitest |
+| E | Details + History screens, route registration | Approved boards only |
+| F | Intake saved-appliance mode (an approved logic addition to `DiagnosisIntakeForm`; existing paths untouched) | Approved board + diff review |
+| G | Verification (emulator), `CURRENT_STATUS.md`, commit on request | User review |

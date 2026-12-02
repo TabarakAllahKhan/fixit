@@ -117,6 +117,26 @@ describe('diagnosis route validation', () => {
     expect(response.body.error.code).toBe('VALIDATION_ERROR');
   });
 
+  it('rejects a malformed applianceId filter on the list route', async () => {
+    const response = await authorized('get', '/diagnosis?applianceId=not-a-uuid');
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('rejects an unknown sort on the list route', async () => {
+    const response = await authorized('get', '/diagnosis?sort=oldest');
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('checks authentication before validating the new list filters', async () => {
+    const response = await request(app).get('/diagnosis?applianceId=not-a-uuid&sort=oldest');
+
+    expect(response.status).toBe(401);
+  });
+
   it('rejects a non-numeric limit on the messages route', async () => {
     const response = await authorized('get', `/diagnosis/${userId}/messages?limit=abc`);
 

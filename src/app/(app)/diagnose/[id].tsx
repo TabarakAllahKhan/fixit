@@ -17,6 +17,8 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { AuthPrimaryButton } from '@/components/auth/AuthPrimaryButton';
 import { FormMessage } from '@/components/auth/FormMessage';
 import { ChatMessage } from '@/components/diagnosis/ChatMessage';
+import { TechnicianRequiredBanner } from '@/components/diagnosis/TechnicianRequiredBanner';
+import { applyTurnProgress, isTechnicianRequired } from '@/lib/appliance-diagnoses';
 import { ScanSecondaryButton } from '@/components/scan/ScanButtons';
 import { colors, fontFamily, spacing } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
@@ -83,6 +85,7 @@ export default function DiagnosisChat() {
     try {
       const turn = await requestInitialReply(accessToken, sessionId);
       setMessages((current) => mergeTurn(current, turn));
+      setSession((current) => (current ? applyTurnProgress(current, turn.progress) : current));
       setFirstReply('idle');
     } catch (error) {
       const { code, status } = errorParts(error);
@@ -172,6 +175,8 @@ export default function DiagnosisChat() {
       if (turn.progress.status === 'COMPLETED') {
         setSession((current) => (current ? { ...current, status: 'COMPLETED' } : current));
       }
+      // Mirror the backend verdict so the safety banner shows as soon as it is set.
+      setSession((current) => (current ? applyTurnProgress(current, turn.progress) : current));
       pendingSend.current = null;
       setDraft('');
     } catch (error) {
@@ -245,6 +250,7 @@ export default function DiagnosisChat() {
         behavior="padding"
         keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + NAV_BAR_HEIGHT : 0}
       >
+        {isTechnicianRequired(session) ? <TechnicianRequiredBanner /> : null}
         <FlatList
           ref={listRef}
           style={styles.flex}

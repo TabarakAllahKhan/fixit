@@ -1,0 +1,66 @@
+import { useCallback } from 'react';
+import { ActivityIndicator, FlatList, RefreshControl, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { DiagnosisHistoryCard } from '@/components/home/DiagnosisHistoryCard';
+import { HomeMessageCard } from '@/components/home/HomeMessageCard';
+import { colors } from '@/constants/theme';
+import { useDiagnosisHistory } from '@/hooks/useDiagnosisHistory';
+
+/**
+ * Diagnosis history for the signed-in user (newest first), using the same
+ * `GET /diagnosis` list as Home. Row styling is Home's card, pending a dedicated design.
+ */
+export default function Diagnoses() {
+  const router = useRouter();
+  const { history, refresh } = useDiagnosisHistory();
+  const openDiagnosis = useCallback((id: string) => router.push(`/diagnose/${id}`), [router]);
+  // Pull-to-refresh only while a list is already on screen; the first load shows the spinner.
+  const refreshing = history.loading && history.items.length > 0;
+
+  return (
+    <View className="flex-1 bg-background">
+      {history.loading && history.items.length === 0 ? (
+        <View
+          accessibilityRole="progressbar"
+          accessibilityLabel="Loading your diagnoses"
+          className="flex-1 items-center justify-center"
+        >
+          <ActivityIndicator color={colors.brand} />
+        </View>
+      ) : (
+        <FlatList
+          data={history.items}
+          keyExtractor={(item) => item.id}
+          renderItem={({ item }) => <DiagnosisHistoryCard item={item} onPress={openDiagnosis} />}
+          ItemSeparatorComponent={() => <View className="h-3" />}
+          contentContainerClassName="px-6 pb-8 pt-4"
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.brand} colors={[colors.brand]} />
+          }
+          ListEmptyComponent={
+            history.error ? (
+              <HomeMessageCard
+                title="Couldn’t load your diagnoses"
+                body={history.error}
+                clampBody
+                action={{
+                  label: 'Retry',
+                  accessibilityLabel: 'Retry loading diagnoses',
+                  onPress: refresh,
+                  variant: 'link',
+                }}
+              />
+            ) : (
+              <HomeMessageCard
+                title="No diagnoses yet"
+                body="Start a scan or enter details and your diagnoses will be listed here."
+                icon={<Ionicons name="clipboard-outline" size={20} color={colors.brand} />}
+              />
+            )
+          }
+        />
+      )}
+    </View>
+  );
+}

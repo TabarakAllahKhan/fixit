@@ -1,10 +1,14 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useRef, useState, type ComponentRef } from 'react';
+import { ActivityIndicator, Modal, Platform, Pressable, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { HomeGrid } from '@/components/home/HomeGrid';
-import { colors, fontFamily, homeClassName, radius, spacing } from '@/constants/theme';
+import { HomeMessageCard } from '@/components/home/HomeMessageCard';
+import { Entrance, PressableScale } from '@/components/home/motion';
+import { colors, homeMotion, shadows } from '@/constants/theme';
 import type { HomeSection } from '@/hooks/useHomeData';
 import { describeAppliance } from '@/lib/appliance-deletion';
+import { getApplianceCardText, getApplianceIconKind, type ApplianceIconKind } from '@/lib/appliance-card';
 import type { Appliance } from '@/types/home';
 
 interface Props {
@@ -18,6 +22,17 @@ interface Props {
 
 const VISIBLE_COUNT = 4;
 const PLACEHOLDERS = [0, 1, 2, 3];
+const MENU_WIDTH = 188;
+const MENU_MARGIN = 16;
+const FILL = { flex: 1 } as const;
+
+const ICON_NAMES = {
+  washer: 'washing-machine',
+  dishwasher: 'dishwasher',
+  kettle: 'kettle-outline',
+  fridge: 'fridge-outline',
+  plug: 'power-plug-outline',
+} as const satisfies Record<ApplianceIconKind, string>;
 
 function displayName(appliance: Appliance): string {
   return appliance.nickname?.trim() || appliance.brand;
@@ -28,76 +43,120 @@ function displayModel(appliance: Appliance): string {
   return model ? `Model ${model}` : 'Model not added';
 }
 
+interface MenuAnchor {
+  appliance: Appliance;
+  /** Window coordinates of the ⋯ button's bottom-right corner. */
+  x: number;
+  y: number;
+}
+
 interface CardProps {
   appliance: Appliance;
   deleting: boolean;
   onOpen: () => void;
-  onDelete: (appliance: Appliance) => void;
+  onOpenMenu: (anchor: MenuAnchor) => void;
 }
 
-function ApplianceCard({ appliance, deleting, onOpen, onDelete }: CardProps) {
+function ApplianceCard({ appliance, deleting, onOpen, onOpenMenu }: CardProps) {
   const label = describeAppliance(appliance);
+  const text = getApplianceCardText(appliance);
+  const menuButton = useRef<ComponentRef<typeof Pressable>>(null);
+
+  const openMenu = () => {
+    menuButton.current?.measureInWindow((x, y, width, height) => {
+      onOpenMenu({ appliance, x: x + width, y: y + height });
+    });
+  };
 
   return (
-    <View style={[styles.cardFrame, deleting && styles.cardDeleting]}>
-      <Pressable
+    <View className={`flex-1 ${deleting ? 'opacity-60' : ''}`}>
+      <PressableScale
         accessibilityRole="button"
         accessibilityLabel={`${displayName(appliance)}, ${displayModel(appliance)}`}
         onPress={onOpen}
         disabled={deleting}
-        className={homeClassName.gridCard}
-        style={({ pressed }) => (pressed ? styles.cardPressed : undefined)}
+        containerStyle={FILL}
+        className="min-h-[152px] min-w-0 flex-1 rounded-card border border-border bg-surface p-3"
+        style={({ pressed }) =>
+          pressed ? { backgroundColor: colors.surfaceAlt, borderColor: colors.brand } : shadows.card
+        }
       >
-        <View style={styles.badge}>
-          <MaterialCommunityIcons name="power-plug-outline" size={20} color={colors.forest} />
+        <View className="h-10 w-10 items-center justify-center rounded-xl bg-brand-soft">
+          <MaterialCommunityIcons
+            name={ICON_NAMES[getApplianceIconKind(appliance)]}
+            size={22}
+            color={colors.brand}
+          />
         </View>
-        <View style={styles.copy}>
-          <Text style={styles.cardTitle} numberOfLines={1}>
-            {displayName(appliance)}
+        <View className="mt-auto gap-0.5 pt-3">
+          <Text className="font-manrope-bold text-card-title text-primary" numberOfLines={1}>
+            {text.title}
           </Text>
-          <Text style={styles.cardSubtitle} numberOfLines={2}>
-            {displayModel(appliance)}
+          <Text className="font-manrope text-body-sm text-secondary" numberOfLines={2}>
+            {text.detail}
           </Text>
         </View>
-      </Pressable>
+        {text.added ? (
+          <View className="mt-2 self-start rounded-pill border border-border bg-surface-alt px-2 py-0.5">
+            <Text className="font-manrope-semibold text-status text-secondary">{text.added}</Text>
+          </View>
+        ) : null}
+      </PressableScale>
 
       {/* Sibling of the card (not nested) so screen readers expose both actions. */}
       <Pressable
+        ref={menuButton}
         accessibilityRole="button"
-        accessibilityLabel={`Delete ${label}`}
-        accessibilityHint="Asks for confirmation before deleting"
+        accessibilityLabel={`More options for ${label}`}
         accessibilityState={{ disabled: deleting, busy: deleting }}
-        onPress={() => onDelete(appliance)}
+        onPress={openMenu}
         disabled={deleting}
         hitSlop={4}
-        className={`${homeClassName.gridIconButton} absolute right-[6px] top-[6px]`}
-        style={({ pressed }) => (pressed ? styles.deletePressed : undefined)}
+        className="absolute right-1 top-1 h-11 w-11 items-center justify-center rounded-full"
+        style={({ pressed }) => (pressed ? { backgroundColor: colors.brandSoft } : undefined)}
       >
         {deleting ? (
           <ActivityIndicator size="small" color={colors.error} />
         ) : (
-          <Ionicons name="trash-outline" size={18} color={colors.error} />
+          <Ionicons name="ellipsis-horizontal" size={20} color={colors.textSecondary} />
         )}
       </Pressable>
     </View>
   );
 }
 
-/** Saved appliances as a two-column grid; each card can be deleted in place. */
+/** Saved appliances as a two-column grid; each card's ⋯ menu leads to the delete confirmation. */
 export function ApplianceSection({ section, deletingIds, onAdd, onSeeAll, onRetry, onDelete }: Props) {
   const visible = section.items.slice(0, VISIBLE_COUNT);
+  const [menu, setMenu] = useState<MenuAnchor | null>(null);
+  // iOS cannot present an Alert while a Modal is dismissing: wait for onDismiss there.
+  const pendingDelete = useRef<Appliance | null>(null);
+
+  const flushPendingDelete = () => {
+    const appliance = pendingDelete.current;
+    pendingDelete.current = null;
+    if (appliance) onDelete(appliance);
+  };
+
+  const chooseDelete = (appliance: Appliance) => {
+    pendingDelete.current = appliance;
+    setMenu(null);
+    if (Platform.OS !== 'ios') flushPendingDelete();
+  };
 
   return (
-    <View style={styles.section}>
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Saved appliances</Text>
+    <View>
+      <View className="min-h-11 flex-row items-center justify-between">
+        <Text className="font-manrope-bold text-section-title text-primary">Saved appliances</Text>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="See all appliances"
           onPress={onSeeAll}
           hitSlop={8}
+          className="min-h-11 min-w-11 items-end justify-center pl-4"
+          style={({ pressed }) => (pressed ? { opacity: 0.6 } : undefined)}
         >
-          <Text style={styles.seeAll}>See all</Text>
+          <Text className="font-manrope-semibold text-body-sm text-brand">See all</Text>
         </Pressable>
       </View>
 
@@ -106,11 +165,11 @@ export function ApplianceSection({ section, deletingIds, onAdd, onSeeAll, onRetr
           items={PLACEHOLDERS}
           keyOf={(index) => `placeholder-${index}`}
           renderItem={() => (
-            <View className={homeClassName.gridCard}>
-              <View style={[styles.badge, styles.placeholder]} />
-              <View style={styles.copy}>
-                <View style={[styles.placeholderLine, styles.placeholderTitle]} />
-                <View style={styles.placeholderLine} />
+            <View className="min-h-[152px] min-w-0 flex-1 rounded-card border border-border bg-surface p-3">
+              <View className="h-10 w-10 rounded-xl bg-border" />
+              <View className="mt-auto gap-2 pt-3">
+                <View className="h-2 w-2/3 rounded bg-border" />
+                <View className="h-2 rounded bg-border" />
               </View>
             </View>
           )}
@@ -118,37 +177,31 @@ export function ApplianceSection({ section, deletingIds, onAdd, onSeeAll, onRetr
       )}
 
       {!section.loading && section.error && (
-        <View style={styles.messageCard}>
-          <Text style={styles.messageTitle}>Couldn’t load appliances</Text>
-          <Text style={styles.messageBody} numberOfLines={2}>
-            {section.error}
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Retry appliances"
-            onPress={onRetry}
-            hitSlop={8}
-          >
-            <Text style={styles.link}>Retry</Text>
-          </Pressable>
-        </View>
+        <HomeMessageCard
+          title="Couldn’t load appliances"
+          body={section.error}
+          clampBody
+          action={{
+            label: 'Retry',
+            accessibilityLabel: 'Retry appliances',
+            onPress: onRetry,
+            variant: 'link',
+          }}
+        />
       )}
 
       {!section.loading && !section.error && visible.length === 0 && (
-        <View style={styles.messageCard}>
-          <Text style={styles.messageTitle}>No appliances saved yet</Text>
-          <Text style={styles.messageBody}>
-            Add one so diagnosis can start with the right appliance details.
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Save appliance"
-            onPress={onAdd}
-            hitSlop={8}
-          >
-            <Text style={styles.link}>Save appliance</Text>
-          </Pressable>
-        </View>
+        <HomeMessageCard
+          title="No appliances saved yet"
+          body="Add one so diagnosis can start with the right appliance details."
+          icon={<MaterialCommunityIcons name="power-plug-outline" size={20} color={colors.brand} />}
+          action={{
+            label: 'Save appliance',
+            accessibilityLabel: 'Save appliance',
+            onPress: onAdd,
+            variant: 'button',
+          }}
+        />
       )}
 
       {!section.loading && !section.error && visible.length > 0 && (
@@ -156,62 +209,52 @@ export function ApplianceSection({ section, deletingIds, onAdd, onSeeAll, onRetr
           items={visible}
           keyOf={(appliance) => appliance.id}
           renderItem={(appliance) => (
-            <ApplianceCard
-              appliance={appliance}
-              deleting={deletingIds.has(appliance.id)}
-              onOpen={onSeeAll}
-              onDelete={onDelete}
-            />
+            <Entrance spec={homeMotion.cardReveal} style={FILL}>
+              <ApplianceCard
+                appliance={appliance}
+                deleting={deletingIds.has(appliance.id)}
+                onOpen={onSeeAll}
+                onOpenMenu={setMenu}
+              />
+            </Entrance>
           )}
         />
       )}
+
+      <Modal
+        transparent
+        visible={menu !== null}
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setMenu(null)}
+        onDismiss={flushPendingDelete}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close menu"
+          className="flex-1"
+          onPress={() => setMenu(null)}
+        >
+          {menu && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Delete ${describeAppliance(menu.appliance)}`}
+              accessibilityHint="Asks for confirmation before deleting"
+              onPress={() => chooseDelete(menu.appliance)}
+              className="absolute h-11 flex-row items-center gap-2.5 rounded-xl border border-border bg-surface pl-3.5 pr-4"
+              style={{
+                ...shadows.menu,
+                width: MENU_WIDTH,
+                left: Math.max(MENU_MARGIN, menu.x - MENU_WIDTH),
+                top: menu.y,
+              }}
+            >
+              <Ionicons name="trash-outline" size={18} color={colors.errorStrong} />
+              <Text className="font-manrope-semibold text-body text-error-strong">Delete appliance</Text>
+            </Pressable>
+          )}
+        </Pressable>
+      </Modal>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  section: { gap: spacing.md, marginBottom: spacing.xl },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  sectionTitle: { fontFamily: fontFamily.bold, fontSize: 17, lineHeight: 22, color: colors.ink },
-  seeAll: { fontFamily: fontFamily.semiBold, fontSize: 13, color: colors.forest },
-  cardFrame: { flex: 1 },
-  cardDeleting: { opacity: 0.6 },
-  badge: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.sm,
-    backgroundColor: colors.mist,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  // Pushes the text to the bottom so titles line up across a row.
-  copy: { marginTop: 'auto', paddingTop: spacing.md, gap: 2 },
-  cardTitle: { fontFamily: fontFamily.bold, fontSize: 15, lineHeight: 20, color: colors.ink },
-  cardSubtitle: {
-    fontFamily: fontFamily.regular,
-    fontSize: 13,
-    lineHeight: 18,
-    color: colors.bannerSubtitle,
-  },
-  cardPressed: { backgroundColor: colors.surfaceAlt },
-  deletePressed: { backgroundColor: colors.errorSoft },
-  messageCard: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.cardBorder,
-    borderRadius: radius.card,
-    padding: 14,
-    gap: 4,
-  },
-  messageTitle: { fontFamily: fontFamily.bold, fontSize: 15, lineHeight: 20, color: colors.ink },
-  messageBody: {
-    fontFamily: fontFamily.regular,
-    fontSize: 13,
-    lineHeight: 18,
-    color: colors.bannerSubtitle,
-  },
-  link: { marginTop: 4, fontFamily: fontFamily.bold, fontSize: 13, color: colors.forest },
-  placeholder: { backgroundColor: colors.mist },
-  placeholderLine: { height: 8, borderRadius: radius.sm, backgroundColor: colors.mist },
-  placeholderTitle: { width: '65%' },
-});

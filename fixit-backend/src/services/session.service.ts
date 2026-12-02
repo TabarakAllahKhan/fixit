@@ -87,18 +87,30 @@ export async function createSession(userId: string, input: CreateSessionInput): 
 }
 
 export async function listSessions(userId: string, query: ListSessionsQuery): Promise<PaginatedDto<SessionDto>> {
-  const { page, limit } = query;
+  const { page, limit, applianceId, sort } = query;
   const skip = (page - 1) * limit;
+  const orderBy =
+    sort === 'updated'
+      ? [{ updatedAt: 'desc' as const }, { id: 'desc' as const }]
+      : [{ createdAt: 'desc' as const }, { id: 'desc' as const }];
 
   const [sessions, total] = await prisma.$transaction(async (tx) => {
+    if (applianceId) {
+      // A missing and a foreign appliance share one 404 (no enumeration).
+      const owned = await tx.appliance.findFirst({ where: { id: applianceId, userId }, select: { id: true } });
+      if (!owned) {
+        throw new HttpError(404, 'APPLIANCE_NOT_FOUND', 'Appliance not found');
+      }
+    }
+    const where = applianceId ? { userId, applianceId } : { userId };
     const rows = await tx.diagnosisSession.findMany({
-      where: { userId },
+      where,
       select: sessionDtoSelect,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      orderBy,
       skip,
       take: limit,
     });
-    const count = await tx.diagnosisSession.count({ where: { userId } });
+    const count = await tx.diagnosisSession.count({ where });
     return [rows, count] as const;
   });
 

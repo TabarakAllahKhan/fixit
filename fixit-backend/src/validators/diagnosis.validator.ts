@@ -48,7 +48,14 @@ export const paginationSchema = {
   limit: z.coerce.number().int().min(1, 'Limit must be at least 1').max(100, 'Limit must be at most 100').default(20),
 };
 
-export const listSessionsQuerySchema = z.object(paginationSchema);
+// `applianceId` narrows the list to one saved appliance (always ANDed with the
+// token's user in the service). `sort=updated` orders by last activity; the
+// default keeps the original newest-created-first order.
+export const listSessionsQuerySchema = z.object({
+  ...paginationSchema,
+  applianceId: z.uuid('Appliance ID must be a valid UUID').optional(),
+  sort: z.enum(['created', 'updated']).default('created'),
+});
 
 export const listMessagesQuerySchema = z.object(paginationSchema);
 

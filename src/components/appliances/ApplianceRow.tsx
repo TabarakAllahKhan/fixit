@@ -1,7 +1,8 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { colors, fontFamily, homeClassName, radius } from '@/constants/theme';
+import { colors, fontFamily, homeClassName } from '@/constants/theme';
+import { getApplianceIcon } from '@/lib/appliance-icon';
 import type { Appliance } from '@/types/appliance';
 
 interface Props {
@@ -35,12 +36,14 @@ export function ApplianceRow({ appliance, onPress }: Props) {
       accessibilityRole="button"
       accessibilityLabel={`${name}, ${meta}`}
       onPress={onPress}
-      className={homeClassName.listCard}
+      className={`${homeClassName.listCard} gap-4`}
       style={({ pressed }) => (pressed ? styles.cardPressed : undefined)}
     >
-      <View style={styles.badge}>
-        <MaterialCommunityIcons name="power-plug-outline" size={22} color={colors.forest} />
-      </View>
+      <MaterialCommunityIcons
+        name={getApplianceIcon(appliance.nickname, appliance.brand, appliance.modelNumber)}
+        size={28}
+        color={colors.brand}
+      />
       <View style={styles.copy}>
         <Text style={styles.title} numberOfLines={1}>
           {name}
@@ -55,15 +58,6 @@ export function ApplianceRow({ appliance, onPress }: Props) {
 }
 
 const styles = StyleSheet.create({
-  badge: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.card,
-    backgroundColor: colors.mist,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
   copy: { flex: 1, minWidth: 0, gap: 2 },
   title: { fontFamily: fontFamily.bold, fontSize: 15, lineHeight: 20, color: colors.ink },
   meta: { fontFamily: fontFamily.regular, fontSize: 13, lineHeight: 18, color: colors.bannerSubtitle },

@@ -1,4 +1,8 @@
-import type { CreateDiagnosisInput } from '@/types/diagnosis';
+import type {
+  CreateDiagnosisForApplianceInput,
+  CreateDiagnosisInput,
+  CreateDiagnosisRequest,
+} from '@/types/diagnosis';
 
 // Mirrors fixit-backend/src/validators/diagnosis.validator.ts and text.ts.
 // Checks run on the raw value so leading/trailing control characters are
@@ -75,11 +79,38 @@ function normalizeOptional(value: string | null | undefined): string | null {
  * blank or missing optional field is sent as null. A missing model number is
  * a valid, optional value, never a validation failure.
  */
-export function normalizeCreateDiagnosis(input: CreateDiagnosisInput): CreateDiagnosisInput {
+export function normalizeCreateDiagnosis(input: CreateDiagnosisInput): CreateDiagnosisInput;
+/**
+ * Saved-appliance variant: only `applianceId`, the optional error code and the
+ * symptom are sent. Brand and model are never included, so the backend reuses
+ * the saved row and cannot create a duplicate appliance.
+ */
+export function normalizeCreateDiagnosis(input: CreateDiagnosisForApplianceInput): CreateDiagnosisForApplianceInput;
+export function normalizeCreateDiagnosis(input: CreateDiagnosisRequest): CreateDiagnosisRequest;
+export function normalizeCreateDiagnosis(input: CreateDiagnosisRequest): CreateDiagnosisRequest {
+  if ('applianceId' in input) {
+    return {
+      applianceId: input.applianceId,
+      errorCode: normalizeOptional(input.errorCode),
+      symptom: input.symptom.trim(),
+    };
+  }
   return {
     brand: input.brand.trim(),
     modelNumber: normalizeOptional(input.modelNumber),
     errorCode: normalizeOptional(input.errorCode),
     symptom: input.symptom.trim(),
   };
+}
+
+/** Field messages for the saved-appliance form (error code optional, symptom required). */
+export function validateCreateDiagnosisForAppliance(
+  input: Pick<CreateDiagnosisForApplianceInput, 'errorCode' | 'symptom'>,
+): DiagnosisFieldErrors {
+  const errors: DiagnosisFieldErrors = {};
+  const errorCode = validateOptional(input.errorCode, DIAGNOSIS_LIMITS.errorCode, 'Error code');
+  const symptom = validateSymptom(input.symptom);
+  if (errorCode) errors.errorCode = errorCode;
+  if (symptom) errors.symptom = symptom;
+  return errors;
 }

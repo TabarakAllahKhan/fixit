@@ -8,6 +8,7 @@
 // - NOT_FOUND: the field stays blank for the user to fill in.
 
 import { DIAGNOSIS_LIMITS } from '@/lib/diagnosis-validation';
+import { getSymptomStarterText } from '@/lib/symptom-starters';
 import type { DiagnosisIntakeInitialValues } from '@/types/diagnosis';
 
 export type StickerFieldStatus = 'DETECTED' | 'UNCERTAIN' | 'NOT_FOUND';
@@ -127,12 +128,29 @@ function suggestionsParam(value: RawParam, maxLength: number): string[] {
  * Re-validates /diagnose/new route params, which any deep link could supply.
  * Invalid values are dropped rather than prefilled.
  */
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A route id param is usable only if it has the shape of a UUID (ownership is the backend's job). */
+export function parseApplianceIdParam(value: RawParam): string | null {
+  const id = firstParam(value)?.trim();
+  return id && UUID_PATTERN.test(id) ? id : null;
+}
+
 export function parseIntakeParams(params: Record<string, RawParam>): DiagnosisIntakeInitialValues {
   const fromSticker = firstParam(params.source) === 'sticker';
   const brand = cleanReading(firstParam(params.brand), DIAGNOSIS_LIMITS.brand);
   const modelNumber = cleanReading(firstParam(params.modelNumber), DIAGNOSIS_LIMITS.modelNumber);
-  const values: DiagnosisIntakeInitialValues = { brand, modelNumber };
-  if (!fromSticker) return values;
+  // Home's "Start by common issue" chips pass a key (never free text) for a symptom starter.
+  const starter = getSymptomStarterText(firstParam(params.starter));
+  const applianceId = parseApplianceIdParam(params.applianceId);
+  const values: DiagnosisIntakeInitialValues = {
+    brand,
+    modelNumber,
+    ...(starter ? { symptom: starter } : {}),
+    ...(applianceId ? { applianceId } : {}),
+  };
+  // Saved-appliance mode never uses sticker data; the identity comes from the saved row.
+  if (applianceId || !fromSticker) return values;
 
   const note = firstParam(params.scanNote);
   return {

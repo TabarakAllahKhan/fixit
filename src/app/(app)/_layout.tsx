@@ -12,11 +12,13 @@ export default function AppLayout() {
         contentStyle: { backgroundColor: colors.background },
       }}
     >
-      <Stack.Screen name="index" options={{ title: 'Fix-It', headerShown: false }} />
+      {/* Home, Appliances, Diagnoses and Profile: the floating tab dock. */}
+      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="scan" options={{ title: 'Scan sticker' }} />
-      <Stack.Screen name="appliances" options={{ title: 'Appliances' }} />
       <Stack.Screen name="appliances/new" options={{ title: 'New appliance' }} />
-      <Stack.Screen name="profile" options={{ title: 'Profile' }} />
+      {/* Appliance Details and per-appliance history draw their own app bar (Penpot "Appliance"). */}
+      <Stack.Screen name="appliances/[id]/index" options={{ headerShown: false }} />
+      <Stack.Screen name="appliances/[id]/history" options={{ headerShown: false }} />
       <Stack.Screen name="diagnose/new" options={{ title: 'Describe the problem' }} />
       <Stack.Screen name="diagnose/[id]" options={{ title: 'Diagnosis' }} />
     </Stack>

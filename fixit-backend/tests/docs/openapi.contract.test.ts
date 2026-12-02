@@ -184,7 +184,14 @@ describe('request schemas match the validators', () => {
     expect(sessionListParams).toEqual([
       '#/components/parameters/PageParam',
       '#/components/parameters/LimitParam',
+      '#/components/parameters/SessionApplianceFilterParam',
+      '#/components/parameters/SessionSortParam',
     ]);
+    expect(spec.components.parameters.SessionApplianceFilterParam.schema).toMatchObject({ format: 'uuid' });
+    expect(spec.components.parameters.SessionSortParam.schema).toMatchObject({
+      enum: ['created', 'updated'],
+      default: 'created',
+    });
 
     const messageListParams = operation('/diagnosis/{id}/messages', 'get').parameters.map(
       (p: AnyRecord) => p.$ref,
@@ -199,7 +206,7 @@ describe('request schemas match the validators', () => {
     const limit = spec.components.parameters.LimitParam.schema;
     expect(page).toMatchObject({ type: 'integer', minimum: 1, default: 1 });
     expect(limit).toMatchObject({ type: 'integer', minimum: 1, maximum: 100, default: 20 });
-    expect(listSessionsQuerySchema.parse({})).toEqual({ page: 1, limit: 20 });
+    expect(listSessionsQuerySchema.parse({})).toEqual({ page: 1, limit: 20, sort: 'created' });
     expect(listMessagesQuerySchema.parse({ page: '2', limit: '100' })).toEqual({ page: 2, limit: 100 });
   });
 });
@@ -354,7 +361,7 @@ describe('status codes and error responses match service behaviour', () => {
     const expected: Record<string, Record<string, string[]>> = {
       '/diagnosis': {
         post: ['201', '400', '401', '404', '500'],
-        get: ['200', '400', '401', '500'],
+        get: ['200', '400', '401', '404', '500'],
       },
       '/diagnosis/{id}': { get: ['200', '400', '401', '404', '500'] },
       '/diagnosis/{id}/messages': {

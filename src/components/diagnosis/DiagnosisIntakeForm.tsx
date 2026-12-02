@@ -61,7 +61,7 @@ export function DiagnosisIntakeForm({ initialValues }: Props) {
   const modelFromSticker =
     fromSticker && Boolean(initialValues?.modelNumber) && modelNumber === initialValues?.modelNumber;
   const [errorCode, setErrorCode] = useState('');
-  const [symptom, setSymptom] = useState('');
+  const [symptom, setSymptom] = useState(initialValues?.symptom ?? '');
   const [errors, setErrors] = useState<DiagnosisFieldErrors>(EMPTY_ERRORS);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);

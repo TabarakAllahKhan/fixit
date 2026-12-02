@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
-import { spacing } from '@/constants/theme';
+import { useWindowDimensions, View } from 'react-native';
 import { chunkIntoRows, getGridColumnCount } from '@/lib/home-grid';
 
 interface Props<T> {
@@ -9,20 +8,22 @@ interface Props<T> {
   renderItem: (item: T) => ReactNode;
 }
 
-const GAP = spacing.md;
-
 /** Equal-width card grid: two columns on phones, one on very narrow screens. */
 export function HomeGrid<T>({ items, keyOf, renderItem }: Props<T>) {
   const { width } = useWindowDimensions();
   const rows = chunkIntoRows(items, getGridColumnCount(width));
 
   return (
-    <View style={styles.grid}>
+    <View className="gap-3">
       {rows.map((row, rowIndex) => (
-        <View key={row[0] ? keyOf(row[0], rowIndex) : rowIndex} style={styles.row}>
+        <View key={row[0] !== null ? keyOf(row[0], rowIndex) : rowIndex} className="flex-row gap-3">
           {row.map((item, column) => (
-            <View key={item ? keyOf(item, rowIndex * row.length + column) : `empty-${column}`} style={styles.cell}>
-              {item ? renderItem(item) : null}
+            <View
+              key={item !== null ? keyOf(item, rowIndex * row.length + column) : `empty-${column}`}
+              className="min-w-0 flex-1"
+            >
+              {/* `null` is the row padding; a falsy item such as the placeholder 0 is real. */}
+              {item !== null ? renderItem(item) : null}
             </View>
           ))}
         </View>
@@ -30,9 +31,3 @@ export function HomeGrid<T>({ items, keyOf, renderItem }: Props<T>) {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  grid: { gap: GAP },
-  row: { flexDirection: 'row', gap: GAP },
-  cell: { flex: 1, minWidth: 0 },
-});

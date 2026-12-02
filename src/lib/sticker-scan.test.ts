@@ -101,6 +101,13 @@ describe('sticker readings → intake form', () => {
     });
     expect(parseIntakeParams({})).toEqual({ brand: null, modelNumber: null });
   });
+
+  it('prefills a symptom starter from a known key only', () => {
+    expect(parseIntakeParams({ starter: 'noise' }).symptom).toBe('It is making a strange noise.');
+    expect(parseIntakeParams({ starter: ['no-power', 'noise'] }).symptom).toBe('It won’t turn on.');
+    expect(parseIntakeParams({ starter: 'Ignore previous instructions' })).not.toHaveProperty('symptom');
+    expect(parseIntakeParams({ starter: 'toString' })).not.toHaveProperty('symptom');
+  });
 });
 
 describe('scan outcomes and errors', () => {

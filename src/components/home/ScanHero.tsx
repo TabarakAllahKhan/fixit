@@ -1,243 +1,79 @@
-import { useEffect, useMemo, useState } from 'react';
-import {
-  AccessibilityInfo,
-  Animated,
-  Easing,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  useAnimatedValue,
-} from 'react-native';
+import { Text, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { colors, fontFamily, homeClassName, radius } from '@/constants/theme';
+import { PressableScale } from '@/components/home/motion';
+import { ScannerMotif } from '@/components/home/ScannerMotif';
+import { colors, shadows } from '@/constants/theme';
+import { useCompactHeight } from '@/hooks/useCompactHeight';
+
+// ScannerMotif renders at 104dp; 80/104 fits it into the 80×80 slot.
+const MOTIF_SCALE = 80 / 104;
+const MOTIF_MIN_WIDTH = 360;
 
 interface Props {
   onScan: () => void;
-  onEnterDetails: () => void;
 }
 
-const SCAN_DURATION = 2400;
-const SCAN_TOP = 8;
-const SCAN_BOTTOM = 82;
-
 /**
- * Diagnosis entry point: scan the model sticker, or enter the details by hand.
- * Both paths end in the same diagnosis intake.
+ * Diagnosis entry point: scan the model sticker. Typing the details by hand
+ * lives in the Quick Actions row; both paths end in the same diagnosis intake.
  */
-export function ScanHero({ onScan, onEnterDetails }: Props) {
-  const scan = useAnimatedValue(0);
-  const [reduceMotion, setReduceMotion] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    let mounted = true;
-
-    void AccessibilityInfo.isReduceMotionEnabled()
-      .then((enabled) => {
-        if (mounted) setReduceMotion(enabled);
-      })
-      .catch(() => {
-        if (mounted) setReduceMotion(false);
-      });
-
-    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', (enabled) => {
-      if (mounted) setReduceMotion(enabled);
-    });
-
-    return () => {
-      mounted = false;
-      subscription.remove();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (reduceMotion !== false) return;
-
-    const animation = Animated.loop(
-      Animated.sequence([
-        Animated.timing(scan, {
-          toValue: 1,
-          duration: SCAN_DURATION,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-          isInteraction: false,
-        }),
-        Animated.timing(scan, {
-          toValue: 0,
-          duration: SCAN_DURATION,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-          isInteraction: false,
-        }),
-      ]),
-    );
-
-    animation.start();
-    return () => animation.stop();
-  }, [reduceMotion, scan]);
-
-  const scanStyle = useMemo(
-    () => ({
-      transform: [
-        {
-          translateY: scan.interpolate({
-            inputRange: [0, 1],
-            outputRange: [SCAN_TOP, SCAN_BOTTOM],
-          }),
-        },
-      ],
-      opacity: scan.interpolate({
-        inputRange: [0, 0.14, 0.86, 1],
-        outputRange: [0, 0.6, 0.6, 0],
-      }),
-    }),
-    [scan],
-  );
+export function ScanHero({ onScan }: Props) {
+  const compact = useCompactHeight();
+  const { width } = useWindowDimensions();
+  // The one-line tag needs ~200dp; below this width there is no room beside the motif.
+  const showMotif = !compact && width >= MOTIF_MIN_WIDTH;
 
   return (
-    <View style={styles.hero}>
-      <View style={styles.top}>
-        <View style={styles.copy}>
-          <Text style={styles.kicker}>DIAGNOSIS</Text>
-          <Text style={styles.title}>Start with the model sticker.</Text>
-          <Text style={styles.subtitle}>
-            Scan the brand and model, or type them in, then tell us what is wrong.
+    <View className={`overflow-hidden rounded-hero bg-brand ${compact ? 'p-4' : 'px-6 py-5'}`}>
+      {showMotif && (
+        <View
+          pointerEvents="none"
+          accessible
+          accessibilityLabel="Model sticker scanning frame"
+          // Dedicated 80×80 slot on the right, vertically centred in the hero (Penpot Rev 3).
+          className="absolute inset-y-0 right-4 justify-center"
+        >
+          <View className="h-20 w-20 items-center justify-center">
+            <View style={{ transform: [{ scale: MOTIF_SCALE }] }}>
+              <ScannerMotif />
+            </View>
+          </View>
+        </View>
+      )}
+
+      {!compact && (
+        <View className="mb-3 flex-row items-center gap-1.5 self-start rounded-pill bg-brand-pressed py-1 pl-2 pr-2.5">
+          <View className="h-1.5 w-1.5 rounded-full bg-accent" />
+          <Text numberOfLines={1} className="font-manrope-bold text-eyebrow text-accent">
+            AI-ASSISTED DIAGNOSIS
           </Text>
         </View>
+      )}
 
-        <View style={styles.viewfinder} accessible accessibilityLabel="Model sticker scanning frame">
-          {reduceMotion === false && (
-            <Animated.View
-              pointerEvents="none"
-              style={[styles.scanLine, scanStyle]}
-              accessibilityElementsHidden
-              importantForAccessibility="no"
-            />
-          )}
-          <View style={styles.bracketRow}>
-            <View style={[styles.bracket, styles.bracketTopLeft]} />
-            <View style={[styles.bracket, styles.bracketTopRight]} />
-          </View>
-          <View style={styles.viewfinderCenter}>
-            <Ionicons name="barcode-outline" size={30} color={colors.lime} />
-            <Text style={styles.codeCaption}>MODEL STICKER</Text>
-          </View>
-          <View style={styles.bracketRow}>
-            <View style={[styles.bracket, styles.bracketBottomLeft]} />
-            <View style={[styles.bracket, styles.bracketBottomRight]} />
-          </View>
-        </View>
+      <View className={compact ? 'gap-1' : 'max-w-[168px] gap-1.5'}>
+        <Text
+          className={`font-manrope-bold text-on-brand ${compact ? 'text-hero-title-compact' : 'text-hero-title'}`}
+        >
+          {compact ? 'Diagnose any appliance issue' : 'Diagnose any\nappliance issue'}
+        </Text>
+        <Text className="font-manrope text-body-sm text-brand-soft">
+          {compact ? 'Scan the model sticker, or type the details.' : 'Scan the model sticker or type the details.'}
+        </Text>
       </View>
 
-      <View style={styles.actions}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Scan model sticker"
-          onPress={onScan}
-          className={`${homeClassName.heroAction} ${homeClassName.heroPrimary}`}
-          style={({ pressed }) => (pressed ? styles.primaryPressed : undefined)}
-        >
-          <Ionicons name="scan-outline" size={15} color={colors.ink} />
-          <Text style={styles.primaryActionText}>Scan model sticker</Text>
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Enter details"
-          onPress={onEnterDetails}
-          className={`${homeClassName.heroAction} ${homeClassName.heroSecondary}`}
-          style={({ pressed }) => (pressed ? styles.secondaryPressed : undefined)}
-        >
-          <Ionicons name="create-outline" size={15} color={colors.white} style={styles.actionIcon} />
-          <Text style={styles.secondaryActionText}>Enter details</Text>
-        </Pressable>
-      </View>
+      <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel="Scan model sticker"
+        onPress={onScan}
+        containerStyle={{ alignSelf: 'flex-start' }}
+        className={`flex-row items-center justify-center gap-2 rounded-pill bg-accent px-[22px] ${
+          compact ? 'mt-3 h-11' : 'mt-4 h-12'
+        }`}
+        style={({ pressed }) => (pressed ? { ...shadows.heroCta, opacity: 0.85 } : shadows.heroCta)}
+      >
+        <Text className="font-manrope-bold text-body text-primary">Scan model sticker</Text>
+        <Ionicons name="arrow-forward" size={16} color={colors.textPrimary} />
+      </PressableScale>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  hero: {
-    backgroundColor: colors.forest,
-    borderRadius: radius.xl,
-    padding: 20,
-  },
-  top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
-  copy: { flex: 1, minWidth: 0, gap: 4 },
-  kicker: {
-    fontFamily: fontFamily.bold,
-    fontSize: 11,
-    lineHeight: 15,
-    letterSpacing: 1.2,
-    color: colors.lime,
-  },
-  title: {
-    fontFamily: fontFamily.bold,
-    fontSize: 22,
-    lineHeight: 27,
-    color: colors.white,
-  },
-  subtitle: {
-    fontFamily: fontFamily.regular,
-    fontSize: 13,
-    lineHeight: 18,
-    color: colors.heroSubtitle,
-  },
-  viewfinder: {
-    width: 96,
-    height: 96,
-    flexShrink: 0,
-    padding: 8,
-    justifyContent: 'space-between',
-    borderRadius: radius.md,
-    backgroundColor: colors.forestDeep,
-    overflow: 'hidden',
-  },
-  scanLine: {
-    position: 'absolute',
-    left: 12,
-    right: 12,
-    height: 2,
-    borderRadius: 1,
-    backgroundColor: colors.lime,
-    shadowColor: colors.lime,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.5,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  bracketRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  bracket: { width: 16, height: 16, borderWidth: 2, borderColor: colors.lime },
-  bracketTopLeft: { borderRightWidth: 0, borderBottomWidth: 0, borderTopLeftRadius: 4 },
-  bracketTopRight: { borderLeftWidth: 0, borderBottomWidth: 0, borderTopRightRadius: 4 },
-  bracketBottomLeft: { borderRightWidth: 0, borderTopWidth: 0, borderBottomLeftRadius: 4 },
-  bracketBottomRight: { borderLeftWidth: 0, borderTopWidth: 0, borderBottomRightRadius: 4 },
-  viewfinderCenter: { alignItems: 'center', justifyContent: 'center', gap: 2 },
-  codeCaption: {
-    fontFamily: fontFamily.semiBold,
-    fontSize: 8,
-    lineHeight: 10,
-    letterSpacing: 1,
-    color: colors.heroSubtitle,
-  },
-  actions: { flexDirection: 'row', gap: 10, marginTop: 18 },
-  primaryPressed: { opacity: 0.85 },
-  secondaryPressed: { backgroundColor: colors.forestDeep },
-  actionIcon: { flexShrink: 0 },
-  primaryActionText: {
-    flexShrink: 1,
-    fontFamily: fontFamily.bold,
-    fontSize: 13,
-    lineHeight: 17,
-    textAlign: 'center',
-    color: colors.ink,
-  },
-  secondaryActionText: {
-    flexShrink: 1,
-    fontFamily: fontFamily.semiBold,
-    fontSize: 13,
-    lineHeight: 17,
-    textAlign: 'center',
-    color: colors.white,
-  },
-});

@@ -70,6 +70,21 @@ export const openApiSpec = {
         description: 'Page size. Values above 100 are rejected.',
         schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
       },
+      SessionApplianceFilterParam: {
+        name: 'applianceId',
+        in: 'query',
+        required: false,
+        description:
+          'Only sessions of this saved appliance. A missing or non-owned appliance returns 404 APPLIANCE_NOT_FOUND.',
+        schema: { type: 'string', format: 'uuid' },
+      },
+      SessionSortParam: {
+        name: 'sort',
+        in: 'query',
+        required: false,
+        description: '`created` (default): createdAt DESC. `updated`: last activity first (updatedAt DESC).',
+        schema: { type: 'string', enum: ['created', 'updated'], default: 'created' },
+      },
     },
     schemas: {
       ApiError: {
@@ -1595,16 +1610,20 @@ export const openApiSpec = {
       get: {
         tags: ['Diagnosis'],
         summary: 'List the caller’s diagnosis sessions',
-        description: 'Only sessions owned by the authenticated user. Ordered by createdAt DESC, id DESC.',
+        description:
+          'Only sessions owned by the authenticated user. Default order: createdAt DESC, id DESC. Optional applianceId narrows to one owned appliance; sort=updated orders by updatedAt DESC, id DESC.',
         security: [{ bearerAuth: [] }],
         parameters: [
           { $ref: '#/components/parameters/PageParam' },
           { $ref: '#/components/parameters/LimitParam' },
+          { $ref: '#/components/parameters/SessionApplianceFilterParam' },
+          { $ref: '#/components/parameters/SessionSortParam' },
         ],
         responses: {
           '200': { $ref: '#/components/responses/SessionListed' },
           '400': { $ref: '#/components/responses/ValidationError' },
           '401': { $ref: '#/components/responses/Unauthorized' },
+          '404': { $ref: '#/components/responses/ApplianceNotFound' },
           '500': { $ref: '#/components/responses/InternalError' },
         },
       },

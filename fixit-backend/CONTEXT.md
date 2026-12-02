@@ -89,7 +89,7 @@ fixit-backend/
 | `POST /auth/logout`, `POST /auth/change-password`, `GET /auth/me` | change-password revokes all refresh tokens |
 | `/appliances` CRUD (5 routes) | owner-scoped; foreign/missing id → identical 404; delete (one transaction, row locked `FOR UPDATE`) permanently removes the appliance **and all its sessions and their messages** |
 | `POST /diagnosis` | §6.1 |
-| `GET /diagnosis`, `GET /diagnosis/:id` | owner-scoped, paginated (`page=1`, `limit=20`, max 100) |
+| `GET /diagnosis`, `GET /diagnosis/:id` | owner-scoped, paginated (`page=1`, `limit=20`, max 100). `GET /diagnosis` also takes optional `applianceId` (UUID; ANDed with the token user; a missing or foreign appliance is `404 APPLIANCE_NOT_FOUND`) and `sort=created` (default, `createdAt DESC, id DESC`) or `sort=updated` (`updatedAt DESC, id DESC`, last activity first). Summaries only, no messages |
 | `GET /diagnosis/:id/messages` | `createdAt ASC, id ASC`, paginated |
 | `POST /diagnosis/:id/initial-reply` | §6.2 |
 | `POST /diagnosis/:id/messages` `{ requestId, content ≤4000 }` | §6.3 |

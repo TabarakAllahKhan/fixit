@@ -1,6 +1,6 @@
 import { authenticatedRequest } from '@/lib/authenticated-api';
 import { normalizeCreateDiagnosis } from '@/lib/diagnosis-validation';
-import type { CreateDiagnosisInput, DiagnosisTurn } from '@/types/diagnosis';
+import type { CreateDiagnosisRequest, DiagnosisTurn } from '@/types/diagnosis';
 import type { DiagnosisMessage, DiagnosisSession, Paginated } from '@/types/home';
 
 function sessionPath(sessionId: string, suffix = ''): string {
@@ -16,13 +16,30 @@ function sessionPath(sessionId: string, suffix = ''): string {
  */
 export function createDiagnosisSession(
   accessToken: string | null,
-  input: CreateDiagnosisInput,
+  input: CreateDiagnosisRequest,
 ): Promise<DiagnosisSession> {
   return authenticatedRequest<DiagnosisSession>(
     '/diagnosis',
     { method: 'POST', body: normalizeCreateDiagnosis(input) },
     accessToken,
   );
+}
+
+export const APPLIANCE_HISTORY_PAGE_SIZE = 20;
+export const APPLIANCE_RECENT_LIMIT = 5;
+
+/**
+ * One page of a saved appliance's diagnosis sessions, most recent activity
+ * first (GET /diagnosis?applianceId&sort=updated). Summaries only: messages are
+ * never loaded here. A missing or foreign appliance is a 404 APPLIANCE_NOT_FOUND.
+ */
+export function listApplianceDiagnoses(
+  accessToken: string | null,
+  applianceId: string,
+  { page = 1, limit = APPLIANCE_HISTORY_PAGE_SIZE }: { page?: number; limit?: number } = {},
+): Promise<Paginated<DiagnosisSession>> {
+  const query = `applianceId=${encodeURIComponent(applianceId)}&sort=updated&page=${page}&limit=${limit}`;
+  return authenticatedRequest<Paginated<DiagnosisSession>>(`/diagnosis?${query}`, { method: 'GET' }, accessToken);
 }
 
 export function getDiagnosisSession(accessToken: string | null, sessionId: string): Promise<DiagnosisSession> {

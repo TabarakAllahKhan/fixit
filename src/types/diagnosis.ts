@@ -19,9 +19,9 @@ export interface CreateDiagnosisInput {
 }
 
 /**
- * Saved-appliance identification. Accepted by the backend but not used by the
- * manual intake UI yet. Inline brand/model fields never override a saved
- * appliance, so they are not part of this variant.
+ * Saved-appliance identification (`diagnose/new?applianceId=…`). Inline
+ * brand/model fields never override a saved appliance, so they are not part of
+ * this variant.
  */
 export interface CreateDiagnosisForApplianceInput {
   applianceId: string;
@@ -37,8 +37,12 @@ export type CreateDiagnosisRequest = CreateDiagnosisInput | CreateDiagnosisForAp
  * suggestions the user may tap, never as prefilled values.
  */
 export interface DiagnosisIntakeInitialValues {
+  /** Saved-appliance mode: a validated UUID from `?applianceId=`. */
+  applianceId?: string | null;
   brand?: string | null;
   modelNumber?: string | null;
+  /** Editable symptom starter from a Home "Start by common issue" chip. */
+  symptom?: string | null;
   fromSticker?: boolean;
   brandSuggestions?: string[];
   modelNumberSuggestions?: string[];

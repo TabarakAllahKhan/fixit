@@ -11,7 +11,6 @@ export default function Appliances() {
 
   // Phase 3 registers `appliances/[id]`; rows already point at that route.
   const openDetail = useCallback((id: string) => router.push(`/appliances/${id}` as Href), [router]);
-  const openCreate = useCallback(() => router.push('/appliances/new'), [router]);
 
   // A successful create navigates here with the new record's id. Reuse the
   // refresh from useAppliances so the list is guaranteed to show it.
@@ -28,7 +27,6 @@ export default function Appliances() {
       onRefresh={refresh}
       onRetry={refresh}
       onSelect={openDetail}
-      onAdd={openCreate}
     />
   );
 }

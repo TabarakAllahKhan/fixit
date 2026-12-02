@@ -1,7 +1,6 @@
 import { useCallback } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { ApplianceRow } from '@/components/appliances/ApplianceRow';
 import { colors, fontFamily, homeClassName, radius, spacing } from '@/constants/theme';
 import type { Appliance } from '@/types/appliance';
@@ -14,7 +13,6 @@ interface Props {
   onRefresh: () => void;
   onRetry: () => void;
   onSelect: (id: string) => void;
-  onAdd: () => void;
 }
 
 const SKELETON_ROWS = [0, 1, 2];
@@ -67,7 +65,6 @@ export function ApplianceListView({
   onRefresh,
   onRetry,
   onSelect,
-  onAdd,
 }: Props) {
   const renderItem = useCallback(
     ({ item }: { item: Appliance }) => (
@@ -77,22 +74,12 @@ export function ApplianceListView({
   );
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right', 'bottom']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       <View style={styles.header}>
         <View style={styles.headerCopy}>
           <Text style={styles.pageTitle}>Saved appliances</Text>
           <Text style={styles.pageSubtitle}>Keep appliance details ready for diagnosis.</Text>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Add appliance"
-          onPress={onAdd}
-          hitSlop={8}
-          style={({ pressed }) => [styles.addButton, pressed ? styles.addButtonPressed : null]}
-        >
-          <Ionicons name="add" size={17} color={colors.white} />
-          <Text style={styles.addButtonText}>Add</Text>
-        </Pressable>
       </View>
 
       {initialLoading ? (
@@ -151,23 +138,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     color: colors.bannerSubtitle,
-  },
-  addButton: {
-    minHeight: 38,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.md,
-    backgroundColor: colors.forest,
-  },
-  addButtonPressed: { backgroundColor: colors.forestDeep },
-  addButtonText: {
-    fontFamily: fontFamily.semiBold,
-    fontSize: 13,
-    lineHeight: 18,
-    color: colors.white,
   },
   page: { paddingHorizontal: spacing.screen, paddingTop: 4, paddingBottom: spacing.xxl, gap: 10 },
   skeletonList: { gap: 10 },
