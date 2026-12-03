@@ -12,12 +12,17 @@ const STYLES: Record<SessionStateKey, { pill: string; dot: string; text: string 
   progress: { pill: 'bg-brand-soft', dot: 'bg-brand', text: 'text-brand' },
 };
 
-export function SessionStatePill({ state }: { state: SessionStateKey }) {
+/** `uppercase` is the chat header's tighter variant (Penpot "Diagnosis Chat"). */
+export function SessionStatePill({ state, uppercase = false }: { state: SessionStateKey; uppercase?: boolean }) {
   const style = STYLES[state];
   return (
-    <View className={`flex-row items-center gap-1.5 self-start rounded-pill py-1 pl-2 pr-2.5 ${style.pill}`}>
+    <View
+      className={`flex-row items-center gap-1.5 self-start rounded-pill ${
+        uppercase ? 'px-2 py-0.5' : 'py-1 pl-2 pr-2.5'
+      } ${style.pill}`}
+    >
       <View className={`h-1.5 w-1.5 rounded-pill ${style.dot}`} />
-      <Text className={`font-manrope-bold text-status ${style.text}`} numberOfLines={1}>
+      <Text className={`font-manrope-bold text-status ${uppercase ? 'uppercase' : ''} ${style.text}`} numberOfLines={1}>
         {SESSION_STATE_LABEL[state]}
       </Text>
     </View>

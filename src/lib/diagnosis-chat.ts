@@ -2,8 +2,15 @@
 // it runs under Vitest in plain Node. The chat only ever shows persisted
 // messages from the backend; these helpers merge and interpret them.
 
+import { formatSessionDate } from '@/lib/home-presentation';
 import type { DiagnosisMessage } from '@/types/home';
-import type { AssistantTurnDetails, DiagnosisOutcome, DiagnosisTurn } from '@/types/diagnosis';
+import type {
+  AssistantTurnDetails,
+  DiagnosisOutcome,
+  DiagnosisTurn,
+  PartCandidate,
+  PartCompatibility,
+} from '@/types/diagnosis';
 
 /** Mirrors the backend content limit for POST /diagnosis/:id/messages. */
 export const MAX_CHAT_MESSAGE_LENGTH = 4000;
@@ -64,7 +71,74 @@ export function assistantDetails(message: DiagnosisMessage): AssistantTurnDetail
 
   const safety = Boolean(metadata.safety && typeof metadata.safety === 'object');
   // A safety response replaces troubleshooting; never show both.
-  return { outcome, troubleshootingSteps: safety ? [] : steps, safety };
+  if (safety) return { outcome, troubleshootingSteps: [], safety };
+
+  const partsData = metadata.parts as Record<string, unknown> | undefined;
+  const parts = Array.isArray(partsData?.candidates) ? partsData.candidates.flatMap(readPart) : [];
+  const note = text(partsData?.note);
+  return {
+    outcome,
+    troubleshootingSteps: steps,
+    safety,
+    ...(parts.length > 0 ? { parts, ...(note ? { partsNote: note } : {}) } : {}),
+  };
+}
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function readPart(value: unknown): PartCandidate[] {
+  if (!value || typeof value !== 'object') return [];
+  const part = value as Record<string, unknown>;
+  const partName = text(part.partName);
+  if (!partName) return [];
+  const url = text(part.url);
+  const compatibility = part.compatibility;
+  return [
+    {
+      partName,
+      sourceName: text(part.sourceName),
+      // The link comes from web lookup: only ever open a web page.
+      url: /^https?:\/\//i.test(url) ? url : null,
+      compatibility: compatibility === 'VERIFIED' || compatibility === 'POSSIBLE_MATCH' ? compatibility : 'UNKNOWN',
+      reason: text(part.reason),
+      partNumber: text(part.partNumber) || null,
+    },
+  ];
+}
+
+/** Honest wording: anything the backend has not verified says so. */
+export function compatibilityLabel(compatibility: PartCompatibility): string {
+  switch (compatibility) {
+    case 'VERIFIED':
+      return 'Verified match';
+    case 'POSSIBLE_MATCH':
+      return 'Possible match · not verified';
+    default:
+      return 'Compatibility unknown';
+  }
+}
+
+/** Consecutive messages from one sender share a single sender row. */
+export function isGroupedWithPrevious(messages: readonly DiagnosisMessage[], index: number): boolean {
+  return index > 0 && messages[index - 1]?.role === messages[index]?.role;
+}
+
+/** "Just now", "5 min ago", "2 hr ago", "Yesterday", then a short date. */
+export function formatMessageTime(value: string, now: number): string {
+  const date = new Date(value);
+  const time = date.getTime();
+  if (Number.isNaN(time)) return '';
+  const minutes = Math.floor((now - time) / 60_000);
+  // A server clock slightly ahead of the device must not read as the future.
+  if (minutes < 1) return 'Just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const today = new Date(now);
+  if (date.toDateString() === today.toDateString()) return `${Math.floor(minutes / 60)} hr ago`;
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
+  return formatSessionDate(value);
 }
 
 /** Short, plain-language label for the conversation's current stage. */

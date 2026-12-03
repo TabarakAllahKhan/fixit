@@ -8,7 +8,11 @@
     "scheme": "fixit",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "infoPlist": {
+        "NSSpeechRecognitionUsageDescription": "Fixit uses speech recognition to turn what you say into text you can check before sending.",
+        "NSMicrophoneUsageDescription": "Fixit uses the microphone so you can describe your appliance problem by voice."
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -17,9 +21,14 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.anonymous.fixit",
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
+      "bundler": "metro",
       "output": "server",
       "favicon": "./assets/images/favicon.png"
     },
@@ -34,11 +43,28 @@
           "resizeMode": "contain"
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Fixit uses the microphone so you can describe your appliance problem by voice.",
+          "speechRecognitionPermission": "Fixit uses speech recognition to turn what you say into text you can check before sending."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "3c02cfc3-50ba-4674-af7e-debd115a1259"
+      }
     }
   }
 }

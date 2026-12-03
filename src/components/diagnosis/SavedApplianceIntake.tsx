@@ -11,6 +11,7 @@ import { FormMessage } from '@/components/auth/FormMessage';
 import { colors } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { isApplianceGone } from '@/hooks/useApplianceDetails';
+import { useKeyboardScroll } from '@/hooks/useKeyboardScroll';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { getAppliance } from '@/lib/appliance-api';
 import { createDiagnosisSession } from '@/lib/diagnosis-api';
@@ -45,6 +46,8 @@ export function SavedApplianceIntake({ applianceId, initialSymptom }: Props) {
   const insets = useSafeAreaInsets();
   const submittingRef = useRef(false);
   const symptomRef = useRef<TextInputInstance>(null);
+  const { containerRef, scrollRef, offset, measureOffset, keyboardVisible, scrollToField, onFieldFocus, onFieldBlur } =
+    useKeyboardScroll();
 
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [errorCode, setErrorCode] = useState('');
@@ -160,90 +163,100 @@ export function SavedApplianceIntake({ applianceId, initialSymptom }: Props) {
   return (
     <View className="flex-1 bg-background">
       {header}
-      <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === 'android' ? 'padding' : undefined}>
-        <ScrollView
+      <View ref={containerRef} className="flex-1" onLayout={measureOffset} collapsable={false}>
+        <KeyboardAvoidingView
           className="flex-1"
-          contentContainerClassName="gap-5 px-6 pb-6 pt-2"
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
-          showsVerticalScrollIndicator={false}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={offset}
         >
-          <View
-            accessible
-            accessibilityLabel={`Diagnosing ${name}. Brand and model come from your saved appliance and cannot be edited here.`}
-            className="flex-row items-center gap-3 rounded-card border border-border bg-brand-soft py-3.5 pl-4 pr-4"
+          <ScrollView
+            ref={scrollRef}
+            className="flex-1"
+            contentContainerClassName={`gap-5 px-6 pt-2 ${keyboardVisible ? 'pb-12' : 'pb-6'}`}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'none'}
+            onLayout={scrollToField}
+            onContentSizeChange={scrollToField}
+            showsVerticalScrollIndicator={false}
           >
-            <View className="h-11 w-11 items-center justify-center rounded-badge bg-surface">
-              <Ionicons name="cube-outline" size={22} color={colors.brand} />
-            </View>
-            <View className="min-w-0 flex-1 gap-0.5">
-              <Text className="font-manrope-bold text-eyebrow text-brand">DIAGNOSING</Text>
-              <Text numberOfLines={1} className="font-manrope-bold text-section-title text-primary">
-                {appliance.brand}
-              </Text>
-              {appliance.modelNumber ? (
-                <Text numberOfLines={1} className="font-manrope-medium text-body-sm text-secondary">
-                  {appliance.modelNumber}
+            <View
+              accessible
+              accessibilityLabel={`Diagnosing ${name}. Brand and model come from your saved appliance and cannot be edited here.`}
+              className="flex-row items-center gap-3 rounded-card border border-border bg-brand-soft py-3.5 pl-4 pr-4"
+            >
+              <View className="h-11 w-11 items-center justify-center rounded-badge bg-surface">
+                <Ionicons name="cube-outline" size={22} color={colors.brand} />
+              </View>
+              <View className="min-w-0 flex-1 gap-0.5">
+                <Text className="font-manrope-bold text-eyebrow text-brand">DIAGNOSING</Text>
+                <Text numberOfLines={1} className="font-manrope-bold text-section-title text-primary">
+                  {appliance.brand}
                 </Text>
-              ) : null}
+                {appliance.modelNumber ? (
+                  <Text numberOfLines={1} className="font-manrope-medium text-body-sm text-secondary">
+                    {appliance.modelNumber}
+                  </Text>
+                ) : null}
+              </View>
+              <Ionicons name="lock-closed-outline" size={18} color={colors.textSecondary} />
             </View>
-            <Ionicons name="lock-closed-outline" size={18} color={colors.textSecondary} />
+
+            <AuthTextField
+              label="Error code (optional)"
+              error={errors.errorCode}
+              hint="Only if the display shows one."
+              placeholder="e.g. E4 or HE1"
+              value={errorCode}
+              onChangeText={(value) => {
+                setErrorCode(value);
+                clearError('errorCode');
+              }}
+              maxLength={DIAGNOSIS_LIMITS.errorCode}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              returnKeyType="next"
+              editable={!submitting}
+              onSubmitEditing={() => symptomRef.current?.focus()}
+            />
+
+            <AuthTextField
+              ref={symptomRef}
+              onFocus={onFieldFocus}
+              onBlur={onFieldBlur}
+              label="What is the problem?"
+              error={errors.symptom}
+              placeholder="Describe what the appliance is doing or not doing."
+              value={symptom}
+              onChangeText={(value) => {
+                setSymptom(value);
+                clearError('symptom');
+              }}
+              maxLength={DIAGNOSIS_LIMITS.symptom}
+              multiline
+              numberOfLines={4}
+              textAlignVertical="top"
+              autoCapitalize="sentences"
+              editable={!submitting}
+            />
+
+            <Text className="font-manrope-medium text-caption text-secondary">
+              Brand and model come from your saved appliance, so there is no sticker scan here.
+            </Text>
+
+            {formError ? <FormMessage message={formError} /> : null}
+          </ScrollView>
+
+          <View style={{ paddingBottom: Math.max(insets.bottom, 16) }} className="bg-background px-6 pt-3">
+            <AuthPrimaryButton
+              label="Start diagnosis"
+              loadingLabel="Starting…"
+              loading={submitting}
+              disabled={!symptom.trim()}
+              onPress={() => void handleSubmit()}
+            />
           </View>
-
-          <AuthTextField
-            label="Error code (optional)"
-            error={errors.errorCode}
-            hint="Only if the display shows one."
-            placeholder="e.g. E4 or HE1"
-            value={errorCode}
-            onChangeText={(value) => {
-              setErrorCode(value);
-              clearError('errorCode');
-            }}
-            maxLength={DIAGNOSIS_LIMITS.errorCode}
-            autoCapitalize="characters"
-            autoCorrect={false}
-            returnKeyType="next"
-            editable={!submitting}
-            onSubmitEditing={() => symptomRef.current?.focus()}
-          />
-
-          <AuthTextField
-            ref={symptomRef}
-            label="What is the problem?"
-            error={errors.symptom}
-            placeholder="Describe what the appliance is doing or not doing."
-            value={symptom}
-            onChangeText={(value) => {
-              setSymptom(value);
-              clearError('symptom');
-            }}
-            maxLength={DIAGNOSIS_LIMITS.symptom}
-            multiline
-            numberOfLines={4}
-            textAlignVertical="top"
-            autoCapitalize="sentences"
-            editable={!submitting}
-          />
-
-          <Text className="font-manrope-medium text-caption text-secondary">
-            Brand and model come from your saved appliance, so there is no sticker scan here.
-          </Text>
-
-          {formError ? <FormMessage message={formError} /> : null}
-        </ScrollView>
-
-        <View style={{ paddingBottom: Math.max(insets.bottom, 16) }} className="bg-background px-6 pt-3">
-          <AuthPrimaryButton
-            label="Start diagnosis"
-            loadingLabel="Starting…"
-            loading={submitting}
-            disabled={!symptom.trim()}
-            onPress={() => void handleSubmit()}
-          />
-        </View>
-      </KeyboardAvoidingView>
+        </KeyboardAvoidingView>
+      </View>
     </View>
   );
 }

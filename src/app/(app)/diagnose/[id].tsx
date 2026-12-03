@@ -1,30 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  FlatList,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { randomUUID } from 'expo-crypto';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AuthPrimaryButton } from '@/components/auth/AuthPrimaryButton';
-import { FormMessage } from '@/components/auth/FormMessage';
+import { ChatComposer } from '@/components/diagnosis/ChatComposer';
+import { ChatErrorNotice } from '@/components/diagnosis/ChatErrorNotice';
+import { ChatHeader } from '@/components/diagnosis/ChatHeader';
 import { ChatMessage } from '@/components/diagnosis/ChatMessage';
+import { FixitAvatar } from '@/components/diagnosis/FixitAvatar';
 import { TechnicianRequiredBanner } from '@/components/diagnosis/TechnicianRequiredBanner';
-import { applyTurnProgress, isTechnicianRequired } from '@/lib/appliance-diagnoses';
-import { ScanSecondaryButton } from '@/components/scan/ScanButtons';
-import { colors, fontFamily, spacing } from '@/constants/theme';
+import { colors } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useKeyboardVisible } from '@/hooks/useKeyboardVisible';
+import { useVoiceDictation } from '@/hooks/useVoiceDictation';
 import { ApiError } from '@/lib/api';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { getAppliance } from '@/lib/appliance-api';
+import { applyTurnProgress, getSessionState, isTechnicianRequired } from '@/lib/appliance-diagnoses';
 import {
   getDiagnosisSession,
   listAllDiagnosisMessages,
@@ -34,14 +28,17 @@ import {
 import {
   chatErrorMessage,
   chatMessageError,
-  MAX_CHAT_MESSAGE_LENGTH,
+  formatMessageTime,
+  isGroupedWithPrevious,
   mergeMessages,
   mergeTurn,
   needsInitialReply,
 } from '@/lib/diagnosis-chat';
+import { mergeTranscript } from '@/lib/voice-dictation';
 import type { DiagnosisMessage, DiagnosisSession } from '@/types/home';
 
-const NAV_BAR_HEIGHT = 44;
+/** How often the relative message times refresh. */
+const CLOCK_TICK_MS = 60_000;
 
 function errorParts(error: unknown): { code: string; status: number } {
   return error instanceof ApiError ? { code: error.code, status: error.status } : { code: 'UNKNOWN', status: 0 };
@@ -58,12 +55,14 @@ export default function DiagnosisChat() {
   const sessionId = Array.isArray(id) ? id[0] : id;
   const { accessToken } = useAuth();
   const insets = useSafeAreaInsets();
+  const keyboardVisible = useKeyboardVisible();
   const listRef = useRef<FlatList<DiagnosisMessage>>(null);
 
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [loadError, setLoadError] = useState<string | null>(null);
   const [session, setSession] = useState<DiagnosisSession | null>(null);
   const [title, setTitle] = useState('Diagnosis');
+  const [modelNumber, setModelNumber] = useState<string | null>(null);
   const [messages, setMessages] = useState<DiagnosisMessage[]>([]);
 
   const [firstReply, setFirstReply] = useState<'idle' | 'pending' | 'failed'>('idle');
@@ -126,7 +125,10 @@ export default function DiagnosisChat() {
 
       if (loadedSession.applianceId) {
         getAppliance(accessToken, loadedSession.applianceId)
-          .then((appliance) => setTitle(appliance.brand))
+          .then((appliance) => {
+            setTitle(appliance.brand);
+            setModelNumber(appliance.modelNumber);
+          })
           .catch(() => undefined);
       }
       // Only a conversation still waiting for its first reply asks for one;
@@ -143,6 +145,20 @@ export default function DiagnosisChat() {
       );
     }
   }, [accessToken, generateFirstReply, sessionId]);
+
+  // Dictated words join the draft; like typing, they clear a stale send error.
+  const voice = useVoiceDictation(
+    useCallback((transcript: string) => {
+      setDraft((current) => mergeTranscript(current, transcript).text);
+      setSendError(null);
+    }, []),
+  );
+
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), CLOCK_TICK_MS);
+    return () => clearInterval(timer);
+  }, []);
 
   // Load once per session id. Token refreshes must not reload the chat.
   const loadedFor = useRef<string | null>(null);
@@ -191,74 +207,98 @@ export default function DiagnosisChat() {
     }
   }
 
-  const screenOptions = <Stack.Screen options={{ title }} />;
+  const screenOptions = <Stack.Screen options={{ title, headerShown: false }} />;
 
   if (loadState === 'loading') {
     return (
-      <View style={[styles.screen, styles.center]}>
+      <View className="flex-1 bg-background">
         {screenOptions}
-        <ActivityIndicator color={colors.brand} accessibilityLabel="Opening your diagnosis" />
+        <ChatHeader title={title} />
+        <View className="flex-1 items-center justify-center">
+          <ActivityIndicator color={colors.brand} accessibilityLabel="Opening your diagnosis" />
+        </View>
       </View>
     );
   }
 
   if (loadState === 'error' || !session) {
     return (
-      <SafeAreaView style={[styles.screen, styles.centerPadded]} edges={['bottom', 'left', 'right']}>
+      <View className="flex-1 bg-background">
         {screenOptions}
-        <FormMessage message={loadError ?? 'We could not open this diagnosis. Please try again.'} />
-        <View style={styles.loadRetry}>
+        <ChatHeader title={title} />
+        <View className="flex-1 justify-center gap-4 px-4" style={{ paddingBottom: insets.bottom }}>
+          <ChatErrorNotice message={loadError ?? 'We could not open this diagnosis. Please try again.'} />
           <AuthPrimaryButton label="Try again" onPress={() => void load()} />
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
   const open = session.status === 'OPEN';
   const awaitingFirstReply = needsInitialReply(messages);
   const canSend = open && !awaitingFirstReply && firstReply !== 'pending';
-  const sendDisabled = !canSend || sending || !draft.trim();
+  const meta = [modelNumber, session.errorCode].filter(Boolean).join(' · ');
+
+  /** While dictating, Send only stops listening so the text can be reviewed. */
+  function pressSend(): void {
+    if (voice.status !== 'idle') {
+      voice.stop();
+      return;
+    }
+    voice.clearError();
+    void send();
+  }
+
+  function pressMic(): void {
+    if (voice.status === 'idle') void voice.start();
+    else voice.stop();
+  }
 
   const footer = (
-    <View style={styles.footer}>
-      {firstReply === 'pending' ? (
-        <View style={styles.thinking} accessibilityLiveRegion="polite">
-          <ActivityIndicator size="small" color={colors.brand} />
-          <Text style={styles.thinkingText}>Fix-It is looking into your problem…</Text>
-        </View>
-      ) : null}
+    <View className="gap-3 pt-4">
+      {firstReply === 'pending' ? <Working label="Fix-It is looking into your problem…" /> : null}
       {firstReply === 'failed' && awaitingFirstReply ? (
-        <View style={styles.footerBlock}>
-          <FormMessage message={firstReplyError ?? 'The assistant could not answer right now.'} />
-          <ScanSecondaryButton label="Try again" icon="refresh" onPress={() => void generateFirstReply()} />
+        <View className="gap-3">
+          <ChatErrorNotice message={firstReplyError ?? 'The assistant could not answer right now.'} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Try again"
+            onPress={() => void generateFirstReply()}
+            className="h-11 flex-row items-center justify-center gap-2 rounded-pill border border-border-input bg-surface"
+            style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
+          >
+            <Ionicons name="refresh" size={18} color={colors.brand} />
+            <Text className="font-manrope-bold text-body text-brand">Try again</Text>
+          </Pressable>
         </View>
       ) : null}
-      {sending ? (
-        <View style={styles.thinking} accessibilityLiveRegion="polite">
-          <ActivityIndicator size="small" color={colors.brand} />
-          <Text style={styles.thinkingText}>Fix-It is thinking…</Text>
-        </View>
-      ) : null}
+      {sending ? <Working label="Fix-It is thinking…" /> : null}
     </View>
   );
 
   return (
-    <SafeAreaView style={styles.screen} edges={['bottom', 'left', 'right']}>
+    <View className="flex-1 bg-background" style={{ paddingLeft: insets.left, paddingRight: insets.right }}>
       {screenOptions}
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior="padding"
-        keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + NAV_BAR_HEIGHT : 0}
-      >
-        {isTechnicianRequired(session) ? <TechnicianRequiredBanner /> : null}
+      <ChatHeader title={title} meta={meta} state={getSessionState(session)} />
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+        {session.verdict === 'TECHNICIAN_REQUIRED' ? (
+          <TechnicianRequiredBanner open={isTechnicianRequired(session)} />
+        ) : null}
         <FlatList
           ref={listRef}
-          style={styles.flex}
+          className="flex-1"
           data={messages}
+          extraData={now}
           keyExtractor={(message) => message.id}
-          renderItem={({ item }) => <ChatMessage message={item} />}
-          contentContainerStyle={styles.list}
-          ItemSeparatorComponent={Separator}
+          renderItem={({ item, index }) => {
+            const grouped = isGroupedWithPrevious(messages, index);
+            return (
+              <View className={index === 0 ? '' : grouped ? 'pt-1.5' : 'pt-4'}>
+                <ChatMessage message={item} grouped={grouped} timestamp={formatMessageTime(item.createdAt, now)} />
+              </View>
+            );
+          }}
+          contentContainerClassName="p-4"
           ListFooterComponent={footer}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
@@ -266,113 +306,50 @@ export default function DiagnosisChat() {
         />
 
         {open ? (
-          <View style={styles.composer}>
-            {sendError ? (
-              <View style={styles.sendError}>
-                <FormMessage message={sendError} />
-              </View>
-            ) : null}
-            <View style={styles.composerRow}>
-              <TextInput
-                style={styles.input}
-                value={draft}
-                onChangeText={(value) => {
-                  setDraft(value);
-                  if (sendError) setSendError(null);
-                }}
-                placeholder={awaitingFirstReply ? 'Waiting for the first answer…' : 'Reply to Fix-It'}
-                placeholderTextColor={colors.muted}
-                selectionColor={colors.brand}
-                multiline
-                maxLength={MAX_CHAT_MESSAGE_LENGTH}
-                editable={canSend && !sending}
-                accessibilityLabel="Your message"
-              />
-              {/* Base styles must come from className in this NativeWind setup;
-                  `style` only carries the transient pressed state. */}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={sendError ? 'Retry sending message' : 'Send message'}
-                accessibilityState={{ disabled: sendDisabled, busy: sending }}
-                disabled={sendDisabled}
-                onPress={() => void send()}
-                hitSlop={6}
-                className={`h-[46px] w-[46px] items-center justify-center rounded-full bg-brand ${
-                  sendDisabled && !sending ? 'opacity-40' : ''
-                }`}
-                style={({ pressed }) => (pressed && !sendDisabled ? styles.sendPressed : undefined)}
-              >
-                {sending ? (
-                  <ActivityIndicator size="small" color={colors.white} />
-                ) : sendError ? (
-                  <Ionicons name="refresh" size={20} color={colors.white} />
-                ) : (
-                  // The paper-plane glyph sits slightly left of centre; nudge it.
-                  <Ionicons name="send" size={18} color={colors.white} style={styles.sendIcon} />
-                )}
-              </Pressable>
-            </View>
-          </View>
+          <ChatComposer
+            draft={draft}
+            onChangeText={(value) => {
+              setDraft(value);
+              if (sendError) setSendError(null);
+              if (voice.error) voice.clearError();
+            }}
+            placeholder={awaitingFirstReply ? 'Waiting for the first answer…' : 'Type or speak your issue…'}
+            editable={canSend && !sending}
+            canSend={canSend}
+            sending={sending}
+            sendError={sendError}
+            onSend={pressSend}
+            dictation={voice.status}
+            partial={voice.partial}
+            voiceError={voice.error}
+            voiceAvailable={voice.available}
+            onMicPress={pressMic}
+            onOpenSettings={voice.openSettings}
+            paddingBottom={keyboardVisible ? 8 : Math.max(insets.bottom, 12)}
+          />
         ) : (
-          <View style={styles.closed}>
-            <Text style={styles.closedText}>This diagnosis is closed. Start a new one from the home screen.</Text>
+          <View
+            className="flex-row items-center justify-center gap-2 border-t border-border bg-surface px-6 pt-4"
+            style={{ paddingBottom: Math.max(insets.bottom, 16) }}
+          >
+            <Ionicons name="lock-closed-outline" size={18} color={colors.textSecondary} />
+            <Text className="shrink text-center font-manrope-medium text-body-sm text-secondary">
+              This diagnosis is closed. Start a new one from the home screen.
+            </Text>
           </View>
         )}
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </View>
   );
 }
 
-function Separator() {
-  return <View style={styles.separator} />;
+/** The assistant is working on a reply. */
+function Working({ label }: { label: string }) {
+  return (
+    <View className="flex-row items-center gap-2" accessibilityLiveRegion="polite">
+      <FixitAvatar />
+      <Text className="shrink font-manrope-medium text-body-sm text-secondary">{label}</Text>
+      <ActivityIndicator size="small" color={colors.brand} />
+    </View>
+  );
 }
-
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  flex: { flex: 1 },
-  center: { alignItems: 'center', justifyContent: 'center' },
-  centerPadded: { justifyContent: 'center', paddingHorizontal: spacing.screen },
-  loadRetry: { marginTop: spacing.xl },
-  list: { paddingHorizontal: spacing.screen, paddingTop: spacing.lg, paddingBottom: spacing.xl },
-  separator: { height: spacing.xl },
-  footer: { marginTop: spacing.xl, gap: spacing.md },
-  footerBlock: { gap: spacing.md },
-  thinking: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  thinkingText: { fontFamily: fontFamily.medium, fontSize: 14, lineHeight: 20, color: colors.secondary },
-  composer: {
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    backgroundColor: colors.surface,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.md,
-  },
-  sendError: { marginBottom: spacing.md },
-  composerRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm },
-  input: {
-    flex: 1,
-    minHeight: 46,
-    maxHeight: 140,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    backgroundColor: colors.background,
-    paddingHorizontal: spacing.lg,
-    paddingTop: 12,
-    paddingBottom: 12,
-    fontFamily: fontFamily.medium,
-    fontSize: 15,
-    lineHeight: 21,
-    color: colors.heading,
-  },
-  sendPressed: { backgroundColor: colors.brandPressed },
-  sendIcon: { marginLeft: 3 },
-  closed: {
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    backgroundColor: colors.surface,
-    paddingHorizontal: spacing.screen,
-    paddingVertical: spacing.lg,
-  },
-  closedText: { fontFamily: fontFamily.medium, fontSize: 14, lineHeight: 20, color: colors.secondary, textAlign: 'center' },
-});

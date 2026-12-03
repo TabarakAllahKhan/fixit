@@ -1,24 +1,47 @@
-import { memo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { memo, type PropsWithChildren } from 'react';
+import { Pressable, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { openBrowserAsync } from 'expo-web-browser';
+import { FixitAvatar } from '@/components/diagnosis/FixitAvatar';
 import { UserAvatar } from '@/components/profile/UserAvatar';
-import { colors, fontFamily, spacing } from '@/constants/theme';
-import { assistantDetails, outcomeLabel } from '@/lib/diagnosis-chat';
+import { colors, radius, spacing } from '@/constants/theme';
+import { assistantDetails, compatibilityLabel, outcomeLabel } from '@/lib/diagnosis-chat';
+import type { PartCandidate } from '@/types/diagnosis';
 import type { DiagnosisMessage } from '@/types/home';
 
+interface Props {
+  message: DiagnosisMessage;
+  /** Relative time shown in the sender row. */
+  timestamp: string;
+  /** Follows a message from the same sender: no sender row. */
+  grouped?: boolean;
+}
+
 /**
- * One persisted conversation message. The user's messages sit on the right in
- * the brand colour; the assistant's answers read like a technician's notes,
- * with any suggested checks as a numbered list and safety responses flagged.
+ * One persisted conversation message (Penpot "Diagnosis Chat"): the sender row
+ * sits above the bubbles. A single assistant answer splits into stacked bubbles
+ * for its text, safe checks and replacement parts; safety responses are flagged.
  */
-export const ChatMessage = memo(function ChatMessage({ message }: { message: DiagnosisMessage }) {
+export const ChatMessage = memo(function ChatMessage({ message, timestamp, grouped = false }: Props) {
   if (message.role === 'USER') {
     return (
-      <View style={styles.userRow}>
-        <View style={styles.userBubble} accessibilityLabel={`You: ${message.content}`}>
-          <Text style={styles.userText}>{message.content}</Text>
+      <View className="items-end gap-2">
+        {grouped ? null : (
+          <View className="flex-row items-center gap-2">
+            <Text className="font-manrope-medium text-tab-label text-secondary">{timestamp}</Text>
+            <Text className="font-manrope-bold text-caption text-primary">You</Text>
+            <UserAvatar variant="chat" />
+          </View>
+        )}
+        <View className="w-full items-end px-9">
+          <View
+            className="bg-brand"
+            style={[bubbleShape, { maxWidth: '82%' }]}
+            accessibilityLabel={`You: ${message.content}`}
+          >
+            <Text className="font-manrope-medium text-chat text-on-brand">{message.content}</Text>
+          </View>
         </View>
-        <UserAvatar variant="chat" />
       </View>
     );
   }
@@ -27,95 +50,112 @@ export const ChatMessage = memo(function ChatMessage({ message }: { message: Dia
   const stage = outcomeLabel(details.outcome);
 
   return (
-    <View style={styles.assistant}>
-      <View style={styles.assistantHeader}>
-        <Ionicons name="construct-outline" size={14} color={colors.brand} />
-        <Text style={styles.assistantName}>Fix-It</Text>
-        {stage && !details.safety ? <Text style={styles.stage}>· {stage}</Text> : null}
-      </View>
-
-      {details.safety ? (
-        <View style={styles.safety} accessibilityRole="alert">
-          <Ionicons name="warning-outline" size={16} color={colors.bannerAmber} />
-          <Text style={styles.safetyTitle}>Safety first</Text>
-        </View>
-      ) : null}
-
-      <Text style={styles.assistantText}>{message.content}</Text>
-
-      {details.troubleshootingSteps.length > 0 ? (
-        <View style={styles.steps}>
-          <Text style={styles.stepsTitle}>Things you can safely check</Text>
-          {details.troubleshootingSteps.map((step, index) => (
-            <View key={`${index}-${step}`} style={styles.step}>
-              <Text style={styles.stepNumber}>{index + 1}</Text>
-              <Text style={styles.stepText}>{step}</Text>
+    <View className="gap-2">
+      {grouped ? null : (
+        <View className="flex-row flex-wrap items-center gap-2">
+          <FixitAvatar />
+          <Text className="font-manrope-bold text-caption text-primary">Fixit AI</Text>
+          <Text className="font-manrope-medium text-tab-label text-secondary">{timestamp}</Text>
+          {stage && !details.safety ? (
+            <View className="rounded-pill bg-brand-soft px-2 py-0.5">
+              <Text className="font-manrope-semibold text-tab-label text-brand">{stage}</Text>
             </View>
-          ))}
+          ) : null}
         </View>
-      ) : null}
+      )}
+
+      <View className="gap-1.5 pl-9">
+        <Bubble>
+          {details.safety ? (
+            <View
+              accessibilityRole="alert"
+              className="flex-row items-center gap-1.5 self-start rounded-pill bg-warning-soft py-1 pl-2 pr-3"
+            >
+              <Ionicons name="warning-outline" size={16} color={colors.textPrimary} />
+              <Text className="font-manrope-bold text-caption text-primary">Safety first</Text>
+            </View>
+          ) : null}
+          <Text className="font-manrope-medium text-chat text-primary">{message.content}</Text>
+        </Bubble>
+
+        {details.troubleshootingSteps.length > 0 ? (
+          <Bubble>
+            <Text className="font-manrope-bold text-body-sm text-primary">Things you can safely check</Text>
+            {details.troubleshootingSteps.map((step, index) => (
+              <View key={`${index}-${step}`} className="flex-row gap-3">
+                <View className="h-6 w-6 items-center justify-center rounded-pill bg-brand-soft">
+                  <Text className="font-manrope-bold text-caption text-brand">{index + 1}</Text>
+                </View>
+                <Text className="min-w-0 flex-1 font-manrope-medium text-body text-primary">{step}</Text>
+              </View>
+            ))}
+          </Bubble>
+        ) : null}
+
+        {details.parts ? (
+          <Bubble>
+            <Text className="font-manrope-bold text-body-sm text-primary">
+              {details.parts.length === 1 ? 'Possible replacement part' : 'Possible replacement parts'}
+            </Text>
+            {details.parts.map((part, index) => (
+              <Part key={`${index}-${part.partName}`} part={part} />
+            ))}
+            {details.partsNote ? (
+              <Text className="font-manrope-medium text-body-sm text-secondary">{details.partsNote}</Text>
+            ) : null}
+          </Bubble>
+        ) : null}
+      </View>
     </View>
   );
 });
 
-const styles = StyleSheet.create({
-  userRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    alignItems: 'flex-end',
-    gap: spacing.sm,
-    paddingLeft: spacing.xxxl,
-  },
-  userBubble: {
-    flexShrink: 1,
-    borderRadius: 16,
-    borderBottomRightRadius: 4,
-    backgroundColor: colors.brand,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-  },
-  userText: { fontFamily: fontFamily.medium, fontSize: 15, lineHeight: 22, color: colors.white },
-  assistant: {
-    paddingRight: spacing.lg,
-    gap: spacing.sm,
-  },
-  assistantHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  assistantName: { fontFamily: fontFamily.semiBold, fontSize: 13, lineHeight: 18, color: colors.brand },
-  stage: { fontFamily: fontFamily.medium, fontSize: 13, lineHeight: 18, color: colors.secondary },
-  assistantText: { fontFamily: fontFamily.regular, fontSize: 15, lineHeight: 23, color: colors.heading },
-  safety: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    alignSelf: 'flex-start',
-    borderRadius: 10,
-    backgroundColor: colors.bannerAmberSoft,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-  },
-  safetyTitle: { fontFamily: fontFamily.semiBold, fontSize: 13, lineHeight: 18, color: colors.heading },
-  steps: {
-    marginTop: spacing.xs,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    padding: spacing.lg,
-    gap: spacing.md,
-  },
-  stepsTitle: { fontFamily: fontFamily.semiBold, fontSize: 14, lineHeight: 20, color: colors.heading },
-  step: { flexDirection: 'row', gap: spacing.md },
-  stepNumber: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    overflow: 'hidden',
-    textAlign: 'center',
-    fontFamily: fontFamily.bold,
-    fontSize: 12,
-    lineHeight: 22,
-    color: colors.brand,
-    backgroundColor: colors.brandSoft,
-  },
-  stepText: { flex: 1, fontFamily: fontFamily.regular, fontSize: 14, lineHeight: 21, color: colors.heading },
-});
+/**
+ * Radius and padding are plain styles: they were reported square on an Android
+ * device when set through className.
+ */
+const bubbleShape = {
+  borderRadius: radius.bubble,
+  paddingHorizontal: spacing.lg,
+  paddingVertical: spacing.md,
+} as const;
+
+function Bubble({ children }: PropsWithChildren) {
+  return (
+    <View className="gap-3 border border-border bg-surface" style={[bubbleShape, { width: '82%' }]}>
+      {children}
+    </View>
+  );
+}
+
+function Part({ part }: { part: PartCandidate }) {
+  const origin = [part.partNumber ? `Part no. ${part.partNumber}` : '', part.sourceName].filter(Boolean).join(' · ');
+  const { url } = part;
+
+  return (
+    <View className="gap-2">
+      <Text className="font-manrope-bold text-chat text-primary">{part.partName}</Text>
+      {origin ? <Text className="font-manrope-medium text-caption text-secondary">{origin}</Text> : null}
+      <View
+        className={`self-start rounded-pill px-2 py-0.5 ${
+          part.compatibility === 'VERIFIED' ? 'bg-brand-soft' : 'bg-warning-soft'
+        }`}
+      >
+        <Text className="font-manrope-bold text-tab-label text-primary">{compatibilityLabel(part.compatibility)}</Text>
+      </View>
+      {part.reason ? <Text className="font-manrope-medium text-body-sm text-secondary">{part.reason}</Text> : null}
+      {url ? (
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel={`View source for ${part.partName}`}
+          onPress={() => void openBrowserAsync(url).catch(() => undefined)}
+          className="h-11 flex-row items-center justify-center gap-2 rounded-pill border border-border-input"
+          style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
+        >
+          <Text className="font-manrope-bold text-body text-brand">View source</Text>
+          <Ionicons name="open-outline" size={18} color={colors.brand} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}

@@ -3,6 +3,9 @@ import {
   assistantDetails,
   chatErrorMessage,
   chatMessageError,
+  compatibilityLabel,
+  formatMessageTime,
+  isGroupedWithPrevious,
   mergeMessages,
   mergeTurn,
   needsInitialReply,
@@ -74,6 +77,66 @@ describe('assistantDetails', () => {
   it('ignores USER messages and malformed metadata', () => {
     expect(assistantDetails(initial).outcome).toBeNull();
     expect(assistantDetails(message('06', 'ASSISTANT', 'x', { progress: { outcome: 'MADE_UP' } })).outcome).toBeNull();
+  });
+});
+
+describe('replacement parts', () => {
+  const candidate = {
+    partName: 'Drain pump',
+    sourceName: 'Example Parts',
+    url: 'https://example.com/pump',
+    compatibility: 'POSSIBLE_MATCH',
+    reason: 'Check your label.',
+    partNumber: 'AB-1',
+  };
+  const withParts = (parts: unknown, extra: Record<string, unknown> = {}) =>
+    assistantDetails(
+      message('07', 'ASSISTANT', 'x', {
+        progress: { status: 'OPEN', verdict: 'NEEDS_PART', outcome: 'NEEDS_PART' },
+        parts,
+        ...extra,
+      }),
+    );
+
+  it('reads candidates and the backend note', () => {
+    const details = withParts({ note: 'Unverified lookup.', candidates: [candidate] });
+    expect(details.parts).toEqual([candidate]);
+    expect(details.partsNote).toBe('Unverified lookup.');
+  });
+
+  it('drops non-web links and treats unrecognised compatibility as unknown', () => {
+    const details = withParts({ note: '', candidates: [{ ...candidate, url: 'javascript:alert(1)', compatibility: 'SURE' }] });
+    expect(details.parts?.[0]).toMatchObject({ url: null, compatibility: 'UNKNOWN' });
+  });
+
+  it('shows nothing for empty or malformed candidates, or next to a safety response', () => {
+    expect(withParts({ note: 'none', candidates: [] }).parts).toBeUndefined();
+    expect(withParts({ candidates: [null, { sourceName: 'x' }] }).parts).toBeUndefined();
+    expect(withParts({ candidates: [candidate] }, { safety: { categories: ['GAS'] } }).parts).toBeUndefined();
+  });
+
+  it('never calls an unverified part a match', () => {
+    expect(compatibilityLabel('POSSIBLE_MATCH')).toMatch(/not verified/);
+    expect(compatibilityLabel('UNKNOWN')).toMatch(/unknown/);
+  });
+});
+
+describe('message grouping and time', () => {
+  it('groups only consecutive messages from the same sender', () => {
+    const list = [initial, reply, message('08', 'ASSISTANT', 'x')];
+    expect([0, 1, 2].map((index) => isGroupedWithPrevious(list, index))).toEqual([false, false, true]);
+  });
+
+  it('formats relative times, clamping clock skew', () => {
+    const now = new Date(2026, 11, 3, 15, 0, 0).getTime();
+    const ago = (ms: number) => formatMessageTime(new Date(now - ms).toISOString(), now);
+    expect(ago(-5000)).toBe('Just now');
+    expect(ago(30_000)).toBe('Just now');
+    expect(ago(6 * 60_000)).toBe('6 min ago');
+    expect(ago(3 * 3_600_000)).toBe('3 hr ago');
+    expect(ago(20 * 3_600_000)).toBe('Yesterday');
+    expect(ago(72 * 3_600_000)).not.toMatch(/ago|Yesterday|Just/);
+    expect(formatMessageTime('not a date', now)).toBe('');
   });
 });
 

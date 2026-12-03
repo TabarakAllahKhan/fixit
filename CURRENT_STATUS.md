@@ -9,23 +9,18 @@ rather than appending; history lives in Git. Do not trust this file blindly: che
 ## 1. Git state
 
 - Branch `feat/backend-setup` (upstream `origin/feat/backend-setup`, the only remote branch).
-- `origin` = `9a6bda4` (pushed 2026-12-02). Local `HEAD` = `14c0153` (committed by the user 2026-12-03),
-  one ahead, **not pushed**.
-- Uncommitted, nothing staged:
-  - the commit-hash updates to this file and `PROJECT_PLAN.md`;
-  - local-only files that must **never be committed with project work**: `.claude/settings.json`,
-    `app.json` (placeholder `android.package` and web `bundler`) and `fixit-backend/.gitignore` (`flow-docs/`).
+- `21277ae` is on `origin` (fetched and checked 2026-12-03).
+- Uncommitted: 29 files (chat + voice 2a, intake keyboard fix 2b, EAS setup, docs). The user asked for all of
+  them in one commit; the assistant's attempt was blocked by Claude Code's permission check.
+- They include files earlier kept local: `.claude/settings.json`, `fixit-backend/.gitignore` (`flow-docs/`)
+  and the `app.json` `android.package`, web `bundler` and EAS entries.
 
 | Commit | Milestone |
 | --- | --- |
-| `14c0153` | Not pushed. Profile + Change Password, device-only profile photo, 401 retry fix, dock and empty-state change, docs |
+| `21277ae` | Pushed. Docs: profile commit hash |
+| `14c0153` | Pushed. Profile + Change Password, device-only profile photo, 401 retry fix, dock and empty-state change, docs |
 | `9a6bda4` | Pushed. Phase 3.3 appliance details + history, device-test refinements, and Home Rev 3 (shared files, so one commit) |
-| `89deb34` | Pushed. Docs: commit hashes |
-| `9f9a19e` | Pushed. Auth redesign, token sync (`primary` → `brand`), docs audit |
-| `58af8f7` | Pushed. Logo rev 5 (eye blink), regenerated native icons |
-| `10e60e9` | Pushed. Logo V2 rev 4.1, brand SVGs, SVG/Reanimated logo |
-| `0f6d864` | Phase 3.1: Home grids and appliance delete with full history |
-| `ba589e9` / `5a12e03` / `3b99c41` | Claude workflow + Penpot skill / Phase 3 sticker OCR + chat / Phase 2E category removed |
+| older | See `git log` and the phase table in `PROJECT_PLAN.md` |
 
 ## 2. What exists now (frontend)
 
@@ -101,6 +96,40 @@ sessions (`useDiagnosisHistory`, `GET /diagnosis`, 50 max); its own page design 
 - Device: the user saw the sheet buttons clipped by Android's navigation bar; the padding fix is **not yet
   confirmed on a device**.
 
+## 2a. Diagnosis Chat + voice-to-text (2026-12-03)
+
+**Approvals (2026-12-03, Penpot page `Diagnosis Chat`):** `Chat — 01`, `01b`, `02`, `03`, `04` (errors,
+over-limit, keyboard; variants 04/04b/04c). After approval the user asked for one change on `02` (Send is
+active whenever text is present), made in Penpot. `03b` matches the open-session banner behaviour; `05` is the
+states and motion reference, followed for the waiting/error states. The mic listening pulse was requested by the
+user; it is **not yet listed** among the approved loops in `CLAUDE.md` section 4.
+
+- Screen `diagnose/[id].tsx`: own app bar (`headerShown: false`), sender rows above bubbles, one assistant
+  answer split into text / safe checks / parts bubbles (6px), banner for `TECHNICIAN_REQUIRED` including closed
+  sessions, closed footer, `ChatComposer`. `load`, `generateFirstReply` and `send` are unchanged.
+- Parts: `assistantDetails` now reads `metadata.parts` (http(s) links only, hidden on safety replies).
+- No `maxLength` on the input any more: text is never cut; over 4,000 shows a counter and disables Send.
+- Voice: `lib/voice-dictation.ts`, `hooks/useVoiceDictation.ts`, `diagnosis/MicButton.tsx`. `en-US`,
+  interim results, on-device on Android when the model is installed, Send during listening only stops.
+  The module is loaded optionally, so an older build opens the chat and shows "not available" on mic tap.
+- `expo-speech-recognition` ^58.1.2; `app.json` plugin with both permission descriptions.
+- Tokens: `radius.bubble` 20, `chatType` 15/22, `micMotion`.
+- Verified: `tsc`, `expo lint`, Vitest 141/141 (16 files), Android `expo export`, resolved config has
+  `RECORD_AUDIO`. **Not run:** emulator, device, real speech recognition, iOS, TalkBack.
+- Later fixes after the user's phone check: explicit bubble and composer radii (composer 24), voice notices
+  clear after 5 s, muted mic when the module is missing. **Not confirmed on a device.**
+- EAS is set up: `eas.json` (`development` profile, internal APK) and `expo-dev-client`. Build with
+  `npx eas-cli@latest build --profile development --platform android`.
+
+## 2b. Intake keyboard avoidance (2026-12-03)
+
+- `DiagnosisIntakeForm` and `SavedApplianceIntake` use `hooks/useKeyboardScroll.ts`: `KeyboardAvoidingView`
+  (`height` on Android, `padding` on iOS) with a measured `keyboardVerticalOffset`, scroll to the end while the
+  problem field has focus, extra bottom padding, and no drag-to-dismiss on Android.
+- **The user tested it on a physical Android phone and confirmed it is fixed.** Which of the two forms was
+  tried is not recorded. iOS not run.
+- Verified: `tsc`, `expo lint`, Vitest.
+
 ## 3. Rules that bite (details in `CLAUDE.md`)
 
 - No appliance category anywhere. UI is designed in Penpot first and needs `approved` before code.
@@ -140,8 +169,10 @@ drift and no seed run. Throwaway accounts there: `ocrcheck_…` (2 test diagnose
 - **Add appliance:** with `+ Add` removed there is no clear way to add a new appliance from Saved Appliances
   (the intake and scan flows still create one). Decision needed.
 - **iOS:** still uses the template `assets/expo.icon`, not the Fixit logo.
-- **Chat:** does not show parts, research citations or confirm/complete actions (backend supports them);
-  back from the chat returns to the previous stack screen.
+- **Chat:** does not show research citations or confirm/complete actions (backend supports them); back
+  from the chat returns to the previous stack screen.
+- **FormMessage contrast:** auth and other screens still use `error` text on `error-soft`, below AA. The chat
+  uses its own `ChatErrorNotice` with `error-strong`.
 - **Safety gate:** escalated two ordinary test messages (kettle cut-out, fridge frost); may be over-cautious.
 - **OCR:** accuracy measured on one real photo; Tesseract data downloads from jsDelivr on first use;
   `sharp` not run on Linux.
@@ -155,10 +186,11 @@ drift and no seed run. Throwaway accounts there: `ocrcheck_…` (2 test diagnose
 
 ## 8. Next action
 
+0. Commit the 29 files (section 1), then push when asked. Confirm chat layout and voice dictation on the phone.
+
 1. The user will give further password-related guidelines; wait for them before more password changes.
 2. Device-test Profile, both sheets (3-button navigation), swipe to dismiss, the photo picker and account
    switching, the Home and chat avatars, and Change Password on a throwaway account.
-3. Commit these doc updates and push when the user asks.
 4. Run Phase 3.3, Home Rev 3, the new dock and the empty state (blink + float) on a device. The empty state
    needs an account with no saved appliances.
 5. Run `npm run test:db` (needs approval) to prove `updatedAt` stamping.

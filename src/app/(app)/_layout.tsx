@@ -22,7 +22,8 @@ export default function AppLayout() {
       <Stack.Screen name="appliances/[id]/index" options={{ headerShown: false }} />
       <Stack.Screen name="appliances/[id]/history" options={{ headerShown: false }} />
       <Stack.Screen name="diagnose/new" options={{ title: 'Describe the problem' }} />
-      <Stack.Screen name="diagnose/[id]" options={{ title: 'Diagnosis' }} />
+      {/* Draws its own app bar (Penpot "Diagnosis Chat"). */}
+      <Stack.Screen name="diagnose/[id]" options={{ title: 'Diagnosis', headerShown: false }} />
     </Stack>
   );
 }

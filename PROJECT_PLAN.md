@@ -265,9 +265,9 @@ decision, not a repeat of the same confirmation challenge.
 
 ## 10. Deferred features and future direction
 
-- Richer chat presentation: parts, research evidence, citations, and the
+- Richer chat presentation: research evidence, citations, and the
   fix-confirmation / completion actions (the chat shows messages,
-  troubleshooting steps and safety notices today).
+  troubleshooting steps, replacement-part candidates and safety notices today).
 - Human review of manufacturer-domain mappings before production use.
 - Production knowledge promotion and review audit records.
 - Distributed rate limiting, streaming responses.
@@ -287,8 +287,9 @@ decision, not a repeat of the same confirmation challenge.
 | — | ↳ Brand logo V2 (Penpot Brand Assets), SVG + Reanimated logo replacing Lottie, icons and splash | Rev 4.1 committed and pushed (`10e60e9`); rev 5 + blink approved, committed and pushed (`58af8f7`) |
 | — | ↳ Design-token sync (`theme.ts` ↔ `tailwind.config.js`), `primary` → `brand` migration | Committed and pushed (`9f9a19e`) |
 | — | ↳ Auth: Welcome screen + shared Login/Signup screen with in-place tab switch and motion spec | Penpot boards 01–05 approved; committed and pushed (`9f9a19e`); lint/typecheck pass; user-tested on a physical device |
-| — | ↳ Profile + Change Password, device-only profile photo (also on Home and chat) | Penpot `Profile` page approved 2026-12-03; implemented, committed `14c0153` (not pushed); lint/typecheck/tests pass; not device-verified |
-| — | ↳ Remaining screens: Diagnoses tab, diagnosis intake, scan, chat, appliances follow-ups | Planned (each needs its own Penpot design + `approved`) |
+| — | ↳ Profile + Change Password, device-only profile photo (also on Home and chat) | Penpot `Profile` page approved 2026-12-03; implemented, committed `14c0153` (pushed); lint/typecheck/tests pass; not device-verified |
+| — | ↳ Remaining screens: Diagnoses tab, diagnosis intake, scan, appliances follow-ups | Planned (each needs its own Penpot design + `approved`) |
+| — | ↳ Diagnosis chat redesign + voice-to-text dictation (`en-US`, review before Send, never auto-sends; `expo-speech-recognition`, needs a new development build) | Penpot `Diagnosis Chat` page approved 2026-12-03; implemented with the intake keyboard fix, uncommitted; lint/typecheck/tests/Android export pass; intake keyboard fix user-verified on an Android phone, voice and chat layout not yet confirmed |
 | 3.3 | Appliance details + per-appliance diagnosis history (§12) | Plan and Penpot boards approved 2026-12-02. Implemented, committed `9a6bda4` (with Home Rev 3, pushed 2026-12-02): `GET /diagnosis` `applianceId` + `sort=updated`, Details, History, saved-appliance intake, `TECHNICIAN_REQUIRED` chat banner, Delete appliance. DB-free checks pass; emulator and `test:db` not run |
 | 4 | Backend contract freeze, local HTTP verification, final backend checkpoint | Planned |
 | — | Release readiness: physical-device (Android + iOS) testing, iOS icon, auth/UI tests, `expo-doctor`, dependency advisories | Planned (no phase number assigned yet) |

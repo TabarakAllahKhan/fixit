@@ -70,8 +70,24 @@ export interface DiagnosisProgress {
   followUpQuestion?: string;
 }
 
+export type PartCompatibility = 'VERIFIED' | 'POSSIBLE_MATCH' | 'UNKNOWN';
+
+/** One replacement-part candidate the backend attached to an assistant turn. */
+export interface PartCandidate {
+  partName: string;
+  sourceName: string;
+  /** Only http(s) links are kept; anything else is dropped. */
+  url: string | null;
+  compatibility: PartCompatibility;
+  reason: string;
+  partNumber: string | null;
+}
+
 /** Display-relevant parts of a persisted assistant message's metadata. */
 export interface AssistantTurnDetails {
+  /** Present only when the backend returned candidates; never with safety. */
+  parts?: PartCandidate[];
+  partsNote?: string;
   outcome: DiagnosisOutcome | null;
   /** AI-proposed, backend safety-checked steps; never approved knowledge. */
   troubleshootingSteps: string[];

@@ -236,6 +236,10 @@ export const radius = {
   dock: 28,
   /** Small icon badge on Home cards; Tailwind `rounded-badge`. */
   badge: 10,
+  /** Chat message bubbles (Penpot "Diagnosis Chat"); Tailwind `rounded-bubble`. */
+  bubble: 20,
+  /** Chat composer input; Tailwind `rounded-composer`. */
+  composer: 24,
   pill: 999,
 } as const;
 
@@ -253,6 +257,19 @@ export const homeType = {
   username: { fontSize: 20, lineHeight: 25 },
   heroTitle: { fontSize: 22, lineHeight: 28 },
   heroTitleCompact: { fontSize: 20, lineHeight: 24 },
+} as const;
+
+/** Chat message text (Penpot "Diagnosis Chat"); Tailwind `text-chat`. */
+export const chatType = { fontSize: 15, lineHeight: 22 } as const;
+
+/**
+ * Listening pulse on the chat mic (Penpot "Chat — 05 States & motion reference"):
+ * a lime ring grows to `scaleTo` while fading out, only while listening. UI thread;
+ * under reduced motion the ring rests at `rest`.
+ */
+export const micMotion = {
+  pulse: { duration: 1200, scaleTo: 1.35, opacityFrom: 0.5 },
+  rest: { scale: 1.18, opacity: 0.5 },
 } as const;
 
 /**

@@ -17,6 +17,7 @@ import { FormMessage } from '@/components/auth/FormMessage';
 import { ReadingSuggestions } from '@/components/diagnosis/ReadingSuggestions';
 import { colors, fontFamily, spacing } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useKeyboardScroll } from '@/hooks/useKeyboardScroll';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { createDiagnosisSession } from '@/lib/diagnosis-api';
 import {
@@ -49,6 +50,8 @@ export function DiagnosisIntakeForm({ initialValues }: Props) {
   const modelRef = useRef<TextInputInstance>(null);
   const errorCodeRef = useRef<TextInputInstance>(null);
   const symptomRef = useRef<TextInputInstance>(null);
+  const { containerRef, scrollRef, offset, measureOffset, keyboardVisible, scrollToField, onFieldFocus, onFieldBlur } =
+    useKeyboardScroll();
 
   const [brand, setBrand] = useState(initialValues?.brand ?? '');
   const [modelNumber, setModelNumber] = useState(initialValues?.modelNumber ?? '');
@@ -104,146 +107,153 @@ export function DiagnosisIntakeForm({ initialValues }: Props) {
 
   return (
     <SafeAreaView style={styles.safe} edges={['bottom', 'left', 'right']}>
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'android' ? 'padding' : undefined}
-      >
-        <ScrollView
+      <View ref={containerRef} style={styles.flex} onLayout={measureOffset} collapsable={false}>
+        <KeyboardAvoidingView
           style={styles.flex}
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
-          showsVerticalScrollIndicator={false}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={offset}
         >
-          <Text style={styles.eyebrow}>NEW DIAGNOSIS</Text>
-          <Text style={styles.title}>What needs fixing?</Text>
-          <Text style={styles.description}>
-            {fromSticker
-              ? 'Check what we read from your sticker, then tell us what the appliance is doing.'
-              : 'Tell us about the appliance and what it is doing. Any household appliance works.'}
-          </Text>
-          {fromSticker && initialValues?.scanNote ? (
-            <Text style={styles.scanNote}>{initialValues.scanNote}</Text>
-          ) : null}
+          <ScrollView
+            ref={scrollRef}
+            style={styles.flex}
+            contentContainerStyle={[styles.content, keyboardVisible && styles.contentKeyboard]}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'none'}
+            onLayout={scrollToField}
+            onContentSizeChange={scrollToField}
+            showsVerticalScrollIndicator={false}
+          >
+            <Text style={styles.eyebrow}>NEW DIAGNOSIS</Text>
+            <Text style={styles.title}>What needs fixing?</Text>
+            <Text style={styles.description}>
+              {fromSticker
+                ? 'Check what we read from your sticker, then tell us what the appliance is doing.'
+                : 'Tell us about the appliance and what it is doing. Any household appliance works.'}
+            </Text>
+            {fromSticker && initialValues?.scanNote ? (
+              <Text style={styles.scanNote}>{initialValues.scanNote}</Text>
+            ) : null}
 
-          <View style={styles.fields}>
-            <View style={styles.fieldGroup}>
-              <AuthTextField
-                label="Brand"
-                error={errors.brand}
-                hint={brandFromSticker ? 'Read from your sticker. Please check it.' : null}
-                placeholder="e.g. Samsung, Philips, Dyson"
-                value={brand}
-                onChangeText={(value) => {
-                  setBrand(value);
-                  clearError('brand');
-                }}
-                maxLength={DIAGNOSIS_LIMITS.brand}
-                autoCapitalize="words"
-                autoCorrect={false}
-                textContentType="organizationName"
-                returnKeyType="next"
-                editable={!submitting}
-                onSubmitEditing={() => modelRef.current?.focus()}
-              />
-              <ReadingSuggestions
-                fieldLabel="brand"
-                suggestions={brandSuggestions}
-                value={brand}
-                disabled={submitting}
-                onSelect={(value) => {
-                  setBrand(value);
-                  clearError('brand');
-                }}
-              />
-            </View>
+            <View style={styles.fields}>
+              <View style={styles.fieldGroup}>
+                <AuthTextField
+                  label="Brand"
+                  error={errors.brand}
+                  hint={brandFromSticker ? 'Read from your sticker. Please check it.' : null}
+                  placeholder="e.g. Samsung, Philips, Dyson"
+                  value={brand}
+                  onChangeText={(value) => {
+                    setBrand(value);
+                    clearError('brand');
+                  }}
+                  maxLength={DIAGNOSIS_LIMITS.brand}
+                  autoCapitalize="words"
+                  autoCorrect={false}
+                  textContentType="organizationName"
+                  returnKeyType="next"
+                  editable={!submitting}
+                  onSubmitEditing={() => modelRef.current?.focus()}
+                />
+                <ReadingSuggestions
+                  fieldLabel="brand"
+                  suggestions={brandSuggestions}
+                  value={brand}
+                  disabled={submitting}
+                  onSelect={(value) => {
+                    setBrand(value);
+                    clearError('brand');
+                  }}
+                />
+              </View>
 
-            <View style={styles.fieldGroup}>
+              <View style={styles.fieldGroup}>
+                <AuthTextField
+                  ref={modelRef}
+                  label="Model number (optional)"
+                  error={errors.modelNumber}
+                  hint={
+                    modelFromSticker
+                      ? 'Read from your sticker. Please check every character.'
+                      : 'Find it on the sticker inside the door or on the back'
+                  }
+                  placeholder="e.g. WW80T3040WW"
+                  value={modelNumber}
+                  onChangeText={(value) => {
+                    setModelNumber(value);
+                    clearError('modelNumber');
+                  }}
+                  maxLength={DIAGNOSIS_LIMITS.modelNumber}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  returnKeyType="next"
+                  editable={!submitting}
+                  onSubmitEditing={() => errorCodeRef.current?.focus()}
+                />
+                <ReadingSuggestions
+                  fieldLabel="model number"
+                  suggestions={modelSuggestions}
+                  value={modelNumber}
+                  disabled={submitting}
+                  onSelect={(value) => {
+                    setModelNumber(value);
+                    clearError('modelNumber');
+                  }}
+                />
+              </View>
+
               <AuthTextField
-                ref={modelRef}
-                label="Model number (optional)"
-                error={errors.modelNumber}
-                hint={
-                  modelFromSticker
-                    ? 'Read from your sticker. Please check every character.'
-                    : 'Find it on the sticker inside the door or on the back'
-                }
-                placeholder="e.g. WW80T3040WW"
-                value={modelNumber}
+                ref={errorCodeRef}
+                label="Error code (optional)"
+                error={errors.errorCode}
+                hint="Only if the display shows one."
+                placeholder="e.g. E21"
+                value={errorCode}
                 onChangeText={(value) => {
-                  setModelNumber(value);
-                  clearError('modelNumber');
+                  setErrorCode(value);
+                  clearError('errorCode');
                 }}
-                maxLength={DIAGNOSIS_LIMITS.modelNumber}
+                maxLength={DIAGNOSIS_LIMITS.errorCode}
                 autoCapitalize="characters"
                 autoCorrect={false}
                 returnKeyType="next"
                 editable={!submitting}
-                onSubmitEditing={() => errorCodeRef.current?.focus()}
+                onSubmitEditing={() => symptomRef.current?.focus()}
               />
-              <ReadingSuggestions
-                fieldLabel="model number"
-                suggestions={modelSuggestions}
-                value={modelNumber}
-                disabled={submitting}
-                onSelect={(value) => {
-                  setModelNumber(value);
-                  clearError('modelNumber');
+
+              <AuthTextField
+                ref={symptomRef}
+                onFocus={onFieldFocus}
+                onBlur={onFieldBlur}
+                label="Describe the problem"
+                error={errors.symptom}
+                placeholder="e.g. The air fryer turns on but stops heating after about five minutes."
+                value={symptom}
+                onChangeText={(value) => {
+                  setSymptom(value);
+                  clearError('symptom');
                 }}
+                maxLength={DIAGNOSIS_LIMITS.symptom}
+                multiline
+                numberOfLines={4}
+                textAlignVertical="top"
+                autoCapitalize="sentences"
+                editable={!submitting}
               />
             </View>
 
-            <AuthTextField
-              ref={errorCodeRef}
-              label="Error code (optional)"
-              error={errors.errorCode}
-              hint="Only if the display shows one."
-              placeholder="e.g. E21"
-              value={errorCode}
-              onChangeText={(value) => {
-                setErrorCode(value);
-                clearError('errorCode');
-              }}
-              maxLength={DIAGNOSIS_LIMITS.errorCode}
-              autoCapitalize="characters"
-              autoCorrect={false}
-              returnKeyType="next"
-              editable={!submitting}
-              onSubmitEditing={() => symptomRef.current?.focus()}
-            />
+            {formError ? <FormMessage message={formError} /> : null}
 
-            <AuthTextField
-              ref={symptomRef}
-              label="Describe the problem"
-              error={errors.symptom}
-              placeholder="e.g. The air fryer turns on but stops heating after about five minutes."
-              value={symptom}
-              onChangeText={(value) => {
-                setSymptom(value);
-                clearError('symptom');
-              }}
-              maxLength={DIAGNOSIS_LIMITS.symptom}
-              multiline
-              numberOfLines={4}
-              textAlignVertical="top"
-              autoCapitalize="sentences"
-              editable={!submitting}
-            />
-          </View>
-
-          {formError ? <FormMessage message={formError} /> : null}
-
-          <View style={styles.submit}>
-            <AuthPrimaryButton
-              label="Start diagnosis"
-              loadingLabel="Starting…"
-              loading={submitting}
-              onPress={() => void handleSubmit()}
-            />
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+            <View style={styles.submit}>
+              <AuthPrimaryButton
+                label="Start diagnosis"
+                loadingLabel="Starting…"
+                loading={submitting}
+                onPress={() => void handleSubmit()}
+              />
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   );
 }
@@ -256,6 +266,7 @@ const styles = StyleSheet.create({
     paddingTop: spacing.lg,
     paddingBottom: spacing.xxxl,
   },
+  contentKeyboard: { paddingBottom: spacing.xxxl + spacing.xl },
   eyebrow: {
     fontFamily: fontFamily.bold,
     fontSize: 11,

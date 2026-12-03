@@ -60,6 +60,8 @@ module.exports = {
         status: ['11px', { lineHeight: '13px', letterSpacing: '0.4px' }],
         'body-sm': ['13px', { lineHeight: '18px' }],
         'card-title': ['15px', { lineHeight: '20px' }],
+        // Diagnosis chat message text; mirrored in theme.ts `chatType`.
+        chat: ['15px', { lineHeight: '22px' }],
         'section-title': ['17px', { lineHeight: '22px' }],
         username: ['20px', { lineHeight: '25px' }],
         'hero-title': ['22px', { lineHeight: '28px' }],
@@ -71,6 +73,8 @@ module.exports = {
         hero: '24px',
         dock: '28px',
         badge: '10px',
+        bubble: '20px',
+        composer: '24px',
         sheet: '32px',
         pill: '999px',
       },
