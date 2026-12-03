@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { ApplianceEmptyState } from '@/components/appliances/ApplianceEmptyState';
 import { ApplianceRow } from '@/components/appliances/ApplianceRow';
 import { colors, fontFamily, homeClassName, radius, spacing } from '@/constants/theme';
 import type { Appliance } from '@/types/appliance';
@@ -29,17 +30,6 @@ function LoadingState() {
           </View>
         </View>
       ))}
-    </View>
-  );
-}
-
-function EmptyState() {
-  return (
-    <View style={styles.messageCard}>
-      <Text style={styles.messageTitle}>No appliances saved yet</Text>
-      <Text style={styles.messageBody}>
-        Once you save an appliance, it will appear here so diagnoses can start with the right details.
-      </Text>
     </View>
   );
 }
@@ -95,7 +85,7 @@ export function ApplianceListView({
           data={items}
           keyExtractor={(item) => item.id}
           renderItem={renderItem}
-          contentContainerStyle={styles.page}
+          contentContainerStyle={items.length === 0 && !error ? [styles.page, styles.pageEmpty] : styles.page}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
@@ -113,7 +103,7 @@ export function ApplianceListView({
               </View>
             ) : undefined
           }
-          ListEmptyComponent={<EmptyState />}
+          ListEmptyComponent={<ApplianceEmptyState />}
         />
       )}
     </SafeAreaView>
@@ -140,6 +130,7 @@ const styles = StyleSheet.create({
     color: colors.bannerSubtitle,
   },
   page: { paddingHorizontal: spacing.screen, paddingTop: 4, paddingBottom: spacing.xxl, gap: 10 },
+  pageEmpty: { flexGrow: 1 },
   skeletonList: { gap: 10 },
   badge: {
     width: 44,

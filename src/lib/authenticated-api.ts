@@ -32,8 +32,12 @@ async function invalidateSession(): Promise<void> {
   sessionHooks?.onSessionInvalidated();
 }
 
-function isUnauthorized(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 401;
+/**
+ * True when a 401 is about the access session. INVALID_CREDENTIALS means a
+ * submitted password was wrong (change-password): new tokens cannot fix that.
+ */
+function isSessionRejected(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 401 && error.code !== 'INVALID_CREDENTIALS';
 }
 
 async function refreshAfterUnauthorized(failedAccessToken: string | null): Promise<StoredSession | null> {
@@ -79,7 +83,7 @@ async function withAuthRetry<T>(send: (token: string | null) => Promise<T>, acce
   try {
     return await send(accessToken);
   } catch (error) {
-    if (!isUnauthorized(error)) throw error;
+    if (!isSessionRejected(error)) throw error;
 
     const refreshed = await refreshAfterUnauthorized(accessToken);
     if (!refreshed) {

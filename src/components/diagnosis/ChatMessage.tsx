@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { UserAvatar } from '@/components/profile/UserAvatar';
 import { colors, fontFamily, spacing } from '@/constants/theme';
 import { assistantDetails, outcomeLabel } from '@/lib/diagnosis-chat';
 import type { DiagnosisMessage } from '@/types/home';
@@ -17,6 +18,7 @@ export const ChatMessage = memo(function ChatMessage({ message }: { message: Dia
         <View style={styles.userBubble} accessibilityLabel={`You: ${message.content}`}>
           <Text style={styles.userText}>{message.content}</Text>
         </View>
+        <UserAvatar variant="chat" />
       </View>
     );
   }
@@ -57,9 +59,15 @@ export const ChatMessage = memo(function ChatMessage({ message }: { message: Dia
 });
 
 const styles = StyleSheet.create({
-  userRow: { alignItems: 'flex-end', paddingLeft: spacing.xxxl },
+  userRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'flex-end',
+    gap: spacing.sm,
+    paddingLeft: spacing.xxxl,
+  },
   userBubble: {
-    maxWidth: '100%',
+    flexShrink: 1,
     borderRadius: 16,
     borderBottomRightRadius: 4,
     backgroundColor: colors.brand,

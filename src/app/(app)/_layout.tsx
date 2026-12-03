@@ -14,6 +14,8 @@ export default function AppLayout() {
     >
       {/* Home, Appliances, Diagnoses and Profile: the floating tab dock. */}
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      {/* Draws its own app bar (Penpot "Profile — 02"). */}
+      <Stack.Screen name="change-password" options={{ headerShown: false }} />
       <Stack.Screen name="scan" options={{ title: 'Scan sticker' }} />
       <Stack.Screen name="appliances/new" options={{ title: 'New appliance' }} />
       {/* Appliance Details and per-appliance history draw their own app bar (Penpot "Appliance"). */}

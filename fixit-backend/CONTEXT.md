@@ -7,7 +7,7 @@ behaviour lives in `PROJECT_PLAN.md`. Per-phase implementation diaries were remo
 
 **Last consolidated:** 2026-11-29 (diagnosis-starts-as-a-chat + sticker OCR integration).
 **Audited against source:** 2026-12-01 (routes, 7 migrations, 9 models match; no backend changes
-since `0f6d864`). Frontend consumers: `src/lib/` (auth: register/login/refresh/logout/me;
+since `0f6d864`). Frontend consumers: `src/lib/` (auth: register/login/refresh/logout/me/change-password;
 diagnosis; appliances incl. delete; `/ocr/sticker`).
 
 ## 1. What this is

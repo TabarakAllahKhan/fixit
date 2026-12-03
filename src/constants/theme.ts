@@ -168,8 +168,6 @@ export const homeMotion = {
     past: { delay: 220, duration: 260, offset: 12 },
     issues: { delay: 230, duration: 250, offset: 12 },
   },
-  /** Floating dock: the active capsule cross-fades (opacity only). */
-  dock: { fade: 160 },
   /** Cards appearing after their data loads: opacity only. */
   cardReveal: { delay: 0, duration: 160, offset: 0 },
   /** Tactile press: scale 1 → 0.97 and back. */
@@ -191,6 +189,28 @@ export const homeMotion = {
   },
   glow: { half: 1600, delay: 400, from: 0.55, to: 0.9, rest: 0.7 },
   dot: { half: 1600, scaleTo: 1.35, opacityTo: 0.55 },
+} as const;
+
+/**
+ * Saved Appliances empty state (Penpot "Appliances — 03 Empty state motion spec").
+ * The logo floats up `distance` dp and back; `half` is one direction in ms. Runs only
+ * while the Appliances tab is focused and the empty state shows; rests under reduced motion.
+ */
+export const emptyMotion = {
+  float: { distance: 8, half: 1600 },
+} as const;
+
+/**
+ * Bottom sheets (Penpot "Profile — 04 Motion Spec"): slide up with a backdrop
+ * fade, and the reverse on close. UI thread; instant under reduced motion.
+ * A downward swipe past `dismissDistance` (dp) or `dismissVelocity` (dp/s)
+ * closes; anything less springs back without bouncing past the resting edge.
+ */
+export const sheetMotion = {
+  duration: 240,
+  dismissDistance: 60,
+  dismissVelocity: 500,
+  snapBack: { damping: 20, stiffness: 220, overshootClamping: true },
 } as const;
 
 export const spacing = {

@@ -11,6 +11,7 @@ import {
   Manrope_700Bold,
 } from '@expo-google-fonts/manrope';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
+import { ProfileAvatarProvider } from '@/context/ProfileAvatarContext';
 import { colors } from '@/constants/theme';
 
 void SplashScreen.preventAutoHideAsync();
@@ -63,7 +64,9 @@ export default function RootLayout() {
     <AuthProvider>
       <StatusBar style="dark" />
       <SplashController fontsReady={fontsLoaded || Boolean(fontError)} />
-      <RootNavigator />
+      <ProfileAvatarProvider>
+        <RootNavigator />
+      </ProfileAvatarProvider>
     </AuthProvider>
   );
 }
