@@ -53,7 +53,7 @@ meanings, procedures, parts or compatibility. If it is unclear, the AI asks
 one question. `NEEDS_MODEL_NUMBER` is used when model-specific information
 materially affects accuracy or safety.
 
-**Profile and account** *(implemented 2026-12-03, uncommitted)*: the Profile tab shows the username,
+**Profile and account** *(implemented 2026-12-03, committed `14c0153`)*: the Profile tab shows the username,
 email, saved-appliance and diagnosis totals, Change password and Sign out (with a confirmation). An
 optional profile photo is stored **only on the device**, one file per user id; it is never uploaded or
 stored in the database, and it appears on Profile, Home and beside the user's chat messages. Changing
@@ -287,7 +287,7 @@ decision, not a repeat of the same confirmation challenge.
 | — | ↳ Brand logo V2 (Penpot Brand Assets), SVG + Reanimated logo replacing Lottie, icons and splash | Rev 4.1 committed and pushed (`10e60e9`); rev 5 + blink approved, committed and pushed (`58af8f7`) |
 | — | ↳ Design-token sync (`theme.ts` ↔ `tailwind.config.js`), `primary` → `brand` migration | Committed and pushed (`9f9a19e`) |
 | — | ↳ Auth: Welcome screen + shared Login/Signup screen with in-place tab switch and motion spec | Penpot boards 01–05 approved; committed and pushed (`9f9a19e`); lint/typecheck pass; user-tested on a physical device |
-| — | ↳ Profile + Change Password, device-only profile photo (also on Home and chat) | Penpot `Profile` page approved 2026-12-03; implemented, uncommitted; lint/typecheck/tests pass; not device-verified |
+| — | ↳ Profile + Change Password, device-only profile photo (also on Home and chat) | Penpot `Profile` page approved 2026-12-03; implemented, committed `14c0153` (not pushed); lint/typecheck/tests pass; not device-verified |
 | — | ↳ Remaining screens: Diagnoses tab, diagnosis intake, scan, chat, appliances follow-ups | Planned (each needs its own Penpot design + `approved`) |
 | 3.3 | Appliance details + per-appliance diagnosis history (§12) | Plan and Penpot boards approved 2026-12-02. Implemented, committed `9a6bda4` (with Home Rev 3, pushed 2026-12-02): `GET /diagnosis` `applianceId` + `sort=updated`, Details, History, saved-appliance intake, `TECHNICIAN_REQUIRED` chat banner, Delete appliance. DB-free checks pass; emulator and `test:db` not run |
 | 4 | Backend contract freeze, local HTTP verification, final backend checkpoint | Planned |

@@ -9,16 +9,16 @@ rather than appending; history lives in Git. Do not trust this file blindly: che
 ## 1. Git state
 
 - Branch `feat/backend-setup` (upstream `origin/feat/backend-setup`, the only remote branch).
-- `HEAD` = `origin` = `9a6bda4`, **pushed 2026-12-02** (checked with `git ls-remote`).
+- `origin` = `9a6bda4` (pushed 2026-12-02). Local `HEAD` = `14c0153` (committed by the user 2026-12-03),
+  one ahead, **not pushed**.
 - Uncommitted, nothing staged:
-  - the dock and empty-state change (§2, "After `9a6bda4`");
-  - Profile + Change Password, the device-only profile photo and the 401 retry fix (§2);
-  - docs edits (this file, `PROJECT_PLAN.md`);
+  - the commit-hash updates to this file and `PROJECT_PLAN.md`;
   - local-only files that must **never be committed with project work**: `.claude/settings.json`,
     `app.json` (placeholder `android.package` and web `bundler`) and `fixit-backend/.gitignore` (`flow-docs/`).
 
 | Commit | Milestone |
 | --- | --- |
+| `14c0153` | Not pushed. Profile + Change Password, device-only profile photo, 401 retry fix, dock and empty-state change, docs |
 | `9a6bda4` | Pushed. Phase 3.3 appliance details + history, device-test refinements, and Home Rev 3 (shared files, so one commit) |
 | `89deb34` | Pushed. Docs: commit hashes |
 | `9f9a19e` | Pushed. Auth redesign, token sync (`primary` → `brand`), docs audit |
@@ -63,7 +63,7 @@ sessions (`useDiagnosisHistory`, `GET /diagnosis`, 50 max); its own page design 
   `gap-4`; icon derived on the frontend only (`lib/appliance-icon.ts`, plug fallback, no category column);
   single-line "DIAGNOSES" label; delete caption grammar (`formatDeleteWarning`); `shadows.dock` token
   (theme.ts + tailwind.config.js) plus the `#E7ECE8` dock border.
-- **After `9a6bda4` (uncommitted, user-authorized 2026-12-02 to implement after the Penpot fix):**
+- **After `9a6bda4` (committed in `14c0153`; user-authorized 2026-12-02 to implement after the Penpot fix):**
   - Bottom nav (`FloatingTabBar.tsx`): the green active capsule and its fade are removed (and the unused
     `homeMotion.dock` token); the active tab shows an outlined icon and label in `brand`, the rest stay
     secondary. Home and Profile keep outlined icons when active. The Diagnoses icon is now a chat bubble
@@ -81,7 +81,7 @@ sessions (`useDiagnosisHistory`, `GET /diagnosis`, 50 max); its own page design 
 - **Penpot gap:** the `Saved list (Rev 2)` board's original PNG export timed out, but it was re-exported and
   checked after the dock change.
 
-**Profile + Change Password (2026-12-03, uncommitted; Penpot page `Profile`: `01 Default`,
+**Profile + Change Password (2026-12-03, committed `14c0153`; Penpot page `Profile`: `01 Default`,
 `02 Change Password`, `03 States & Compact` a/b/c, `04 Motion Spec`):**
 - Approvals: the user replied `approved` to `01`, `02`, `03` and the sheet motion spec. Later changes were
   specified by the user in chat (no separate `approved`): no Cancel button, swipe to dismiss, bottom padding,
@@ -117,7 +117,7 @@ outcome gate, optional Groq research and parts (off by default), sticker OCR (`P
 Tesseract), chat that starts with `/initial-reply`, appliance delete with full history. Phase 3 was verified
 on the Android emulator (2026-11-29); Phase 3.1 on 2026-11-30 (`test:db` 59/59 on `fixit-test`).
 
-## 5. Verification (2026-12-03, current uncommitted tree)
+## 5. Verification (2026-12-03, code committed as `14c0153`)
 
 | Check | Result |
 | --- | --- |
@@ -158,7 +158,7 @@ drift and no seed run. Throwaway accounts there: `ocrcheck_…` (2 test diagnose
 1. The user will give further password-related guidelines; wait for them before more password changes.
 2. Device-test Profile, both sheets (3-button navigation), swipe to dismiss, the photo picker and account
    switching, the Home and chat avatars, and Change Password on a throwaway account.
-3. Commit the dock/empty-state work, the Profile work and the docs when the user approves (stage explicit paths).
+3. Commit these doc updates and push when the user asks.
 4. Run Phase 3.3, Home Rev 3, the new dock and the empty state (blink + float) on a device. The empty state
    needs an account with no saved appliances.
 5. Run `npm run test:db` (needs approval) to prove `updatedAt` stamping.
