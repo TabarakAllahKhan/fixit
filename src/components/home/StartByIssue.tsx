@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { PressableScale } from '@/components/home/motion';
-import { colors, shadows } from '@/constants/theme';
+import { colors } from '@/constants/theme';
 import { SYMPTOM_STARTERS, type SymptomStarterKey } from '@/lib/symptom-starters';
 
 interface Props {
@@ -11,46 +11,71 @@ interface Props {
 }
 
 const FILL = { flex: 1 } as const;
-const ICON_SIZE = 20;
+const ICON_SIZE = 18;
+const ARROW_SIZE = 18;
 
-const CHIPS: readonly { key: SymptomStarterKey; icon: ReactNode }[] = [
-  { key: 'no-power', icon: <Ionicons name="power" size={ICON_SIZE} color={colors.brand} /> },
-  { key: 'error-code', icon: <Ionicons name="alert-circle-outline" size={ICON_SIZE} color={colors.brand} /> },
-  { key: 'noise', icon: <MaterialCommunityIcons name="waveform" size={ICON_SIZE} color={colors.brand} /> },
-  { key: 'temperature', icon: <MaterialCommunityIcons name="thermometer" size={ICON_SIZE} color={colors.brand} /> },
+const CELLS: readonly { key: SymptomStarterKey; caption: string; icon: ReactNode }[] = [
+  {
+    key: 'no-power',
+    caption: 'Power & fuse',
+    icon: <Ionicons name="power" size={ICON_SIZE} color={colors.brand} />,
+  },
+  {
+    key: 'error-code',
+    caption: 'Display alert',
+    icon: <Ionicons name="alert-circle-outline" size={ICON_SIZE} color={colors.brand} />,
+  },
+  {
+    key: 'noise',
+    caption: 'Motor & drum',
+    icon: <MaterialCommunityIcons name="pulse" size={ICON_SIZE} color={colors.brand} />,
+  },
+  {
+    key: 'temperature',
+    caption: 'Temp & coil',
+    icon: <MaterialCommunityIcons name="thermometer" size={ICON_SIZE} color={colors.brand} />,
+  },
 ];
 
 /**
- * Four symptom starters that apply to any electrical appliance. Each opens the
- * manual intake with that starter typed into the (editable) symptom field.
+ * Four symptom starters that apply to any electrical appliance, shown as one
+ * divided 2×2 card (approved Penpot "Home — 06 Common issue grid"). Each opens
+ * the manual intake with that starter typed into the (editable) symptom field.
  */
 export function StartByIssue({ onSelect }: Props) {
   return (
     <View className="gap-3">
       <Text className="font-manrope-bold text-section-title text-primary">Start by common issue</Text>
-      {[CHIPS.slice(0, 2), CHIPS.slice(2)].map((row) => (
-        <View key={row[0].key} className="flex-row gap-3">
-          {row.map(({ key, icon }) => (
-            <PressableScale
-              key={key}
-              accessibilityRole="button"
-              accessibilityLabel={SYMPTOM_STARTERS[key].label}
-              accessibilityHint="Opens the details form with this issue filled in"
-              onPress={() => onSelect(key)}
-              containerStyle={FILL}
-              className="min-h-[62px] flex-1 flex-row items-center gap-2.5 rounded-card border border-border bg-surface px-3 py-3"
-              style={({ pressed }) =>
-                pressed ? { backgroundColor: colors.brandSoft, borderColor: colors.brand } : shadows.card
-              }
-            >
-              <View className="h-9 w-9 items-center justify-center rounded-xl bg-brand-soft">{icon}</View>
-              <Text className="min-w-0 flex-1 font-manrope-bold text-body leading-[18px] text-primary" numberOfLines={2}>
-                {SYMPTOM_STARTERS[key].label}
-              </Text>
-            </PressableScale>
-          ))}
-        </View>
-      ))}
+      {/* The 1px gaps over `bg-border` draw the inner dividers. */}
+      <View className="gap-px overflow-hidden rounded-card border border-border bg-border">
+        {[CELLS.slice(0, 2), CELLS.slice(2)].map((row) => (
+          <View key={row[0].key} className="flex-row gap-px">
+            {row.map(({ key, caption, icon }) => (
+              <PressableScale
+                key={key}
+                accessibilityRole="button"
+                accessibilityLabel={SYMPTOM_STARTERS[key].label}
+                accessibilityHint="Opens the details form with this issue filled in"
+                onPress={() => onSelect(key)}
+                containerStyle={FILL}
+                className="min-h-[112px] flex-1 gap-3 bg-surface p-4"
+                style={({ pressed }) => (pressed ? { backgroundColor: colors.brandSoft } : null)}
+              >
+                <View className="flex-row items-start justify-between">
+                  <View className="h-8 w-8 items-center justify-center rounded border border-border bg-background">
+                    {icon}
+                  </View>
+                  <MaterialCommunityIcons name="arrow-top-right" size={ARROW_SIZE} color={colors.textMuted} />
+                </View>
+                <View>
+                  <Text className="font-manrope-bold text-body text-primary">{SYMPTOM_STARTERS[key].label}</Text>
+                  <Text className="font-manrope text-caption text-secondary">{caption}</Text>
+                </View>
+              </PressableScale>
+            ))}
+          </View>
+        ))}
+      </View>
     </View>
   );
 }

@@ -4,23 +4,23 @@ Handoff snapshot. Read `CLAUDE.md` (rules), `PROJECT_PLAN.md` (product and phase
 start of every session. Backend contracts are in `fixit-backend/CONTEXT.md`. Replace stale sections
 rather than appending; history lives in Git. Do not trust this file blindly: check `git status`.
 
-**Last updated:** 2026-12-03.
+**Last updated:** 2026-12-04.
 
 ## 1. Git state
 
 - Branch `feat/backend-setup` (upstream `origin/feat/backend-setup`, the only remote branch).
-- `21277ae` is on `origin` (fetched and checked 2026-12-03).
-- Uncommitted: 29 files (chat + voice 2a, intake keyboard fix 2b, EAS setup, docs). The user asked for all of
-  them in one commit; the assistant's attempt was blocked by Claude Code's permission check.
-- They include files earlier kept local: `.claude/settings.json`, `fixit-backend/.gitignore` (`flow-docs/`)
-  and the `app.json` `android.package`, web `bundler` and EAS entries.
+- HEAD `22643eb`. Uncommitted: `.claude/settings.json` (kept local), this file, `StartByIssue.tsx`,
+  `symptom-starters.ts`. The user asked to commit and push (2026-12-04); Claude Code's permission check blocked it.
+- `22643eb` includes files earlier kept local: `fixit-backend/.gitignore` (`flow-docs/`) and the `app.json`
+  `android.package`, web `bundler` and EAS entries.
+- `fixit-backend/flow-docs/` is local only. Obsidian vault `D:\fixit-vault` mirrors this file in `Project/`.
 
 | Commit | Milestone |
 | --- | --- |
+| `22643eb` | Pushed. Diagnosis chat redesign, voice dictation (2a), intake keyboard fix (2b), EAS setup, docs |
 | `21277ae` | Pushed. Docs: profile commit hash |
 | `14c0153` | Pushed. Profile + Change Password, device-only profile photo, 401 retry fix, dock and empty-state change, docs |
-| `9a6bda4` | Pushed. Phase 3.3 appliance details + history, device-test refinements, and Home Rev 3 (shared files, so one commit) |
-| older | See `git log` and the phase table in `PROJECT_PLAN.md` |
+| older | `9a6bda4` (Phase 3.3 + Home Rev 3) and earlier: see `git log` and `PROJECT_PLAN.md` |
 
 ## 2. What exists now (frontend)
 
@@ -38,10 +38,16 @@ reduced motion. Auth hooks have no unit tests.
 Changes go through the Penpot Brand Assets board and need `approved`.
 
 **Home Rev 3 (approved 2026-12-02):** hero + two quick actions, Active diagnosis card, `PastDiagnosisSection`
-(2 newest non-active sessions), `StartByIssue` chips (`?starter=<key>` mapped by `lib/symptom-starters.ts`).
+(2 newest non-active sessions), `StartByIssue` (`?starter=<key>` mapped by `lib/symptom-starters.ts`).
 Three approved ambient loops (scan beam, corner glow, IN PROGRESS dot; the Saved Appliances empty-state logo float is a fourth, see §2) run only while Home is focused and
 stop under reduced motion. The Saved appliances grid and its delete menu left Home. `diagnoses.tsx` lists
 sessions (`useDiagnosisHistory`, `GET /diagnosis`, 50 max); its own page design is still pending.
+
+**Common issue grid (uncommitted):** the user replied `approved` on 2026-12-04 to Penpot
+`Home — 06 Common issue grid (proposal)`. `StartByIssue.tsx` is now one divided 2×2 card (icon tile, arrow,
+title, caption; no shadow); the `temperature` label is "Not heating" (starter text unchanged). `tsc`,
+`expo lint`, Vitest 141/141 pass. **Not run:** device or emulator (watch the press shrink beside dividers).
+The captions "Motor & drum" and "Temp & coil" are the user's wording, though not every appliance has these.
 
 **Phase 3.3 Appliance details + history (approved 2026-12-02; Penpot page `Appliance`, 12 boards):**
 - Backend: `GET /diagnosis` accepts `applianceId` (UUID, owner-checked, 404 `APPLIANCE_NOT_FOUND`) and
@@ -73,9 +79,6 @@ sessions (`useDiagnosisHistory`, `GET /diagnosis`, 50 max); its own page design 
   - **Not updated:** the Home Rev 3 Penpot boards still show the old capsule and clipboard icon.
   - Verified: `tsc`, `expo lint`, Vitest 110/110. **Not run:** emulator or device (the float, blink and dock
     are unseen on a phone).
-- **Penpot gap:** the `Saved list (Rev 2)` board's original PNG export timed out, but it was re-exported and
-  checked after the dock change.
-
 **Profile + Change Password (2026-12-03, committed `14c0153`; Penpot page `Profile`: `01 Default`,
 `02 Change Password`, `03 States & Compact` a/b/c, `04 Motion Spec`):**
 - Approvals: the user replied `approved` to `01`, `02`, `03` and the sheet motion spec. Later changes were
@@ -92,7 +95,6 @@ sessions (`useDiagnosisHistory`, `GET /diagnosis`, 50 max); its own page design 
 - `(app)/change-password.tsx` + `useChangePasswordForm`; success calls `signOut()`, so the guard lands on
   `/welcome`. The notice says other sessions may take up to 15 minutes to expire.
 - `authenticatedRequest` no longer refreshes or retries on a 401 `INVALID_CREDENTIALS`.
-- No packages installed (`expo-image-picker`, `expo-file-system` were already present).
 - Device: the user saw the sheet buttons clipped by Android's navigation bar; the padding fix is **not yet
   confirmed on a device**.
 
@@ -156,9 +158,7 @@ on the Android emulator (2026-11-29); Phase 3.1 on 2026-11-30 (`test:db` 59/59 o
 | `npm run test:db`, migrations, live AI/OCR, live password change | Not run |
 | Assistant-run emulator or device check | **Not run** (Profile, sheets, photo picker, Home and chat avatar, dock, empty state, Home Rev 3) |
 | iOS, 360×640 / large screens, large font scale, TalkBack, reduced-motion toggle | Not run |
-
 `updatedAt` stamping on turn updates (History sort) is pinned structurally only; runtime proof needs `test:db`.
-
 ## 6. Databases
 
 `fixit-test` is the isolated DB-test target (guard allowlist). The development Neon DB has 7 migrations, no
@@ -186,8 +186,7 @@ drift and no seed run. Throwaway accounts there: `ocrcheck_…` (2 test diagnose
 
 ## 8. Next action
 
-0. Commit the 29 files (section 1), then push when asked. Confirm chat layout and voice dictation on the phone.
-
+0. Check the new Home issue grid, chat layout and voice dictation on the phone.
 1. The user will give further password-related guidelines; wait for them before more password changes.
 2. Device-test Profile, both sheets (3-button navigation), swipe to dismiss, the photo picker and account
    switching, the Home and chat avatars, and Change Password on a throwaway account.

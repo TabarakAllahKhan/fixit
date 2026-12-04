@@ -1,5 +1,5 @@
 /*
- * "Start by common issue" chips on Home (approved Penpot Home 01). Each chip
+ * "Start by common issue" cells on Home (approved Penpot Home 06). Each cell
  * opens the manual intake with a short symptom starter already typed in. The
  * starters apply to any electrical appliance, so no appliance type is involved
  * and nothing new is sent to the backend: the text is simply the user's own
@@ -9,7 +9,7 @@ export const SYMPTOM_STARTERS = {
   'no-power': { label: 'Won’t turn on', text: 'It won’t turn on.' },
   'error-code': { label: 'Error code', text: 'It is showing an error code.' },
   noise: { label: 'Strange noise', text: 'It is making a strange noise.' },
-  temperature: { label: 'Not heating / cooling', text: 'It isn’t heating or cooling properly.' },
+  temperature: { label: 'Not heating', text: 'It isn’t heating or cooling properly.' },
 } as const;
 
 export type SymptomStarterKey = keyof typeof SYMPTOM_STARTERS;
