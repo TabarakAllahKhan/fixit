@@ -9,14 +9,15 @@ rather than appending; history lives in Git. Do not trust this file blindly: che
 ## 1. Git state
 
 - Branch `feat/backend-setup` (upstream `origin/feat/backend-setup`, the only remote branch).
-- HEAD `22643eb`. Uncommitted: `.claude/settings.json` (kept local), this file, `StartByIssue.tsx`,
-  `symptom-starters.ts`. The user asked to commit and push (2026-12-04); Claude Code's permission check blocked it.
+- HEAD `96c1cc9` (Home issue grid) is pushed; the user committed it (2026-12-04).
+- Uncommitted: `.claude/settings.json` (kept local) and this file.
 - `22643eb` includes files earlier kept local: `fixit-backend/.gitignore` (`flow-docs/`) and the `app.json`
   `android.package`, web `bundler` and EAS entries.
 - `fixit-backend/flow-docs/` is local only. Obsidian vault `D:\fixit-vault` mirrors this file in `Project/`.
 
 | Commit | Milestone |
 | --- | --- |
+| `96c1cc9` | Pushed. Home "Start by common issue" grid |
 | `22643eb` | Pushed. Diagnosis chat redesign, voice dictation (2a), intake keyboard fix (2b), EAS setup, docs |
 | `21277ae` | Pushed. Docs: profile commit hash |
 | `14c0153` | Pushed. Profile + Change Password, device-only profile photo, 401 retry fix, dock and empty-state change, docs |
@@ -43,7 +44,7 @@ Three approved ambient loops (scan beam, corner glow, IN PROGRESS dot; the Saved
 stop under reduced motion. The Saved appliances grid and its delete menu left Home. `diagnoses.tsx` lists
 sessions (`useDiagnosisHistory`, `GET /diagnosis`, 50 max); its own page design is still pending.
 
-**Common issue grid (uncommitted):** the user replied `approved` on 2026-12-04 to Penpot
+**Common issue grid (`96c1cc9`):** the user replied `approved` on 2026-12-04 to Penpot
 `Home — 06 Common issue grid (proposal)`. `StartByIssue.tsx` is now one divided 2×2 card (icon tile, arrow,
 title, caption; no shadow); the `temperature` label is "Not heating" (starter text unchanged). `tsc`,
 `expo lint`, Vitest 141/141 pass. **Not run:** device or emulator (watch the press shrink beside dividers).
