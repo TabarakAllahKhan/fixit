@@ -1,7 +1,15 @@
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { app } from '../../src/app.js';
+import * as diagnosisService from '../../src/services/diagnosis.service.js';
 import { signAccessToken } from '../../src/services/token.service.js';
+import { HttpError } from '../../src/utils/httpError.js';
+
+// Only deleteSession is mocked, so its valid requests stay DB-free.
+vi.mock('../../src/services/diagnosis.service.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/services/diagnosis.service.js')>()),
+  deleteSession: vi.fn(),
+}));
 
 // These tests exercise routing, auth and validation only. Provider-backed and
 // database-backed behaviour is covered by unit/DB tests; no valid request here
@@ -10,7 +18,7 @@ const userId = '00000000-0000-7000-8000-000000000000';
 const applianceId = '00000000-0000-7000-8000-000000000001';
 const authHeader = `Bearer ${signAccessToken(userId)}`;
 
-function authorized(method: 'get' | 'post', path: string) {
+function authorized(method: 'get' | 'post' | 'delete', path: string) {
   return request(app)[method](path).set('Authorization', authHeader);
 }
 
@@ -189,7 +197,8 @@ describe('diagnosis route validation', () => {
 });
 
 describe('diagnosis requires authentication on every route', () => {
-  const protectedRoutes: Array<{ method: 'get' | 'post'; path: string; body?: object }> = [
+  const protectedRoutes: Array<{ method: 'get' | 'post' | 'delete'; path: string; body?: object }> = [
+    { method: 'delete', path: `/diagnosis/${userId}` },
     { method: 'post', path: '/diagnosis', body: { applianceId, symptom: 'Not draining' } },
     { method: 'get', path: '/diagnosis?page=1&limit=20' },
     { method: 'get', path: `/diagnosis/${userId}` },
@@ -210,6 +219,39 @@ describe('diagnosis requires authentication on every route', () => {
 
     expect(response.status).toBe(401);
     expect(response.body.error.code).toBe('UNAUTHORIZED');
+  });
+});
+
+describe('DELETE /diagnosis/:id', () => {
+  const path = `/diagnosis/${applianceId}`;
+
+  it('rejects a malformed session id before the service', async () => {
+    const response = await authorized('delete', '/diagnosis/not-a-uuid');
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+    expect(diagnosisService.deleteSession).not.toHaveBeenCalled();
+  });
+
+  it('deletes with the token user and returns the message envelope', async () => {
+    vi.mocked(diagnosisService.deleteSession).mockResolvedValueOnce(undefined);
+
+    const response = await authorized('delete', path);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ success: true, data: { message: 'Diagnosis deleted' } });
+    expect(diagnosisService.deleteSession).toHaveBeenCalledWith(userId, { id: applianceId });
+  });
+
+  it('passes the service 404 through', async () => {
+    vi.mocked(diagnosisService.deleteSession).mockRejectedValueOnce(
+      new HttpError(404, 'SESSION_NOT_FOUND', 'Diagnosis session not found'),
+    );
+
+    const response = await authorized('delete', path);
+
+    expect(response.status).toBe(404);
+    expect(response.body.error).toEqual({ code: 'SESSION_NOT_FOUND', message: 'Diagnosis session not found' });
   });
 });
 

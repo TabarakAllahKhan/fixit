@@ -96,6 +96,7 @@ export const diagnosisProgressSchema = z.object({
   followUpQuestion: z.string().trim().min(1).max(1000).optional(),
   fixChallenge: z.string().trim().min(1).max(200).optional(),
   fixChallengeExpiresAt: z.iso.datetime().optional(),
+  resolution: z.literal('USER_CONFIRMED').optional(),
 });
 
 const troubleshootingStepText = z.string().trim().min(1).max(500);
@@ -193,6 +194,14 @@ export const diagnosisContextSchema = z.object({
   // The steps shown in the most recent turn that showed any (I4). Only these
   // can be the "failed safe checks" that justify a replacement part.
   lastTroubleshootingRound: optionalSection(z.array(z.string().trim().min(1).max(300)).max(20)),
+  // The user asked for replacement parts and the lookup is still waiting for a
+  // model number or a component name.
+  pendingPartsRequest: optionalSection(
+    z.object({
+      component: z.string().trim().min(1).max(120).optional(),
+      awaiting: z.enum(['MODEL', 'COMPONENT']),
+    }),
+  ),
 });
 
 export const searchErrorCodeArgsSchema = z.object({

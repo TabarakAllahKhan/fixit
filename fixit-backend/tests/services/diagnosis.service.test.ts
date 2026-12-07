@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MessageRole, Prisma, SessionStatus, Verdict } from '../../src/generated/prisma/client.js';
 import { HttpError } from '../../src/utils/httpError.js';
+import { parseAssistantMetadata } from '../../src/validators/ai.validator.js';
 
 const {
   prisma,
@@ -16,13 +17,17 @@ const {
       update: vi.fn(),
       findUnique: vi.fn(),
       findUniqueOrThrow: vi.fn(),
+      delete: vi.fn(),
     },
     message: {
       findMany: vi.fn(),
       findFirst: vi.fn(),
       create: vi.fn(),
       count: vi.fn(),
+      deleteMany: vi.fn(),
     },
+    appliance: { delete: vi.fn(), deleteMany: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+    $queryRaw: vi.fn(),
     $transaction: vi.fn(),
   },
   runDiagnosisTurnMock: vi.fn(),
@@ -43,6 +48,7 @@ vi.mock('../../src/services/knowledge.service.js', async (importOriginal) => {
 import {
   completeSession,
   confirmFix,
+  deleteSession,
   sendMessage,
 } from '../../src/services/diagnosis.service.js';
 
@@ -484,6 +490,65 @@ describe('confirmFix and completeSession', () => {
     );
   });
 
+  const challengeId = 'issued-challenge';
+  const confirmable = (overrides: Record<string, unknown> = {}) =>
+    openSession({
+      verdict: null,
+      fixConfirmationChallengeId: createHash('sha256').update(challengeId).digest('hex'),
+      fixConfirmationExpiresAt: new Date(Date.now() + 60_000),
+      ...overrides,
+    });
+  const confirmIt = () => confirmFix('user-1', { id: sessionId }, { challengeId });
+
+  it('rejects a TECHNICIAN_REQUIRED session even with a valid challenge', async () => {
+    prisma.diagnosisSession.findFirst.mockResolvedValue(confirmable({ verdict: Verdict.TECHNICIAN_REQUIRED }));
+
+    await expect(confirmIt()).rejects.toMatchObject({ code: 'INVALID_FIX_CONFIRMATION' });
+    expect(prisma.diagnosisSession.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('completes a NEEDS_PART session as FIXED and guards the write against TECHNICIAN_REQUIRED', async () => {
+    prisma.diagnosisSession.findFirst.mockResolvedValue(confirmable({ verdict: Verdict.NEEDS_PART }));
+
+    await confirmIt();
+
+    expect(prisma.diagnosisSession.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          userId: 'user-1',
+          OR: [{ verdict: null }, { verdict: { not: Verdict.TECHNICIAN_REQUIRED } }],
+        }),
+        data: expect.objectContaining({ status: SessionStatus.COMPLETED, verdict: Verdict.FIXED }),
+      }),
+    );
+  });
+
+  it.each([
+    ['expired', { fixConfirmationExpiresAt: new Date(Date.now() - 1) }, 'INVALID_FIX_CONFIRMATION'],
+    ['already used', { fixConfirmationChallengeId: null }, 'INVALID_FIX_CONFIRMATION'],
+    ['closed', { status: SessionStatus.COMPLETED }, 'SESSION_CLOSED'],
+  ])('rejects an %s challenge without writing', async (_label, overrides, code) => {
+    prisma.diagnosisSession.findFirst.mockResolvedValue(confirmable(overrides));
+
+    await expect(confirmIt()).rejects.toMatchObject({ code });
+    expect(prisma.diagnosisSession.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects the loser of two concurrent confirmations', async () => {
+    prisma.diagnosisSession.findFirst.mockResolvedValue(confirmable());
+    prisma.diagnosisSession.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+
+    const results = await Promise.allSettled([confirmIt(), confirmIt()]);
+
+    expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+  });
+
+  it('hides another user\'s session', async () => {
+    prisma.diagnosisSession.findFirst.mockResolvedValue(null);
+
+    await expect(confirmIt()).rejects.toMatchObject({ code: 'SESSION_NOT_FOUND' });
+  });
+
   it('completes only a session with a backend-set terminal verdict', async () => {
     prisma.diagnosisSession.findFirst.mockResolvedValue(openSession({ verdict: null }));
 
@@ -571,5 +636,89 @@ describe('restricted follow-up window loading (I3, third remediation)', () => {
     };
     expect(call.history).toEqual([]);
     expect(assessUserSafety({ ...call, restrictionWindow: 6 })).toEqual(['UNSAFE_REQUEST']);
+  });
+});
+
+describe('resolution flag', () => {
+  it('persists a confirmed resolution with its challenge and passes the stored verdict', async () => {
+    prisma.diagnosisSession.findFirst.mockResolvedValue(openSession({ verdict: Verdict.UNRESOLVED }));
+    runDiagnosisTurnMock.mockResolvedValue({
+      ...orchestratorResult(),
+      progress: { status: 'OPEN', verdict: null, outcome: 'READY_FOR_CONFIRMATION', resolution: 'USER_CONFIRMED' },
+      issueFixChallenge: true,
+    });
+
+    await sendMessage('user-1', { id: sessionId }, { requestId, content: 'The problem is solved.' });
+
+    expect(runDiagnosisTurnMock).toHaveBeenCalledWith(expect.objectContaining({ sessionVerdict: Verdict.UNRESOLVED }));
+    const assistant = prisma.message.create.mock.calls
+      .map(([args]) => (args as { data: { role: MessageRole; metadata?: unknown } }).data)
+      .find((data) => data.role === MessageRole.ASSISTANT);
+    expect(assistant?.metadata).toMatchObject({
+      progress: { resolution: 'USER_CONFIRMED', fixChallenge: expect.any(String) },
+    });
+  });
+
+  it('still parses metadata stored without the flag', () => {
+    expect(parseAssistantMetadata(assistantRow().metadata)?.progress.resolution).toBeUndefined();
+  });
+});
+
+describe('deleteSession', () => {
+  beforeEach(() => {
+    prisma.$queryRaw.mockResolvedValue([{ id: sessionId }]);
+    prisma.message.deleteMany.mockResolvedValue({ count: 2 });
+    prisma.diagnosisSession.delete.mockResolvedValue({ id: sessionId });
+  });
+
+  const notFound = { statusCode: 404, code: 'SESSION_NOT_FOUND', message: 'Diagnosis session not found' };
+
+  it('locks the owned row, then deletes only its messages and the session, in one transaction', async () => {
+    await expect(deleteSession('user-1', { id: sessionId })).resolves.toBeUndefined();
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    const [sql, ...values] = prisma.$queryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+    expect(sql.join('?')).toMatch(/FROM "DiagnosisSession"[\s\S]*"userId" = \?::uuid[\s\S]*FOR UPDATE/);
+    expect(values).toEqual([sessionId, 'user-1']);
+    expect(prisma.message.deleteMany).toHaveBeenCalledWith({ where: { sessionId } });
+    expect(prisma.diagnosisSession.delete).toHaveBeenCalledWith({ where: { id: sessionId, userId: 'user-1' } });
+
+    const order = [prisma.$queryRaw, prisma.message.deleteMany, prisma.diagnosisSession.delete].map(
+      (mock) => mock.mock.invocationCallOrder[0]!,
+    );
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    for (const mock of Object.values(prisma.appliance)) expect(mock).not.toHaveBeenCalled();
+  });
+
+  // A pending parts request lives in session context, which deletion never reads.
+  it('deletes without reading the session context or running a turn', async () => {
+    await deleteSession('user-1', { id: sessionId });
+
+    expect(prisma.diagnosisSession.findFirst).not.toHaveBeenCalled();
+    expect(runDiagnosisTurnMock).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 and deletes nothing when the session is missing or foreign', async () => {
+    prisma.$queryRaw.mockResolvedValue([]);
+
+    await expect(deleteSession('user-2', { id: sessionId })).rejects.toMatchObject(notFound);
+    expect(prisma.message.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.diagnosisSession.delete).not.toHaveBeenCalled();
+  });
+
+  it('maps a Prisma P2025 miss to the same 404', async () => {
+    prisma.diagnosisSession.delete.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('missing', { code: 'P2025', clientVersion: 'test' }),
+    );
+
+    await expect(deleteSession('user-1', { id: sessionId })).rejects.toMatchObject(notFound);
+  });
+
+  it('passes other database failures through unchanged', async () => {
+    const failure = new Error('connection lost');
+    prisma.message.deleteMany.mockRejectedValue(failure);
+
+    await expect(deleteSession('user-1', { id: sessionId })).rejects.toBe(failure);
+    expect(prisma.diagnosisSession.delete).not.toHaveBeenCalled();
   });
 });

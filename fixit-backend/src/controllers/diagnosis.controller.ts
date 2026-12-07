@@ -51,6 +51,16 @@ export async function getSession(req: Request, res: Response, next: NextFunction
   }
 }
 
+export async function deleteSession(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const params = req.params as unknown as SessionIdParam;
+    await diagnosisService.deleteSession(currentUserId(req), params);
+    sendSuccess(res, { message: 'Diagnosis deleted' });
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function listMessages(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const params = req.params as unknown as SessionIdParam;

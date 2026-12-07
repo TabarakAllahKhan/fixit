@@ -44,6 +44,19 @@ import {
 } from './provider.js';
 import { buildDiagnosisPrompt } from './prompt.js';
 import {
+  claimsCompatibility,
+  claimsFoundComponent,
+  claimsPartsResults,
+  claimsPartsSearch,
+  claimsPrice,
+  detectPartsRequest,
+  mentionsRepairWork,
+  namedPartReply,
+  PARTS_COMPONENT_UNVERIFIED_REASON,
+  PARTS_DISABLED_NOTE,
+  partsClauses,
+} from './parts-intent.js';
+import {
   assessUserSafetyState,
   buildSafetyResponse,
   containsUnplugInstruction,
@@ -90,6 +103,8 @@ export type OrchestratorInput = {
   // prompt as user-authored, unverified context so it survives after the first
   // message leaves the bounded history.
   sessionSymptom?: string | null;
+  // The verdict already stored on the session, before this turn.
+  sessionVerdict?: 'FIXED' | 'NEEDS_PART' | 'TECHNICIAN_REQUIRED' | 'UNRESOLVED' | null;
 };
 
 // The restricted follow-up window for this turn (see safety.ts).
@@ -135,7 +150,22 @@ type ToolState = {
   final?: SubmitDiagnosisOutcome;
   parts?: PartsDto;
   partsComponent?: string;
+  // What happened to the lookup. Only RAN means a search actually completed.
+  partsStatus?: 'RAN' | 'DISABLED' | 'FAILED' | 'RESTRICTED' | 'NO_MODEL';
   repairSequence?: ApprovedRepairSequence;
+};
+
+// The parts request this turn. `active`: a lookup is due now, because the user
+// asked (`current`) or just supplied what a pending request was waiting for.
+// `awaiting` without `active`: a pending request that is only carried forward.
+type PartsIntent = {
+  active: boolean;
+  current: boolean;
+  // A pending request was answered with a part name this turn.
+  supplied?: boolean;
+  awaiting?: 'MODEL' | 'COMPONENT';
+  clause?: string;
+  component?: string;
 };
 
 function truncate(value: string, max: number): string {
@@ -300,6 +330,171 @@ function hazardResult(
 }
 
 // ---------------------------------------------------------------------------
+// Replacement-part requests
+// ---------------------------------------------------------------------------
+
+const RESTRICTED_PART_REPLY =
+  'That part is not safe for you to buy or fit yourself, so I have not searched for listings. A qualified technician should confirm the fault and replace it.';
+const PARTS_NEED_MODEL_NOTE =
+  'I have not searched for parts yet. I need the exact model number from the sticker first, and your request is saved until then.';
+const PARTS_NEED_COMPONENT_NOTE = 'I have not searched for parts yet. Tell me which part you want me to look for.';
+const PARTS_DISABLED_REPLY_NOTE =
+  'Parts search is not available right now, so no listings were searched. The manufacturer or an authorised parts seller can check using your exact model number.';
+const PARTS_FAILED_NOTE =
+  'Parts search did not work just now, so no listings could be checked. Ask me to find parts again to retry.';
+const PARTS_EMPTY_NOTE = 'The parts search found no validated listings for your model.';
+const PARTS_UNVERIFIED_NOTE = 'The listings found are unverified.';
+const PARTS_COMPONENT_UNVERIFIED_NOTE =
+  'I could not verify that any of these pages lists the part you asked about. They are unverified related pages.';
+const PARTS_VERIFIED_NOTE = 'Check each listing against your model before buying.';
+const PARTS_UNCONFIRMED_FAULT_NOTE =
+  'These listings are for reference only: it has not been confirmed that this part is faulty.';
+const PARTS_TECHNICIAN_NOTE =
+  'These listings are for reference only. A technician should confirm the fault before anything is bought.';
+const PARTS_COMPONENT_FOLLOW_UP = 'Which part would you like me to search for?';
+
+function resolvePartsIntent(input: OrchestratorInput): PartsIntent {
+  const request = detectPartsRequest(input.userContent);
+  if (request.kind === 'CANCEL') return { active: false, current: false };
+  const pending = input.context.pendingPartsRequest;
+  if (request.kind === 'REQUEST') {
+    const component = request.component ?? pending?.component;
+    return { active: true, current: true, clause: request.clause, ...(component ? { component } : {}) };
+  }
+  // A user who reports the appliance fixed no longer needs the part.
+  if (!pending || classifyResolution(input.userContent) === 'EXPLICIT') return { active: false, current: false };
+  // A pending request resumes only when what it waits for arrives. Unrelated
+  // turns carry it forward without a lookup, forced tool or note.
+  const supplied = namedPartReply(input.userContent);
+  const component = supplied ?? pending.component;
+  return {
+    active: hasTrustedModel(input.identity) && (pending.awaiting === 'MODEL' || Boolean(supplied)),
+    current: false,
+    supplied: Boolean(supplied),
+    awaiting: pending.awaiting,
+    ...(component ? { component } : {}),
+  };
+}
+
+// `handled`: the lookup ended (ran, disabled, failed or refused), so there is
+// nothing left to wait for. Only a new explicit request searches again.
+function withPendingParts(
+  context: DiagnosisContextDto,
+  input: OrchestratorInput,
+  intent: PartsIntent,
+  handled: boolean,
+): DiagnosisContextDto {
+  const { pendingPartsRequest: _previous, ...rest } = context;
+  if (handled || (!intent.active && !intent.awaiting)) return rest;
+  const awaiting = intent.active ? (hasTrustedModel(input.identity) ? 'COMPONENT' : 'MODEL') : intent.awaiting!;
+  return {
+    ...rest,
+    pendingPartsRequest: { ...(intent.component ? { component: intent.component } : {}), awaiting },
+  };
+}
+
+function isRestrictedForPurchase(input: OrchestratorInput, component: string): boolean {
+  return (
+    isRestrictedComponent(component, { microwave: isMicrowaveContext(input, [component]) }) ||
+    mentionsRestrictedFamily(component, restrictedFollowUpFamiliesFromHistory(restrictionWindowInput(input)))
+  );
+}
+
+function requestsRestrictedPart(input: OrchestratorInput, intent: PartsIntent): boolean {
+  if (!intent.active && !intent.supplied) return false;
+  // "microwave" is removed from the whole clause so that it does not turn on
+  // the microwave allowlist for a sentence; a named component keeps it.
+  const clause = (intent.clause ?? '').replace(/\bmicrowaves?(?:'s)?\b/gi, ' ');
+  return (
+    isRestrictedComponent(clause) ||
+    mentionsRestrictedFamily(clause, restrictedFollowUpFamiliesFromHistory(restrictionWindowInput(input))) ||
+    Boolean(intent.component && isRestrictedForPurchase(input, intent.component))
+  );
+}
+
+// A restricted part is not a hazard: it gets a professional-only answer, with
+// no listings and no provider call. Asking for one does not by itself set a
+// verdict; an established TECHNICIAN_REQUIRED stays.
+function restrictedPartResult(
+  input: OrchestratorInput,
+  requested: 'NEEDS_CLARIFICATION' | 'TECHNICIAN_REQUIRED',
+): OrchestratorResult {
+  const outcome = input.sessionVerdict === 'TECHNICIAN_REQUIRED' ? 'TECHNICIAN_REQUIRED' : requested;
+  const knowledge: KnowledgeDto = { ...input.knowledge, repairSteps: [] };
+  return {
+    reply: RESTRICTED_PART_REPLY,
+    progress: defaultProgress(outcome),
+    knowledge,
+    citations: dedupeCitations(collectKnowledgeCitations(knowledge)),
+    nextContext: {
+      ...withPendingParts(input.context, input, { active: false, current: false }, true),
+      trustedApplianceIdentity: toPersistedTrustedApplianceIdentity(input.identity),
+      currentOutcome: outcome,
+    },
+    issueFixChallenge: false,
+  };
+}
+
+// The safety gate counts some "where can I buy ..." wording as an unsafe
+// request. It is answered as a restricted purchase only when buying is all the
+// message asks: no hazard now or earlier, no work wording, and every other
+// clause passes the gate on its own. Anything else keeps the hazard path.
+function isRestrictedPurchaseOnly(
+  input: OrchestratorInput,
+  safety: { categories: readonly SafetyCategory[]; sticky: readonly SafetyCategory[] },
+): boolean {
+  if (safety.categories.length !== 1 || safety.categories[0] !== 'UNSAFE_REQUEST' || safety.sticky.length) return false;
+  if (detectPartsRequest(input.userContent).kind !== 'REQUEST' || mentionsRepairWork(input.userContent)) return false;
+  const otherClausesSafe = partsClauses(input.userContent).every(
+    (clause) =>
+      detectPartsRequest(clause).kind === 'REQUEST' ||
+      assessTurnSafety({ ...input, userContent: clause }).categories.length === 0,
+  );
+  return otherClausesSafe && requestsRestrictedPart(input, resolvePartsIntent(input));
+}
+
+// The first component that may be searched: the user's own name for it, then
+// the model's choice, then the model's and the stored suspects (latest first).
+function eligibleComponent(
+  input: OrchestratorInput,
+  final: SubmitDiagnosisOutcome | undefined,
+  intent: PartsIntent,
+): string | undefined {
+  return [
+    intent.component,
+    final?.component,
+    ...(final?.suspectedComponents ?? []),
+    ...[...input.context.suspectedComponents].reverse(),
+  ].find((item): item is string => Boolean(item?.trim()) && !isRestrictedForPurchase(input, item!));
+}
+
+function noListingNamesPart(candidates: PartsDto['candidates']): boolean {
+  return candidates.length > 0 && candidates.every((item) => item.reason === PARTS_COMPONENT_UNVERIFIED_REASON);
+}
+
+function partsRequestNotes(
+  input: OrchestratorInput,
+  state: ToolState,
+  outcome: DiagnosisOutcome,
+): string[] {
+  if (!hasTrustedModel(input.identity)) return [PARTS_NEED_MODEL_NOTE];
+  if (state.partsStatus === 'DISABLED') return [PARTS_DISABLED_REPLY_NOTE];
+  if (state.partsStatus === 'FAILED') return [PARTS_FAILED_NOTE];
+  if (state.partsStatus !== 'RAN') return [PARTS_NEED_COMPONENT_NOTE];
+  const candidates = state.parts?.candidates ?? [];
+  if (candidates.length === 0) return [PARTS_EMPTY_NOTE];
+  const notes = candidates.some((candidate) => candidate.compatibility === 'VERIFIED')
+    ? [PARTS_VERIFIED_NOTE]
+    : [
+        noListingNamesPart(candidates) ? PARTS_COMPONENT_UNVERIFIED_NOTE : PARTS_UNVERIFIED_NOTE,
+        COMPATIBILITY_NOTE,
+      ];
+  if (outcome === 'TECHNICIAN_REQUIRED') notes.push(PARTS_TECHNICIAN_NOTE);
+  else if (outcome !== 'NEEDS_PART') notes.push(PARTS_UNCONFIRMED_FAULT_NOTE);
+  return notes;
+}
+
+// ---------------------------------------------------------------------------
 // Troubleshooting, resolution and failure signals
 // ---------------------------------------------------------------------------
 
@@ -314,8 +509,23 @@ const STEP_FAILURE_PATTERNS: readonly RegExp[] = [
   /\b(?:it|that|this|they|those)\s+did(?:n'?t| not)\s*(?:[.!,;]|$)/i,
 ];
 
-const RESOLUTION_PATTERN =
-  /\b(?:(?:it'?s|it is|that'?s|that is|problem(?: is)?|issue(?: is)?)\s+(?:now\s+|all\s+)?(?:fixed|solved|resolved|working(?: again| now| fine| properly)?)|(?:works|working|drains|draining|cools|cooling|spins|spinning|heats|heating|runs|running|starts|starting)\s+(?:fine|properly|normally|again|now)|(?:fixed|solved|resolved) (?:it|the problem|the issue)|that (?:did it|worked|fixed it|solved it)|back to normal)\b/i;
+// "Runs fine" or "back to normal" resolves the session only when its subject is the whole
+// appliance: "the compressor runs fine" confirms one part. Unrecognised
+// subjects do not count, because a wrong match can mark the session FIXED.
+const WHOLE_APPLIANCE =
+  "(?<!\\b(?:in|inside|on|of|behind|under)\\s(?:(?:the|my|our|this)\\s)?)(?:it|everything|(?:appliance|machine|unit|washer|dryer|dishwasher|fridge|refrigerator|oven|microwave|cooker|stove|kettle|toaster|vacuum|air conditioner))";
+const WHOLE_APPLIANCE_SUBJECT = [
+  `\\b${WHOLE_APPLIANCE}(?:'?s|\\s+is|\\s+has)?(?:\\s+(?:now|all|also|finally|actually|been|started))*\\s+`,
+  // "it came back on and works fine"
+  `\\b${WHOLE_APPLIANCE}\\b[^.!?,;]*\\band\\s+(?:now\\s+)?(?:is\\s+)?`,
+  // No subject at all: "Working fine now", "Yes, runs perfectly"
+  '^\\W*(?:(?:yes|yep|ok|okay|great|thanks|now|all)\\W+)*',
+].join('|');
+
+const RESOLUTION_PATTERN = new RegExp(
+  `\\b(?:(?:it'?s|it is|that'?s|that is|problem(?: is)?|issue(?: is)?)\\s+(?:now\\s+|all\\s+)?(?:fixed|solved|resolved|working(?: again| now| fine| properly)?)|(?<=${WHOLE_APPLIANCE_SUBJECT})(?:(?:works|working|drains|draining|cools|cooling|spins|spinning|heats|heating|runs|running|starts|starting)\\s+(?:fine|perfectly|properly|normally|again|now)|(?:(?:went|gone|came)\\s+)?back to normal)|(?:fixed|solved|resolved) (?:it|the problem|the issue)|that (?:did it|worked|fixed it|solved it))\\b`,
+  'i',
+);
 
 const NEGATED_LEAD = /\b(?:not|no|never|isn'?t|wasn'?t|hasn'?t|haven'?t|didn'?t|doesn'?t|won'?t|can'?t)\b[^.!?]{0,20}$/i;
 
@@ -332,11 +542,25 @@ function reportsStepFailure(text: string): boolean {
   return STEP_FAILURE_PATTERNS.some((pattern) => pattern.test(normalized));
 }
 
-function reportsResolution(raw: string): boolean {
+// A resolution that may complete the session without a further tap must be a
+// plain statement. Anything hedged, partial, asked, intended, conditional or
+// describing how the appliance used to behave is UNCERTAIN.
+const UNCERTAIN_RESOLUTION: readonly RegExp[] = [
+  /\b(?:think|thought|maybe|might|may|probably|possibly|perhaps|seems?|appears?|looks like|hopefully|hope|guess|not sure|unsure)\b/i,
+  /\b(?:a (?:little|bit)|slightly|somewhat|kind of|kinda|sort of|partly|partially|mostly|almost|nearly|sometimes|for now|so far|but|however|although|though|except)\b/i,
+  /\?|^\s*(?:is|are|does|do|did|has|have|will|can|could|should|would|how|why|when)\b/i,
+  /\b(?:i'll|we'll|i will|we will|will try|going to|gonna|let me|if|once|when|whether|until|unless|before)\b/i,
+  /\b(?:want|wants|need|needs|wish|trying|unable|cannot|couldn't|wouldn't|shouldn't|used to|was working|were working|stopped)\b/i,
+];
+
+export type ResolutionClass = 'EXPLICIT' | 'UNCERTAIN' | 'NONE';
+
+export function classifyResolution(raw: string): ResolutionClass {
+  if (reportsStepFailure(raw)) return 'NONE';
   const text = straightQuotes(raw);
   const match = RESOLUTION_PATTERN.exec(text);
-  if (!match) return false;
-  return !NEGATED_LEAD.test(text.slice(0, match.index));
+  if (!match || NEGATED_LEAD.test(text.slice(0, match.index))) return 'NONE';
+  return UNCERTAIN_RESOLUTION.some((pattern) => pattern.test(text)) ? 'UNCERTAIN' : 'EXPLICIT';
 }
 
 function reportsPhysicalDamage(texts: readonly string[]): boolean {
@@ -818,7 +1042,12 @@ function isPartJustified(
 const WET_KB_FOLLOW_UP =
   'Once the power is off at the circuit breaker and the water has been cleaned up, let me know and we can continue with the next checks.';
 
-function decideOutcome(input: OrchestratorInput, final: SubmitDiagnosisOutcome, state: ToolState): OrchestratorResult {
+function decideOutcome(
+  input: OrchestratorInput,
+  final: SubmitDiagnosisOutcome,
+  state: ToolState,
+  intent: PartsIntent,
+): OrchestratorResult {
   const kbSequence = state.repairSequence?.eligible ? state.repairSequence : undefined;
   // Restricted follow-up mode: derived from the bounded USER history window
   // only, never persisted (see safety.ts).
@@ -848,7 +1077,11 @@ function decideOutcome(input: OrchestratorInput, final: SubmitDiagnosisOutcome, 
     { restrictedFamilies, microwave },
   );
   const categories = mergeSafetyCategories(userSafety.categories, modelCategories);
-  if (categories.length > 0) return hazardResult(input, categories, userSafety.sticky);
+  if (categories.length > 0) {
+    const hazard = hazardResult(input, categories, userSafety.sticky);
+    // An unsafe model draft does not answer or cancel the user's request.
+    return { ...hazard, nextContext: withPendingParts(hazard.nextContext, input, intent, false) };
+  }
 
   // CR-3 / CR-C: a restricted component (magnetron, capacitor, thermal fuse,
   // gas valve, compressor, any microwave internal part, ...) is never
@@ -856,17 +1089,43 @@ function decideOutcome(input: OrchestratorInput, final: SubmitDiagnosisOutcome, 
   // is the subject of a refused request still in the history window. Parts
   // candidates are not shown and the component is not persisted as a parts
   // query.
-  if (
-    proposedParts.some(
-      (part) => isRestrictedComponent(part, { microwave }) || mentionsRestrictedFamily(part, restrictedFamilies),
-    )
-  ) {
+  const restricted = (part: string): boolean =>
+    isRestrictedComponent(part, { microwave }) || mentionsRestrictedFamily(part, restrictedFamilies);
+  if (intent.active) {
+    // The user asked for parts. A restricted pick is skipped when another
+    // component can be served; with none, the answer is professional-only. A
+    // restricted listing among otherwise allowed results is dropped on its own.
+    const picked = (part: string | null | undefined): boolean => Boolean(part?.trim()) && restricted(part!);
+    if (picked(final.component) || picked(state.partsComponent)) {
+      const searched = Boolean(state.partsComponent) && !picked(state.partsComponent);
+      // The model itself pointed at the restricted part, so this escalates.
+      if (!searched && !eligibleComponent(input, final, intent)) {
+        return restrictedPartResult(input, 'TECHNICIAN_REQUIRED');
+      }
+      if (picked(final.component)) {
+        final = {
+          ...final,
+          component: null,
+          partNumber: null,
+          outcome: final.outcome === 'NEEDS_PART' ? 'NEEDS_CLARIFICATION' : final.outcome,
+        };
+      }
+      if (picked(state.partsComponent)) {
+        state.partsComponent = undefined;
+        state.parts = undefined;
+        state.partsStatus = undefined;
+      }
+    }
+    if (state.parts) {
+      state.parts = { ...state.parts, candidates: state.parts.candidates.filter((item) => !restricted(item.partName)) };
+    }
+  } else if (proposedParts.some(restricted)) {
     return hazardResult(input, ['UNSAFE_MODEL_INSTRUCTION'], userSafety.sticky);
   }
 
   const trustedModel = hasTrustedModel(input.identity) ? input.identity : null;
   const userReportsFailure = reportsStepFailure(input.userContent);
-  const userReportsResolution = !userReportsFailure && reportsResolution(input.userContent);
+  const userReportsResolution = classifyResolution(input.userContent) === 'EXPLICIT';
   const previousSteps = input.context.providedTroubleshooting ?? [];
   const notes: string[] = [];
 
@@ -895,6 +1154,17 @@ function decideOutcome(input: OrchestratorInput, final: SubmitDiagnosisOutcome, 
   const trustedParts = trustedPartIdentifiers(input, state.parts);
   const partCheck = unverifiedPartNumber(trustedParts, final.partNumber);
   const removed = { claim: false, part: false, plug: false };
+  const searchRan = state.partsStatus === 'RAN';
+  const candidates = state.parts?.candidates ?? [];
+  const falsePartsClaim = (sentence: string): boolean =>
+    (!searchRan && claimsPartsSearch(sentence)) ||
+    (candidates.length === 0 && claimsPartsResults(sentence)) ||
+    // Listings that never name the part are not a find of that part.
+    (noListingNamesPart(candidates) &&
+      (claimsPartsResults(sentence) || claimsFoundComponent(sentence, state.partsComponent ?? ''))) ||
+    // Parts results carry no price, so an amount is unsourced on any turn.
+    claimsPrice(sentence) ||
+    (intent.active && !candidates.some((item) => item.compatibility === 'VERIFIED') && claimsCompatibility(sentence));
   const sanitize = (text: string): string => {
     let current = text;
     if (wetConditions) {
@@ -902,7 +1172,7 @@ function decideOutcome(input: OrchestratorInput, final: SubmitDiagnosisOutcome, 
       removed.plug ||= plug.removed;
       current = plug.text;
     }
-    const claim = dropSentences(current, claimCheck);
+    const claim = dropSentences(dropSentences(current, falsePartsClaim).text, claimCheck);
     removed.claim ||= claim.removed;
     const part = dropSentences(claim.text, partCheck);
     removed.part ||= part.removed;
@@ -921,6 +1191,10 @@ function decideOutcome(input: OrchestratorInput, final: SubmitDiagnosisOutcome, 
   const offered = [...(shownKbSequence?.steps.map((step) => step.instruction) ?? []), ...proposedSteps];
   // Paraphrases of steps already shown are not new troubleshooting.
   const newlyOffered = offered.filter((step) => !isRepeatOf(step, previousSteps));
+
+  // A stored TECHNICIAN_REQUIRED verdict can never reach FIXED, so it gets no
+  // fix challenge at all.
+  const technicianLocked = input.sessionVerdict === 'TECHNICIAN_REQUIRED';
 
   let outcome = final.outcome;
   let followUpQuestion = guardedFollowUp;
@@ -943,6 +1217,11 @@ function decideOutcome(input: OrchestratorInput, final: SubmitDiagnosisOutcome, 
   } else if (restrictedSubjectShown && (outcome === 'FIXED' || outcome === 'READY_FOR_CONFIRMATION' || outcome === 'NEEDS_PART')) {
     outcome = 'NEEDS_CLARIFICATION';
     followUpQuestion ??= DEFAULT_FOLLOW_UP;
+  } else if (userReportsResolution && !technicianLocked && !restrictedSubjectShown && outcome !== 'TECHNICIAN_REQUIRED') {
+    // The user's own clear statement is enough for a challenge, whatever the
+    // model answered. A safety restriction or escalation above still wins.
+    outcome = 'READY_FOR_CONFIRMATION';
+    followUpQuestion = undefined;
   } else if (outcome === 'FIXED' || outcome === 'READY_FOR_CONFIRMATION') {
     // D1: a fix challenge needs something meaningful to verify. Absence of a
     // hazard alone is not enough. Genuinely new steps or a user-reported
@@ -974,6 +1253,29 @@ function decideOutcome(input: OrchestratorInput, final: SubmitDiagnosisOutcome, 
     }
   }
 
+  // A parts request is not answered by more troubleshooting. Safety holds,
+  // escalation, UNRESOLVED and the user's own resolution all stand.
+  if (
+    intent.active &&
+    !kbWithheldForWet &&
+    !restrictedSubjectShown &&
+    !userReportsResolution &&
+    outcome !== 'TECHNICIAN_REQUIRED' &&
+    outcome !== 'UNRESOLVED'
+  ) {
+    if (!trustedModel) {
+      conflictOverride = input.identity.modelConflict;
+      if (outcome !== 'NEEDS_MODEL_NUMBER') followUpQuestion = undefined;
+      outcome = conflictOverride ? 'NEEDS_CLARIFICATION' : 'NEEDS_MODEL_NUMBER';
+    } else if (intent.current && outcome === 'READY_FOR_CONFIRMATION') {
+      outcome = 'NEEDS_CLARIFICATION';
+      followUpQuestion = undefined;
+    }
+    if (intent.current && trustedModel && !state.partsStatus && outcome === 'NEEDS_CLARIFICATION') {
+      followUpQuestion = PARTS_COMPONENT_FOLLOW_UP;
+    }
+  }
+
   const identityQuestion = input.identity.modelConflict
     ? 'I have conflicting model numbers. Which exact model is on the appliance sticker?'
     : 'What is the exact appliance model number from the sticker?';
@@ -995,9 +1297,12 @@ function decideOutcome(input: OrchestratorInput, final: SubmitDiagnosisOutcome, 
   };
 
   // After a reported failure, repeating already-shown steps adds nothing.
-  const shownSteps = userReportsFailure
-    ? proposedSteps.filter((step) => !isRepeatOf(step, previousSteps))
-    : proposedSteps;
+  const shownSteps =
+    intent.current && !userReportsResolution
+      ? []
+      : userReportsFailure
+        ? proposedSteps.filter((step) => !isRepeatOf(step, previousSteps))
+        : proposedSteps;
   const troubleshooting: TroubleshootingDto | undefined = shownSteps.length
     ? { steps: shownSteps, evidence: input.research?.confidence ?? 'INSUFFICIENT' }
     : undefined;
@@ -1012,6 +1317,11 @@ function decideOutcome(input: OrchestratorInput, final: SubmitDiagnosisOutcome, 
     (removed.plug || kbWithheldForWet || USER_ASKS_ABOUT_POWER.test(straightQuotes(input.userContent)))
   ) {
     notes.push(WET_ISOLATION_NOTE);
+  }
+  if (intent.active) {
+    notes.push(...partsRequestNotes(input, state, outcome).filter((note) => !notes.includes(note)));
+  } else if (intent.awaiting === 'MODEL' && outcome === 'NEEDS_MODEL_NUMBER') {
+    notes.push(PARTS_NEED_MODEL_NOTE);
   }
   const baseReply = guardedReply || EMPTY_REPLY_FALLBACK;
   const reply = truncate([baseReply, ...notes].join('\n\n'), 4000);
@@ -1031,7 +1341,13 @@ function decideOutcome(input: OrchestratorInput, final: SubmitDiagnosisOutcome, 
   const persistable = (value: string): boolean =>
     !partCheck(value) && !mentionsRestrictedFamily(value, restrictedFamilies);
   const nextContext: DiagnosisContextDto = {
-    ...input.context,
+    // A lookup that ended, successfully or not, ends the pending request.
+    ...withPendingParts(
+      input.context,
+      input,
+      intent,
+      Boolean(state.partsStatus) && state.partsStatus !== 'NO_MODEL',
+    ),
     suspectedComponents: mergeUnique(
       input.context.suspectedComponents,
       (final.suspectedComponents ?? []).filter(persistable),
@@ -1067,16 +1383,24 @@ function decideOutcome(input: OrchestratorInput, final: SubmitDiagnosisOutcome, 
     ...researchCitations(input.research),
   ]);
 
+  // USER_CONFIRMED lets the client submit the challenge without another tap. It
+  // comes from the user's own words only.
+  const issueFixChallenge = outcome === 'READY_FOR_CONFIRMATION' && !technicianLocked;
+  const userConfirmed = issueFixChallenge && userReportsResolution;
+
   return {
     reply,
-    progress: defaultProgress(outcome, followUpQuestion),
+    progress: {
+      ...defaultProgress(outcome, followUpQuestion),
+      ...(userConfirmed ? { resolution: 'USER_CONFIRMED' as const } : {}),
+    },
     knowledge: safeKnowledge,
     parts: state.parts,
     ...(troubleshooting ? { troubleshooting } : {}),
     citations,
     nextContext,
     errorCodeId: kbSequence?.errorCodeId,
-    issueFixChallenge: outcome === 'READY_FOR_CONFIRMATION',
+    issueFixChallenge,
   };
 }
 
@@ -1093,6 +1417,7 @@ function forcedToolFallback(
   state: ToolState,
   round: number,
   toolCalls: number,
+  intent: PartsIntent,
 ): OrchestratorResult {
   logToolFailure('Forced final tool call was not emitted by the model', {
     round,
@@ -1111,6 +1436,7 @@ function forcedToolFallback(
       troubleshootingSteps: null,
     },
     { ...state, repairSequence: undefined },
+    intent,
   );
   // Belt-and-braces: the fallback must not expose repair steps, citations, a
   // fix challenge or an error-code link, regardless of earlier tool state.
@@ -1121,6 +1447,73 @@ function forcedToolFallback(
     errorCodeId: undefined,
     issueFixChallenge: false,
   };
+}
+
+async function lookupParts(
+  request: { component: string; partNumber?: string },
+  input: OrchestratorInput,
+  state: ToolState,
+): Promise<PartsDto> {
+  const trustedIdentity = input.identity;
+  state.partsComponent = request.component;
+  const done = (status: NonNullable<ToolState['partsStatus']>, parts: PartsDto): PartsDto => {
+    state.partsStatus = status;
+    state.parts = parts;
+    return parts;
+  };
+  // A restricted component (or the subject of a refused request still in
+  // the history window) is never looked up for user purchase. No provider
+  // call is made; decideOutcome() turns the turn into a professional-repair
+  // response.
+  if (isRestrictedForPurchase(input, request.component)) {
+    return done('RESTRICTED', {
+      note: 'This component is not safe for a user to replace. A qualified technician must diagnose and replace it.',
+      candidates: [],
+    });
+  }
+  // No model argument exists in the tool schema. The provider is called only
+  // with the resolved, provenance-bearing identity from this turn's fresh
+  // appliance row (or a valid versioned USER_MESSAGE model).
+  if (!hasTrustedModel(trustedIdentity)) {
+    return done('NO_MODEL', {
+      note: input.identity.modelConflict
+        ? 'Conflicting model numbers were reported. Confirm the exact model from the sticker before parts discovery.'
+        : 'Ask the user for the exact appliance model number before parts discovery.',
+      candidates: [],
+    });
+  }
+  // Parts discovery is optional. A provider failure must degrade to zero
+  // candidates instead of failing an otherwise valid diagnosis turn.
+  try {
+    const parts = await input.partsSearch({
+      brand: trustedIdentity.brand,
+      modelNumber: trustedIdentity.modelNumber,
+      modelSource: trustedIdentity.modelSource,
+      component: request.component,
+      ...(request.partNumber ? { partNumber: request.partNumber } : {}),
+    });
+    return done(parts.note === PARTS_DISABLED_NOTE ? 'DISABLED' : 'RAN', parts);
+  } catch {
+    return done('FAILED', {
+      note: 'Parts search is currently unavailable. No part listings could be verified.',
+      candidates: [],
+    });
+  }
+}
+
+// The lookup the user asked for runs even when the model skipped the forced
+// tool or picked a restricted part (see eligibleComponent for the order). With
+// no eligible component, the user is asked which part.
+async function ensureRequestedLookup(
+  input: OrchestratorInput,
+  final: SubmitDiagnosisOutcome | undefined,
+  state: ToolState,
+  intent: PartsIntent,
+): Promise<void> {
+  if (!intent.active || !hasTrustedModel(input.identity)) return;
+  if (state.partsStatus && state.partsStatus !== 'RESTRICTED') return;
+  const component = eligibleComponent(input, final, intent);
+  if (component) await lookupParts({ component: truncate(component, 120) }, input, state);
 }
 
 async function executeTool(
@@ -1176,55 +1569,7 @@ async function executeTool(
 
   if (name === 'find_replacement_parts') {
     const parsed = findReplacementPartsArgsSchema.parse(args);
-    const trustedIdentity = input.identity;
-    state.partsComponent = parsed.component;
-    // A restricted component (or the subject of a refused request still in
-    // the history window) is never looked up for user purchase. No provider
-    // call is made; decideOutcome() turns the turn into a professional-repair
-    // response.
-    if (
-      isRestrictedComponent(parsed.component, { microwave: isMicrowaveContext(input, [parsed.component]) }) ||
-      mentionsRestrictedFamily(parsed.component, restrictedFollowUpFamiliesFromHistory(restrictionWindowInput(input)))
-    ) {
-      const parts: PartsDto = {
-        note: 'This component is not safe for a user to replace. A qualified technician must diagnose and replace it.',
-        candidates: [],
-      };
-      state.parts = parts;
-      return parts;
-    }
-    // No model argument exists in the tool schema. The provider is called only
-    // with the resolved, provenance-bearing identity from this turn's fresh
-    // appliance row (or a valid versioned USER_MESSAGE model).
-    if (!hasTrustedModel(trustedIdentity)) {
-      const parts: PartsDto = {
-        note: input.identity.modelConflict
-          ? 'Conflicting model numbers were reported. Confirm the exact model from the sticker before parts discovery.'
-          : 'Ask the user for the exact appliance model number before parts discovery.',
-        candidates: [],
-      };
-      state.parts = parts;
-      return parts;
-    }
-    // Parts discovery is optional. A provider failure must degrade to zero
-    // candidates instead of failing an otherwise valid diagnosis turn.
-    let parts: PartsDto;
-    try {
-      parts = await input.partsSearch({
-        brand: trustedIdentity.brand,
-        modelNumber: trustedIdentity.modelNumber,
-        modelSource: trustedIdentity.modelSource,
-        component: parsed.component,
-        ...(parsed.partNumber ? { partNumber: parsed.partNumber } : {}),
-      });
-    } catch {
-      parts = {
-        note: 'Parts search is currently unavailable. No part listings could be verified.',
-        candidates: [],
-      };
-    }
-    state.parts = parts;
-    return parts;
+    return lookupParts(parsed, input, state);
   }
 
   const parsed = submitDiagnosisOutcomeSchema.parse(args);
@@ -1237,8 +1582,13 @@ export async function runDiagnosisTurn(input: OrchestratorInput): Promise<Orches
   // research and no model-generated troubleshooting text.
   const userSafety = assessTurnSafety(input);
   if (userSafety.categories.length > 0) {
+    if (isRestrictedPurchaseOnly(input, userSafety)) return restrictedPartResult(input, 'NEEDS_CLARIFICATION');
     return hazardResult(input, userSafety.categories, userSafety.sticky);
   }
+
+  const intent = resolvePartsIntent(input);
+  if (requestsRestrictedPart(input, intent)) return restrictedPartResult(input, 'NEEDS_CLARIFICATION');
+  const forcePartsLookup = intent.active && hasTrustedModel(input.identity);
 
   const prompt = buildDiagnosisPrompt(input);
   // Gemini is used statelessly: the orchestrator owns the bounded history and
@@ -1255,7 +1605,9 @@ export async function runDiagnosisTurn(input: OrchestratorInput): Promise<Orches
     // one lookup plus one final call per turn.
     const toolChoice: AiToolChoice =
       round === 0
-        ? { mode: 'any' }
+        ? forcePartsLookup
+          ? { mode: 'specific', name: 'find_replacement_parts' }
+          : { mode: 'any' }
         : { mode: 'specific', name: 'submit_diagnosis_outcome' };
 
     let response: AiProviderResponse;
@@ -1277,8 +1629,12 @@ export async function runDiagnosisTurn(input: OrchestratorInput): Promise<Orches
         toolChoice.mode === 'specific' &&
         toolChoice.name === 'submit_diagnosis_outcome'
       ) {
-        return forcedToolFallback(input, state, round, toolCalls);
+        await ensureRequestedLookup(input, undefined, state, intent);
+        return forcedToolFallback(input, state, round, toolCalls, intent);
       }
+      // The model answered the forced parts lookup in plain text. Go on to the
+      // final round; ensureRequestedLookup() still runs the search.
+      if (error instanceof ForcedToolNotCalledError && forcePartsLookup && round === 0) continue;
       if (error instanceof HttpError) throw error;
       throw new HttpError(502, 'AI_INVALID_RESPONSE', 'AI provider returned an invalid response');
     }
@@ -1365,7 +1721,8 @@ export async function runDiagnosisTurn(input: OrchestratorInput): Promise<Orches
     });
 
     if (state.final) {
-      return decideOutcome(input, state.final, state);
+      await ensureRequestedLookup(input, state.final, state, intent);
+      return decideOutcome(input, state.final, state, intent);
     }
   }
 

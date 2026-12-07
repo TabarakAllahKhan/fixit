@@ -1,7 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { env } from '../../src/config/env.js';
 import { HttpError } from '../../src/utils/httpError.js';
+import { PARTS_COMPONENT_UNVERIFIED_REASON } from '../../src/services/ai/parts-intent.js';
 import { liveGroqBrowserResponse } from '../fixtures/groqBrowserLiveResponse.js';
+import {
+  L1_CATALOGUE_URL,
+  L2_MODEL_PAGE_TITLE,
+  L2_MODEL_PAGE_URL,
+  L2_OPENED_PAGE_TEXT,
+  L2_SEARS_URL,
+  phaseCDoorGasketResponse,
+  phaseCFanMotorResponse,
+} from '../fixtures/groqPhaseCResponses.js';
 
 const { createChatCompletionMock } = vi.hoisted(() => ({
   createChatCompletionMock: vi.fn(),
@@ -380,6 +390,85 @@ describe('searchReplacementParts', () => {
       compatibility: 'VERIFIED',
       partNumber: query.partNumber,
     });
+  });
+
+  describe('Phase C live evidence', () => {
+    const samsung = (component: string) => ({
+      brand: 'Samsung',
+      modelNumber: 'RF28T5001SR',
+      modelSource: 'APPLIANCE' as const,
+      component,
+    });
+
+    beforeEach(() => {
+      env.PARTS_PROVIDER = 'groq_browser';
+      env.PARTS_ALLOWED_DOMAINS = 'repairclinic.com,searspartsdirect.com,appliancepartspros.com';
+    });
+
+    it('does not verify the L2 model page from maintenance advice', () => {
+      expect(
+        classifyCompatibility({
+          query: samsung('door gasket'),
+          sourceText: `${L2_MODEL_PAGE_TITLE}\n${L2_OPENED_PAGE_TEXT}`,
+          trustedSource: true,
+        }),
+      ).toBe('POSSIBLE_MATCH');
+    });
+
+    it('keeps one L2 listing per URL and uses the fetched page text', async () => {
+      createChatCompletionMock.mockResolvedValue(phaseCDoorGasketResponse);
+
+      const { candidates } = await searchReplacementParts({ ...samsung('door gasket'), partNumber: 'DA97-13015J' });
+
+      expect(candidates.map((candidate) => candidate.url)).toEqual([L2_SEARS_URL, L2_MODEL_PAGE_URL]);
+      // The part number appears only in the opened page's text.
+      expect(candidates[1]).toMatchObject({
+        partName: L2_MODEL_PAGE_TITLE,
+        partNumber: 'DA97-13015J',
+        compatibility: 'POSSIBLE_MATCH',
+      });
+      expect(JSON.stringify(candidates)).not.toMatch(/\$|in stock/i);
+    });
+
+    it('does not let a later empty entry replace fetched text', async () => {
+      const [searched, opened] = phaseCDoorGasketResponse.choices[0]!.message.executed_tools;
+      createChatCompletionMock.mockResolvedValue({
+        choices: [{ message: { executed_tools: [opened, searched] } }],
+      });
+
+      const { candidates } = await searchReplacementParts({ ...samsung('door gasket'), partNumber: 'DA97-13015J' });
+      const modelPage = candidates.filter((candidate) => candidate.url === L2_MODEL_PAGE_URL);
+
+      expect(modelPage).toHaveLength(1);
+      expect(modelPage[0]).toMatchObject({ partName: L2_MODEL_PAGE_TITLE, partNumber: 'DA97-13015J' });
+    });
+
+    it('says the L1 model catalogue was not verified to list the fan motor', async () => {
+      createChatCompletionMock.mockResolvedValue(phaseCFanMotorResponse);
+
+      const { candidates } = await searchReplacementParts(samsung('evaporator fan motor'));
+
+      expect(candidates).toHaveLength(1);
+      expect(candidates[0]).toMatchObject({
+        url: L1_CATALOGUE_URL,
+        compatibility: 'POSSIBLE_MATCH',
+        reason: PARTS_COMPONENT_UNVERIFIED_REASON,
+      });
+      expect(candidates[0]?.partNumber).toBeUndefined();
+    });
+  });
+
+  it.each([
+    ['Fits WT-H7550 washers.\nDrain pump AP123456.', 'POSSIBLE_MATCH'],
+    ['WT-H7550 drain pump. This hose fits most washers.', 'POSSIBLE_MATCH'],
+    ['Replace the drain pump on your WT-H7550 when it leaks.', 'POSSIBLE_MATCH'],
+    ['Check that this drain pump fits your WT-H7550.', 'POSSIBLE_MATCH'],
+    ['Compatibility: WT-H7550 drain pump AP123456', 'POSSIBLE_MATCH'],
+    ['Will this drain pump fit? My model is compatible with WT-H7550 drain pump?', 'POSSIBLE_MATCH'],
+    ['This drain pump replaces the original on WT-H7550.', 'VERIFIED'],
+    ['This drain pump is compatible with WT-H7550.', 'VERIFIED'],
+  ])('relates compatibility wording to the part and model: %s', (sourceText, expected) => {
+    expect(classifyCompatibility({ query, sourceText, trustedSource: true })).toBe(expected);
   });
 
   it('propagates provider failures for the orchestrator to degrade safely', async () => {

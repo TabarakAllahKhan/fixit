@@ -500,6 +500,12 @@ export const openApiSpec = {
               'Single-use challenge issued with READY_FOR_CONFIRMATION, only when meaningful safe troubleshooting (approved steps or new troubleshooting steps) or a user-reported resolution exists. Submit to /confirm; FIXED is never set without it.',
           },
           fixChallengeExpiresAt: { type: 'string', format: 'date-time' },
+          resolution: {
+            type: 'string',
+            enum: ['USER_CONFIRMED'],
+            description:
+              'Present with fixChallenge only when backend rules read the user message as a clear resolution. The client may then submit the challenge to /confirm without a further tap. No challenge is issued over a stored TECHNICIAN_REQUIRED verdict.',
+          },
         },
       },
       AssistantMessageMetadataDto: {
@@ -953,6 +959,22 @@ export const openApiSpec = {
               success: false,
               error: { code: 'SESSION_NOT_FOUND', message: 'Diagnosis session not found' },
             },
+          },
+        },
+      },
+      SessionDeleted: {
+        description: 'Diagnosis session deleted',
+        content: {
+          'application/json': {
+            schema: {
+              type: 'object',
+              required: ['success', 'data'],
+              properties: {
+                success: { type: 'boolean', enum: [true] },
+                data: { $ref: '#/components/schemas/MessageData' },
+              },
+            },
+            example: { success: true, data: { message: 'Diagnosis deleted' } },
           },
         },
       },
@@ -1644,6 +1666,22 @@ export const openApiSpec = {
           '500': { $ref: '#/components/responses/InternalError' },
         },
       },
+      delete: {
+        tags: ['Diagnosis'],
+        summary: 'Delete an owned diagnosis session',
+        description:
+          'Permanently deletes the owned session and its messages, in one transaction (all or nothing), whatever its status. The appliance, other sessions and reference data are untouched. Nonexistent and non-owned ids return the same 404 SESSION_NOT_FOUND and delete nothing. Write requests are rate limited.',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ $ref: '#/components/parameters/SessionIdParam' }],
+        responses: {
+          '200': { $ref: '#/components/responses/SessionDeleted' },
+          '400': { $ref: '#/components/responses/ValidationError' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+          '404': { $ref: '#/components/responses/SessionNotFound' },
+          '429': { $ref: '#/components/responses/RateLimited' },
+          '500': { $ref: '#/components/responses/InternalError' },
+        },
+      },
     },
     '/diagnosis/{id}/messages': {
       get: {
@@ -1781,7 +1819,7 @@ export const openApiSpec = {
         tags: ['Diagnosis'],
         summary: 'Confirm a FIXED diagnosis with the issued challenge',
         description:
-          'Submit the single-use challenge from progress.fixChallenge. The backend validates ownership, expiry and persisted state atomically, then sets COMPLETED/FIXED. The client never supplies a verdict.',
+          'Submit the single-use challenge from progress.fixChallenge. The backend validates ownership, expiry and persisted state atomically, then sets COMPLETED/FIXED. The client never supplies a verdict. A TECHNICIAN_REQUIRED session is rejected with INVALID_FIX_CONFIRMATION.',
         security: [{ bearerAuth: [] }],
         parameters: [{ $ref: '#/components/parameters/SessionIdParam' }],
         requestBody: {

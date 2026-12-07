@@ -42,7 +42,8 @@ erDiagram
     User ||--o{ Appliance : owns
     User ||--o{ DiagnosisSession : starts
     User ||--o{ RefreshToken : authenticates
-    %% Session.applianceId is optional; deleting an Appliance sets it to NULL
+    %% Session.applianceId is optional. The FK rule is SET NULL, but the appliance delete
+    %% service removes the linked sessions and messages first (rule applies to direct SQL only)
     Appliance |o--o{ DiagnosisSession : "is diagnosed in"
     %% Session.errorCodeId is optional; an ErrorCode in use cannot be deleted (restrict)
     ErrorCode |o--o{ DiagnosisSession : "is identified in"

@@ -52,6 +52,41 @@ async function requireOwnedSession(userId: string, sessionId: string) {
   return session;
 }
 
+function sessionNotFound(): HttpError {
+  return new HttpError(404, 'SESSION_NOT_FOUND', 'Diagnosis session not found');
+}
+
+/**
+ * Permanently deletes one owned diagnosis session and its messages, whatever
+ * its status, in one transaction. The appliance, other sessions and reference
+ * data (ErrorCode/knowledge) are never touched.
+ */
+export async function deleteSession(userId: string, params: SessionIdParam): Promise<void> {
+  try {
+    await prisma.$transaction(async (tx) => {
+      // Ownership check + row lock. Every turn writer updates this row before
+      // creating messages, so none can add a message between the deletes below.
+      const owned = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "DiagnosisSession"
+        WHERE "id" = ${params.id}::uuid AND "userId" = ${userId}::uuid
+        FOR UPDATE
+      `;
+      // One response for missing and foreign ids, so neither can be probed.
+      if (owned.length === 0) {
+        throw sessionNotFound();
+      }
+
+      await tx.message.deleteMany({ where: { sessionId: params.id } });
+      await tx.diagnosisSession.delete({ where: { id: params.id, userId } });
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+      throw sessionNotFound();
+    }
+    throw error;
+  }
+}
+
 export async function listMessages(
   userId: string,
   params: SessionIdParam,
@@ -213,6 +248,7 @@ export async function sendMessage(
 const turnSessionSelect = {
   id: true,
   status: true,
+  verdict: true,
   context: true,
   errorCode: true,
   symptom: true,
@@ -436,6 +472,7 @@ async function runTurn(
     restrictionUserHistory,
     sessionErrorCode: session.errorCode,
     sessionSymptom: session.symptom,
+    sessionVerdict: session.verdict,
     userContent: input.content,
     knowledge,
     includeUnreviewed: env.ALLOW_UNREVIEWED_KNOWLEDGE,
@@ -579,6 +616,7 @@ export async function confirmFix(
     select: {
       id: true,
       status: true,
+      verdict: true,
       fixConfirmationChallengeId: true,
       fixConfirmationExpiresAt: true,
     },
@@ -590,7 +628,10 @@ export async function confirmFix(
   if (session.status !== SessionStatus.OPEN) {
     throw new HttpError(409, 'SESSION_CLOSED', 'Diagnosis session is closed');
   }
+  // Checked here as well as at issue time: FIXED must never replace a
+  // technician-required safety verdict.
   if (
+    session.verdict === Verdict.TECHNICIAN_REQUIRED ||
     !session.fixConfirmationChallengeId ||
     session.fixConfirmationChallengeId !== challengeHash(input.challengeId) ||
     !session.fixConfirmationExpiresAt ||
@@ -607,6 +648,8 @@ export async function confirmFix(
         status: SessionStatus.OPEN,
         fixConfirmationChallengeId: session.fixConfirmationChallengeId,
         fixConfirmationExpiresAt: { gt: new Date() },
+        // A null verdict does not match `not`, so it is listed explicitly.
+        OR: [{ verdict: null }, { verdict: { not: Verdict.TECHNICIAN_REQUIRED } }],
       },
       data: {
         status: SessionStatus.COMPLETED,

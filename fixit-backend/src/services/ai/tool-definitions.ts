@@ -85,12 +85,24 @@ export const diagnosisTools: readonly AiFunctionDeclaration[] = [
   ),
   declaration(
     'find_replacement_parts',
-    'Search for replacement parts using the backend-trusted appliance identity. Only a suspected component (and optional part number) may be supplied; the backend supplies the trusted brand and model.',
+    'Search for replacement parts using the backend-trusted appliance identity. Only a suspected component (and optional part number) may be supplied; the backend supplies the trusted brand and model. Use it when the user asks to find or buy a part, or when the evidence supports a failed component. Do not call it when the trusted model number is missing (ask for the model instead), during an immediate hazard, or for a restricted or safety-critical component (capacitors, thermal fuses and safety devices, gas hardware, sealed refrigeration parts, mains wiring, door switches and interlocks, microwave internal parts). Call it at most once per request; after a result, including a disabled, failed or empty one, submit the outcome. Listings do not confirm a fault, do not change the verdict, carry no confirmed price or stock, and are compatible only as far as the result marks them.',
     {
       type: 'object',
       properties: {
-        component: { type: 'string', minLength: 1, maxLength: 120 },
-        partNumber: { type: 'string', minLength: 1, maxLength: 64 },
+        component: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 120,
+          description:
+            'The part the user named; otherwise the suspected component best supported by the diagnosis so far.',
+        },
+        partNumber: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 64,
+          description:
+            'Only a part number supplied by a backend tool result or knowledge record. Omit when unknown; never guess one.',
+        },
       },
       required: ['component'],
       additionalProperties: false,

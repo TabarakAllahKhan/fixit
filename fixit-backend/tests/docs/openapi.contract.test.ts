@@ -49,7 +49,7 @@ function responseText(op: AnyRecord, status: string): string {
 
 const DIAGNOSIS_PATHS = {
   '/diagnosis': ['post', 'get'],
-  '/diagnosis/{id}': ['get'],
+  '/diagnosis/{id}': ['get', 'delete'],
   '/diagnosis/{id}/messages': ['get', 'post'],
   '/diagnosis/{id}/initial-reply': ['post'],
   '/diagnosis/{id}/confirm': ['post'],
@@ -67,7 +67,7 @@ describe('OpenAPI document shape', () => {
     });
   });
 
-  it('documents exactly the eight live diagnosis operations', () => {
+  it('documents exactly the nine live diagnosis operations', () => {
     expect(Object.keys(spec.paths).filter((path) => path.startsWith('/diagnosis'))).toEqual(
       Object.keys(DIAGNOSIS_PATHS),
     );
@@ -363,7 +363,10 @@ describe('status codes and error responses match service behaviour', () => {
         post: ['201', '400', '401', '404', '500'],
         get: ['200', '400', '401', '404', '500'],
       },
-      '/diagnosis/{id}': { get: ['200', '400', '401', '404', '500'] },
+      '/diagnosis/{id}': {
+        get: ['200', '400', '401', '404', '500'],
+        delete: ['200', '400', '401', '404', '429', '500'],
+      },
       '/diagnosis/{id}/messages': {
         get: ['200', '400', '401', '404', '500'],
         post: ['201', '400', '401', '404', '409', '429', '500', '502', '503', '504'],
@@ -396,6 +399,8 @@ describe('status codes and error responses match service behaviour', () => {
     expect(responseText(operation('/diagnosis', 'post'), '404')).toContain('APPLIANCE_NOT_FOUND');
     expect(responseText(operation('/diagnosis/{id}', 'get'), '404')).toContain('SESSION_NOT_FOUND');
     expect(responseText(operation('/diagnosis/{id}/messages', 'get'), '404')).toContain('SESSION_NOT_FOUND');
+    expect(responseText(operation('/diagnosis/{id}', 'delete'), '404')).toContain('SESSION_NOT_FOUND');
+    expect(responseText(operation('/diagnosis/{id}', 'delete'), '200')).toContain('Diagnosis deleted');
     expect(responseText(operation('/diagnosis/{id}/messages', 'post'), '409')).toContain('SESSION_CLOSED');
     const invalidResponseText = responseText(operation('/diagnosis/{id}/messages', 'post'), '502');
     expect(invalidResponseText).toContain('AI_INVALID_RESPONSE');

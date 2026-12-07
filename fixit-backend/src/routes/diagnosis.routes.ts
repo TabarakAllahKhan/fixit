@@ -3,6 +3,7 @@ import {
   completeSession,
   confirmFix,
   createSession,
+  deleteSession,
   generateInitialReply,
   getSession,
   listMessages,
@@ -31,11 +32,24 @@ const messageRateLimit = rateLimit({
   key: (req) => req.user?.id ?? req.ip ?? 'unknown',
 });
 
+const writeRateLimit = rateLimit({
+  name: 'diagnosis-write',
+  max: env.RATE_LIMIT_AUTH_MAX,
+  key: (req) => req.user?.id ?? req.ip ?? 'unknown',
+});
+
 // Authentication runs before request validation so an unauthenticated caller
 // cannot probe the validation rules.
 diagnosisRouter.post('/', requireAuth, validateBody(createSessionSchema), createSession);
 diagnosisRouter.get('/', requireAuth, validateQuery(listSessionsQuerySchema), listSessions);
 diagnosisRouter.get('/:id', requireAuth, validateParams(sessionIdParamSchema), getSession);
+diagnosisRouter.delete(
+  '/:id',
+  requireAuth,
+  writeRateLimit,
+  validateParams(sessionIdParamSchema),
+  deleteSession,
+);
 diagnosisRouter.get(
   '/:id/messages',
   requireAuth,

@@ -2369,10 +2369,16 @@ describe('CR-C: microwave internal parts through every parts path', () => {
   });
 
   it('refuses a user parts request for a microwave internal part without a provider call', async () => {
-    const result = await runDiagnosisTurn(input({ userContent: 'Where can I buy a microwave diode?' }));
+    const partsSearch = vi.fn();
+
+    const result = await runDiagnosisTurn(input({ userContent: 'Where can I buy a microwave diode?', partsSearch }));
 
     expect(createInteractionMock).not.toHaveBeenCalled();
-    expect(result.safety?.categories).toContain('UNSAFE_REQUEST');
+    expect(partsSearch).not.toHaveBeenCalled();
+    // A purchase-only request gets the professional-only reply, not hazard copy.
+    expect(result.reply).toMatch(/not safe for you to buy or fit/i);
+    expect(result.parts).toBeUndefined();
+    expect(result.issueFixChallenge).toBe(false);
   });
 
   it('keeps a "fuse" part available for a non-microwave appliance when justified', async () => {
@@ -2588,5 +2594,140 @@ describe('Fourth review: completed work, wet wording and part evidence', () => {
 
     expect(result.progress.outcome).toBe('NEEDS_PART');
     expect(result.nextContext.lastPartsQuery?.component).toBe(component);
+  });
+});
+describe('auto-completion: only a plain user statement is a confirmed resolution', () => {
+  async function turn(userContent: string, overrides: Partial<OrchestratorInput> = {}) {
+    final({ reply: 'Noted.', outcome: 'FIXED' });
+    return runDiagnosisTurn(input({ userContent, ...overrides }));
+  }
+
+  it.each([
+    'My issue is fixed now.',
+    "It's working perfectly.",
+    'The problem is solved.',
+    'It’s working now',
+    'It works perfectly now',
+  ])('confirms "%s"', async (text) => {
+    const result = await turn(text);
+
+    expect(result.issueFixChallenge).toBe(true);
+    expect(result.progress).toMatchObject({ status: 'OPEN', verdict: null, resolution: 'USER_CONFIRMED' });
+  });
+
+  it.each([
+    'I think it might be fixed',
+    "I think it's fixed",
+    "I'll try your suggestion and see",
+    'It seems a little better, but the problem is still there',
+    "It's working but it is very noisy",
+    'It is working now?',
+    'Is it working fine now',
+    'Once it is fixed I will tell you',
+    'It was working fine until yesterday',
+    'I want it back to normal',
+    'I couldn’t get it back to normal',
+    'It is not working again',
+  ])('does not confirm "%s"', async (text) => {
+    const result = await turn(text);
+
+    expect(result.progress.resolution).toBeUndefined();
+  });
+
+  it.each([
+    'The compressor runs fine.',
+    'The light works fine.',
+    'The fan is working fine.',
+    'The fridge light works fine.',
+    'The fan in the oven is working fine.',
+    'I checked and the drain pump is running normally now.',
+    'The compressor starts and runs fine.',
+    'The compressor runs fine, find parts for the frost',
+    'The compressor is back to normal.',
+  ])('does not confirm a single working component: "%s"', async (text) => {
+    const result = await turn(text);
+
+    expect(result.progress.resolution).toBeUndefined();
+  });
+
+  it.each([
+    'It runs fine now.',
+    'Everything is working fine.',
+    'The washing machine drains properly now.',
+    'My fridge is cooling again.',
+    'It has started working again.',
+    'After the reset it came back on and works fine now',
+    'Working fine now, thanks',
+    'The compressor runs fine and the problem is solved.',
+    'The fridge is back to normal.',
+    'It’s back to normal',
+    'its back to normal now',
+    'Everything went back to normal.',
+    'Back to normal now, thanks',
+  ])('confirms a whole-appliance resolution: "%s"', async (text) => {
+    const result = await turn(text);
+
+    expect(result.progress.resolution).toBe('USER_CONFIRMED');
+  });
+
+  it('offers a challenge without confirming it when new steps accompany a hedged statement', async () => {
+    final({ reply: 'Check these.', outcome: 'READY_FOR_CONFIRMATION', troubleshootingSteps: SAFE_STEPS });
+
+    const result = await runDiagnosisTurn(input({ userContent: 'I think it might be fixed' }));
+
+    expect(result.issueFixChallenge).toBe(true);
+    expect(result.progress.resolution).toBeUndefined();
+  });
+
+  it.each(['NEEDS_CLARIFICATION', 'NEEDS_MODEL_NUMBER', 'NEEDS_PART', 'UNRESOLVED'])(
+    'issues the challenge even when the model answers %s',
+    async (outcome) => {
+      final({ reply: 'Noted.', outcome, followUpQuestion: 'Anything else?' });
+
+      const result = await runDiagnosisTurn(input({ userContent: 'My issue is fixed now.' }));
+
+      expect(result.issueFixChallenge).toBe(true);
+      expect(result.progress).toEqual({
+        status: 'OPEN',
+        verdict: null,
+        outcome: 'READY_FOR_CONFIRMATION',
+        resolution: 'USER_CONFIRMED',
+      });
+    },
+  );
+
+  it('keeps a technician escalation made by the model on the same turn', async () => {
+    final({ reply: 'Have it inspected.', outcome: 'TECHNICIAN_REQUIRED' });
+
+    const result = await runDiagnosisTurn(input({ userContent: 'My issue is fixed now.' }));
+
+    expect(result.progress.verdict).toBe('TECHNICIAN_REQUIRED');
+    expect(result.issueFixChallenge).toBe(false);
+  });
+
+  it.each(['NEEDS_PART', 'UNRESOLVED', 'FIXED'] as const)('confirms over a stored %s verdict', async (verdict) => {
+    const result = await turn('The problem is solved.', { sessionVerdict: verdict });
+
+    expect(result.progress.resolution).toBe('USER_CONFIRMED');
+  });
+
+  it('issues no challenge at all over a stored TECHNICIAN_REQUIRED verdict', async () => {
+    const explicit = await turn('The problem is solved.', { sessionVerdict: 'TECHNICIAN_REQUIRED' });
+    final({ reply: 'Check these.', outcome: 'READY_FOR_CONFIRMATION', troubleshootingSteps: SAFE_STEPS });
+    const withSteps = await runDiagnosisTurn(input({ sessionVerdict: 'TECHNICIAN_REQUIRED' }));
+
+    for (const result of [explicit, withSteps]) {
+      expect(result.issueFixChallenge).toBe(false);
+      expect(result.progress.resolution).toBeUndefined();
+    }
+  });
+
+  it('issues nothing while a safety restriction is active', async () => {
+    const result = await turn('The problem is solved.', {
+      context: { ...emptyDiagnosisContext(), safety: { activeCategories: ['UNSAFE_MODEL_INSTRUCTION'] } },
+    });
+
+    expect(result.issueFixChallenge).toBe(false);
+    expect(result.progress.resolution).toBeUndefined();
   });
 });
