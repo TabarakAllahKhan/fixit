@@ -2,10 +2,14 @@ import { useCallback } from 'react';
 import { ActivityIndicator, FlatList, RefreshControl, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { DiagnosisDeletion } from '@/components/diagnosis/DiagnosisDeletion';
 import { DiagnosisHistoryCard } from '@/components/home/DiagnosisHistoryCard';
 import { HomeMessageCard } from '@/components/home/HomeMessageCard';
 import { colors } from '@/constants/theme';
+import { useDeleteDiagnosis } from '@/hooks/useDeleteDiagnosis';
+import { useDeletedDiagnosisIds } from '@/hooks/useDeletedDiagnosisIds';
 import { useDiagnosisHistory } from '@/hooks/useDiagnosisHistory';
+import { removeDeletedDiagnoses } from '@/lib/diagnosis-deletion';
 
 /**
  * Diagnosis history for the signed-in user (newest first), using the same
@@ -15,12 +19,15 @@ export default function Diagnoses() {
   const router = useRouter();
   const { history, refresh } = useDiagnosisHistory();
   const openDiagnosis = useCallback((id: string) => router.push(`/diagnose/${id}`), [router]);
+  const deletion = useDeleteDiagnosis();
+  const menuId = deletion.stage.step === 'menu' ? deletion.stage.id : null;
+  const items = removeDeletedDiagnoses(history.items, useDeletedDiagnosisIds());
   // Pull-to-refresh only while a list is already on screen; the first load shows the spinner.
-  const refreshing = history.loading && history.items.length > 0;
+  const refreshing = history.loading && items.length > 0;
 
   return (
     <View className="flex-1 bg-background">
-      {history.loading && history.items.length === 0 ? (
+      {history.loading && items.length === 0 ? (
         <View
           accessibilityRole="progressbar"
           accessibilityLabel="Loading your diagnoses"
@@ -30,9 +37,17 @@ export default function Diagnoses() {
         </View>
       ) : (
         <FlatList
-          data={history.items}
+          data={items}
+          extraData={menuId}
           keyExtractor={(item) => item.id}
-          renderItem={({ item }) => <DiagnosisHistoryCard item={item} onPress={openDiagnosis} />}
+          renderItem={({ item }) => (
+            <DiagnosisHistoryCard
+              item={item}
+              onPress={openDiagnosis}
+              onMore={deletion.openMenu}
+              menuOpen={menuId === item.id}
+            />
+          )}
           ItemSeparatorComponent={() => <View className="h-3" />}
           contentContainerClassName="px-6 pb-8 pt-4"
           refreshControl={
@@ -61,6 +76,7 @@ export default function Diagnoses() {
           }
         />
       )}
+      <DiagnosisDeletion controller={deletion} />
     </View>
   );
 }

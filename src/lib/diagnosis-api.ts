@@ -42,6 +42,11 @@ export function listApplianceDiagnoses(
   return authenticatedRequest<Paginated<DiagnosisSession>>(`/diagnosis?${query}`, { method: 'GET' }, accessToken);
 }
 
+/** Permanently deletes one owned session and its messages (never the appliance). */
+export function deleteDiagnosisSession(accessToken: string | null, sessionId: string): Promise<{ message: string }> {
+  return authenticatedRequest<{ message: string }>(sessionPath(sessionId), { method: 'DELETE' }, accessToken);
+}
+
 export function getDiagnosisSession(accessToken: string | null, sessionId: string): Promise<DiagnosisSession> {
   return authenticatedRequest<DiagnosisSession>(sessionPath(sessionId), { method: 'GET' }, accessToken);
 }
@@ -89,6 +94,22 @@ export function sendDiagnosisMessage(
   return authenticatedRequest<DiagnosisTurn>(
     sessionPath(sessionId, '/messages'),
     { method: 'POST', body: { requestId, content: content.trim() } },
+    accessToken,
+  );
+}
+
+/**
+ * Completes the session as FIXED with the challenge from `progress.fixChallenge`
+ * (POST /diagnosis/:id/confirm). The server validates it; it works once.
+ */
+export function confirmDiagnosisFix(
+  accessToken: string | null,
+  sessionId: string,
+  challengeId: string,
+): Promise<DiagnosisSession> {
+  return authenticatedRequest<DiagnosisSession>(
+    sessionPath(sessionId, '/confirm'),
+    { method: 'POST', body: { challengeId } },
     accessToken,
   );
 }

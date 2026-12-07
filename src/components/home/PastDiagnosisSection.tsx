@@ -5,6 +5,7 @@ import { DiagnosisHistoryCard } from '@/components/home/DiagnosisHistoryCard';
 import { Entrance } from '@/components/home/motion';
 import { colors, homeMotion, shadows } from '@/constants/theme';
 import type { HomeSection } from '@/hooks/useHomeData';
+import type { Rect } from '@/lib/diagnosis-deletion';
 import { PAST_DIAGNOSES_LIMIT } from '@/lib/past-diagnoses';
 import type { DiagnosisSummary } from '@/types/home';
 
@@ -16,12 +17,15 @@ interface Props {
   onSelect: (id: string) => void;
   onSeeAll: () => void;
   onRetry: () => void;
+  onMore: (id: string, anchor: Rect) => void;
+  /** Session whose ⋮ menu is open. */
+  menuId?: string | null;
 }
 
 const SKELETON_ROWS = Array.from({ length: PAST_DIAGNOSES_LIMIT }, (_, index) => index);
 
 /** Up to two previous diagnoses; "See all" opens the Diagnoses tab. */
-export function PastDiagnosisSection({ section, items, onSelect, onSeeAll, onRetry }: Props) {
+export function PastDiagnosisSection({ section, items, onSelect, onSeeAll, onRetry, onMore, menuId }: Props) {
   return (
     <View className="gap-2">
       <View className="min-h-11 flex-row items-center justify-between">
@@ -79,7 +83,7 @@ export function PastDiagnosisSection({ section, items, onSelect, onSeeAll, onRet
         <View className="gap-3">
           {items.map((item) => (
             <Entrance key={item.id} spec={homeMotion.cardReveal}>
-              <DiagnosisHistoryCard item={item} onPress={onSelect} />
+              <DiagnosisHistoryCard item={item} onPress={onSelect} onMore={onMore} menuOpen={menuId === item.id} />
             </Entrance>
           ))}
         </View>

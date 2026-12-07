@@ -1,18 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { randomUUID } from 'expo-crypto';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AuthPrimaryButton } from '@/components/auth/AuthPrimaryButton';
 import { ChatComposer } from '@/components/diagnosis/ChatComposer';
 import { ChatErrorNotice } from '@/components/diagnosis/ChatErrorNotice';
 import { ChatHeader } from '@/components/diagnosis/ChatHeader';
 import { ChatMessage } from '@/components/diagnosis/ChatMessage';
+import { DiagnosisDeletion } from '@/components/diagnosis/DiagnosisDeletion';
+import { DiagnosisUnavailable } from '@/components/diagnosis/DiagnosisUnavailable';
+import { FixConfirmationCard } from '@/components/diagnosis/FixConfirmationCard';
 import { FixitAvatar } from '@/components/diagnosis/FixitAvatar';
 import { TechnicianRequiredBanner } from '@/components/diagnosis/TechnicianRequiredBanner';
 import { colors } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useDeleteDiagnosis } from '@/hooks/useDeleteDiagnosis';
+import { useFixConfirmation } from '@/hooks/useFixConfirmation';
 import { useKeyboardVisible } from '@/hooks/useKeyboardVisible';
 import { useVoiceDictation } from '@/hooks/useVoiceDictation';
 import { ApiError } from '@/lib/api';
@@ -34,6 +39,8 @@ import {
   mergeTurn,
   needsInitialReply,
 } from '@/lib/diagnosis-chat';
+import { confirmationView, latestChallenge } from '@/lib/diagnosis-completion';
+import { isDiagnosisDeleted, isSessionGone, markDiagnosisDeleted } from '@/lib/diagnosis-deletion';
 import { mergeTranscript } from '@/lib/voice-dictation';
 import type { DiagnosisMessage, DiagnosisSession } from '@/types/home';
 
@@ -76,6 +83,42 @@ export default function DiagnosisChat() {
   // The last unsent message keeps its requestId so a retry is deduplicated.
   const pendingSend = useRef<{ requestId: string; content: string } | null>(null);
 
+  // The session was deleted, here or elsewhere.
+  const router = useRouter();
+  const [gone, setGone] = useState(false);
+  const leave = useCallback(
+    () => (router.canGoBack() ? router.back() : router.replace('/diagnoses' as Href)),
+    [router],
+  );
+  const deletion = useDeleteDiagnosis({ onDeleted: leave });
+  const { isDeleting } = deletion;
+
+  /** True when a failure means the session no longer exists; late results are then dropped. */
+  const noticeGone = useCallback(
+    async (error: unknown): Promise<boolean> => {
+      if (!sessionId) return false;
+      // Deleted (or being deleted) from this screen: it is about to leave.
+      if (isDiagnosisDeleted(sessionId) || isDeleting()) return true;
+      const missing = await isSessionGone(error, () => getDiagnosisSession(accessToken, sessionId));
+      if (!missing) return false;
+      // Our own delete may have started or finished during the re-read.
+      if (!isDiagnosisDeleted(sessionId) && !isDeleting()) {
+        markDiagnosisDeleted(sessionId);
+        setGone(true);
+      }
+      return true;
+    },
+    [accessToken, isDeleting, sessionId],
+  );
+
+  // Completion comes only from the server's session snapshot.
+  const {
+    state: fixState,
+    handle: handleFix,
+    confirm: confirmFix,
+    dismiss: dismissFix,
+  } = useFixConfirmation(sessionId ?? '', setSession, noticeGone);
+
   const generateFirstReply = useCallback(async () => {
     if (!sessionId || firstReplyInFlight.current) return;
     firstReplyInFlight.current = true;
@@ -83,10 +126,18 @@ export default function DiagnosisChat() {
     setFirstReplyError(null);
     try {
       const turn = await requestInitialReply(accessToken, sessionId);
+      if (isDiagnosisDeleted(sessionId)) return;
       setMessages((current) => mergeTurn(current, turn));
       setSession((current) => (current ? applyTurnProgress(current, turn.progress) : current));
       setFirstReply('idle');
+      // The intake describes a problem, so its reply is never auto-confirmed.
+      // Only an open session with no stored verdict asks for a first reply.
+      void handleFix(
+        { ...turn.progress, resolution: undefined },
+        applyTurnProgress({ status: 'OPEN', verdict: null } as DiagnosisSession, turn.progress),
+      );
     } catch (error) {
+      if (await noticeGone(error)) return;
       const { code, status } = errorParts(error);
       if (code === 'INITIAL_REPLY_NOT_AVAILABLE') {
         // The conversation moved on elsewhere; show what is stored instead.
@@ -104,7 +155,7 @@ export default function DiagnosisChat() {
     } finally {
       firstReplyInFlight.current = false;
     }
-  }, [accessToken, sessionId]);
+  }, [accessToken, handleFix, noticeGone, sessionId]);
 
   const load = useCallback(async () => {
     if (!sessionId) {
@@ -122,6 +173,8 @@ export default function DiagnosisChat() {
       setSession(loadedSession);
       setMessages(loadedMessages);
       setLoadState('ready');
+      // A reopened chat may offer its last challenge; it never auto-confirms.
+      void handleFix(latestChallenge(loadedMessages), loadedSession);
 
       if (loadedSession.applianceId) {
         getAppliance(accessToken, loadedSession.applianceId)
@@ -137,14 +190,14 @@ export default function DiagnosisChat() {
         void generateFirstReply();
       }
     } catch (error) {
+      if (await noticeGone(error)) {
+        setGone(true);
+        return;
+      }
       setLoadState('error');
-      setLoadError(
-        error instanceof ApiError && error.code === 'SESSION_NOT_FOUND'
-          ? 'This diagnosis could not be found.'
-          : getApiErrorMessage(error, 'We could not open this diagnosis. Please try again.'),
-      );
+      setLoadError(getApiErrorMessage(error, 'We could not open this diagnosis. Please try again.'));
     }
-  }, [accessToken, generateFirstReply, sessionId]);
+  }, [accessToken, generateFirstReply, handleFix, noticeGone, sessionId]);
 
   // Dictated words join the draft; like typing, they clear a stale send error.
   const voice = useVoiceDictation(
@@ -169,7 +222,7 @@ export default function DiagnosisChat() {
   }, [load, sessionId]);
 
   async function send(): Promise<void> {
-    if (!sessionId || sendingRef.current) return;
+    if (!sessionId || sendingRef.current || fixState.status === 'confirming') return;
     const validation = chatMessageError(draft);
     if (validation) {
       setSendError(validation);
@@ -187,6 +240,7 @@ export default function DiagnosisChat() {
     setSendError(null);
     try {
       const turn = await sendDiagnosisMessage(accessToken, sessionId, request.requestId, request.content);
+      if (isDiagnosisDeleted(sessionId)) return;
       setMessages((current) => mergeTurn(current, turn));
       if (turn.progress.status === 'COMPLETED') {
         setSession((current) => (current ? { ...current, status: 'COMPLETED' } : current));
@@ -195,10 +249,17 @@ export default function DiagnosisChat() {
       setSession((current) => (current ? applyTurnProgress(current, turn.progress) : current));
       pendingSend.current = null;
       setDraft('');
+      // A new turn replaces any earlier challenge.
+      if (session) void handleFix(turn.progress, applyTurnProgress(session, turn.progress));
     } catch (error) {
+      if (await noticeGone(error)) return;
       const { code, status } = errorParts(error);
       if (code === 'SESSION_CLOSED') {
         setSession((current) => (current ? { ...current, status: 'COMPLETED' } : current));
+        // Show the persisted verdict; the closed state above stands if this fails.
+        getDiagnosisSession(accessToken, sessionId)
+          .then(setSession)
+          .catch(() => undefined);
       }
       setSendError(code === 'VALIDATION_ERROR' ? 'That message could not be sent. Check it and try again.' : chatErrorMessage(code, status));
     } finally {
@@ -208,6 +269,16 @@ export default function DiagnosisChat() {
   }
 
   const screenOptions = <Stack.Screen options={{ title, headerShown: false }} />;
+
+  if (gone) {
+    return (
+      <View className="flex-1 bg-background">
+        <Stack.Screen options={{ title: 'Diagnosis', headerShown: false }} />
+        <ChatHeader title="Diagnosis" />
+        <DiagnosisUnavailable onBack={() => router.dismissTo('/diagnoses' as Href)} />
+      </View>
+    );
+  }
 
   if (loadState === 'loading') {
     return (
@@ -236,7 +307,8 @@ export default function DiagnosisChat() {
 
   const open = session.status === 'OPEN';
   const awaitingFirstReply = needsInitialReply(messages);
-  const canSend = open && !awaitingFirstReply && firstReply !== 'pending';
+  const fix = confirmationView(fixState, session);
+  const canSend = open && !awaitingFirstReply && firstReply !== 'pending' && !fix.composerLocked;
   const meta = [modelNumber, session.errorCode].filter(Boolean).join(' · ');
 
   /** While dictating, Send only stops listening so the text can be reviewed. */
@@ -273,13 +345,30 @@ export default function DiagnosisChat() {
         </View>
       ) : null}
       {sending ? <Working label="Fix-It is thinking…" /> : null}
+      {fix.card && !sending ? (
+        <FixConfirmationCard
+          card={fix.card}
+          needsPart={session.verdict === 'NEEDS_PART'}
+          onConfirm={() => void confirmFix()}
+          onDismiss={dismissFix}
+        />
+      ) : null}
     </View>
   );
 
   return (
     <View className="flex-1 bg-background" style={{ paddingLeft: insets.left, paddingRight: insets.right }}>
       {screenOptions}
-      <ChatHeader title={title} meta={meta} state={getSessionState(session)} />
+      <ChatHeader
+        title={title}
+        meta={meta}
+        state={getSessionState(session)}
+        menuOpen={deletion.stage.step === 'menu'}
+        onMore={(anchor) => {
+          Keyboard.dismiss();
+          deletion.openMenu(session.id, anchor);
+        }}
+      />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         {session.verdict === 'TECHNICIAN_REQUIRED' ? (
           <TechnicianRequiredBanner open={isTechnicianRequired(session)} />
@@ -306,39 +395,54 @@ export default function DiagnosisChat() {
         />
 
         {open ? (
-          <ChatComposer
-            draft={draft}
-            onChangeText={(value) => {
-              setDraft(value);
-              if (sendError) setSendError(null);
-              if (voice.error) voice.clearError();
-            }}
-            placeholder={awaitingFirstReply ? 'Waiting for the first answer…' : 'Type or speak your issue…'}
-            editable={canSend && !sending}
-            canSend={canSend}
-            sending={sending}
-            sendError={sendError}
-            onSend={pressSend}
-            dictation={voice.status}
-            partial={voice.partial}
-            voiceError={voice.error}
-            voiceAvailable={voice.available}
-            onMicPress={pressMic}
-            onOpenSettings={voice.openSettings}
-            paddingBottom={keyboardVisible ? 8 : Math.max(insets.bottom, 12)}
-          />
+          <View className={fix.composerLocked ? 'opacity-50' : ''}>
+            <ChatComposer
+              draft={draft}
+              onChangeText={(value) => {
+                setDraft(value);
+                if (sendError) setSendError(null);
+                if (voice.error) voice.clearError();
+              }}
+              placeholder={
+                fix.composerLocked
+                  ? 'Marking as fixed…'
+                  : awaitingFirstReply
+                    ? 'Waiting for the first answer…'
+                    : 'Type or speak your issue…'
+              }
+              editable={canSend && !sending}
+              canSend={canSend}
+              sending={sending}
+              sendError={sendError}
+              onSend={pressSend}
+              dictation={voice.status}
+              partial={voice.partial}
+              voiceError={voice.error}
+              voiceAvailable={voice.available}
+              onMicPress={pressMic}
+              onOpenSettings={voice.openSettings}
+              paddingBottom={keyboardVisible ? 8 : Math.max(insets.bottom, 12)}
+            />
+          </View>
         ) : (
           <View
             className="flex-row items-center justify-center gap-2 border-t border-border bg-surface px-6 pt-4"
             style={{ paddingBottom: Math.max(insets.bottom, 16) }}
           >
-            <Ionicons name="lock-closed-outline" size={18} color={colors.textSecondary} />
+            {session.verdict === 'FIXED' ? (
+              <Ionicons name="checkmark-circle" size={18} color={colors.success} />
+            ) : (
+              <Ionicons name="lock-closed-outline" size={18} color={colors.textSecondary} />
+            )}
             <Text className="shrink text-center font-manrope-medium text-body-sm text-secondary">
-              This diagnosis is closed. Start a new one from the home screen.
+              {session.verdict === 'FIXED'
+                ? 'Marked as fixed. Start a new diagnosis from the home screen.'
+                : 'This diagnosis is closed. Start a new one from the home screen.'}
             </Text>
           </View>
         )}
       </KeyboardAvoidingView>
+      <DiagnosisDeletion controller={deletion} replying={sending || firstReply === 'pending'} />
     </View>
   );
 }

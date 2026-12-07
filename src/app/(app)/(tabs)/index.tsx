@@ -3,6 +3,7 @@ import { ScrollView, View } from 'react-native';
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SafeAreaView } from '@/components/auth/AnimatedView';
+import { DiagnosisDeletion } from '@/components/diagnosis/DiagnosisDeletion';
 import { ActiveDiagnosisCard } from '@/components/home/ActiveDiagnosisCard';
 import { HeaderTint } from '@/components/home/HeaderTint';
 import { HomeHeader } from '@/components/home/HomeHeader';
@@ -13,8 +14,11 @@ import { StartByIssue } from '@/components/home/StartByIssue';
 import { Entrance } from '@/components/home/motion';
 import { homeMotion } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useDeleteDiagnosis } from '@/hooks/useDeleteDiagnosis';
+import { useDeletedDiagnosisIds } from '@/hooks/useDeletedDiagnosisIds';
 import { useHomeData } from '@/hooks/useHomeData';
 import { useLoopingValue } from '@/hooks/useLoopingValue';
+import { removeDeletedDiagnoses } from '@/lib/diagnosis-deletion';
 import { getGreeting } from '@/lib/home-presentation';
 import { selectPastDiagnoses } from '@/lib/past-diagnoses';
 import type { SymptomStarterKey } from '@/lib/symptom-starters';
@@ -46,8 +50,12 @@ export default function Home() {
   const openDiagnoses = useCallback(() => router.navigate('/diagnoses' as Href), [router]);
   const openProfile = useCallback(() => router.navigate('/profile'), [router]);
 
-  const activeDiagnosis = diagnoses.items.find((session) => session.status === 'OPEN') ?? null;
-  const pastDiagnoses = selectPastDiagnoses(diagnoses.items, activeDiagnosis?.id ?? null);
+  const deletion = useDeleteDiagnosis();
+  const menuId = deletion.stage.step === 'menu' ? deletion.stage.id : null;
+  const sessions = removeDeletedDiagnoses(diagnoses.items, useDeletedDiagnosisIds());
+
+  const activeDiagnosis = sessions.find((session) => session.status === 'OPEN') ?? null;
+  const pastDiagnoses = selectPastDiagnoses(sessions, activeDiagnosis?.id ?? null);
 
   return (
     <View className="flex-1 bg-background">
@@ -72,6 +80,8 @@ export default function Home() {
               breath={breath}
               onResume={openDiagnosis}
               onRetry={refresh}
+              onMore={deletion.openMenu}
+              menuOpen={menuId !== null && menuId === activeDiagnosis?.id}
             />
           </Entrance>
           <Entrance spec={homeMotion.entrance.past}>
@@ -81,6 +91,8 @@ export default function Home() {
               onSelect={openDiagnosis}
               onSeeAll={openDiagnoses}
               onRetry={refresh}
+              onMore={deletion.openMenu}
+              menuId={menuId}
             />
           </Entrance>
           <Entrance spec={homeMotion.entrance.issues}>
@@ -88,6 +100,7 @@ export default function Home() {
           </Entrance>
         </ScrollView>
       </SafeAreaView>
+      <DiagnosisDeletion controller={deletion} />
     </View>
   );
 }

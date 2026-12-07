@@ -213,6 +213,15 @@ export const sheetMotion = {
   snapBack: { damping: 20, stiffness: 220, overshootClamping: true },
 } as const;
 
+/**
+ * Toast (Penpot "Delete — 12 Flow & behaviour spec"): fades in once, stays
+ * `visible` ms, then leaves. Static under reduced motion.
+ */
+export const toastMotion = {
+  enter: { delay: 0, duration: 160, offset: 0 },
+  visible: 4000,
+} as const;
+
 export const spacing = {
   xs: 4,
   sm: 8,

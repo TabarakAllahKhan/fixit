@@ -68,6 +68,11 @@ export interface DiagnosisProgress {
   verdict: 'FIXED' | 'NEEDS_PART' | 'TECHNICIAN_REQUIRED' | 'UNRESOLVED' | null;
   outcome: DiagnosisOutcome;
   followUpQuestion?: string;
+  /** Single-use; submitted to POST /diagnosis/:id/confirm. */
+  fixChallenge?: string;
+  fixChallengeExpiresAt?: string;
+  /** The backend read the user's message as a clear resolution. */
+  resolution?: 'USER_CONFIRMED';
 }
 
 export type PartCompatibility = 'VERIFIED' | 'POSSIBLE_MATCH' | 'UNKNOWN';

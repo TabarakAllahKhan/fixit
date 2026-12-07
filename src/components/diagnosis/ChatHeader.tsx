@@ -3,18 +3,23 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SessionStatePill } from '@/components/appliances/SessionStatePill';
+import { DiagnosisMoreButton } from '@/components/diagnosis/DiagnosisMoreButton';
 import { colors } from '@/constants/theme';
 import type { SessionStateKey } from '@/lib/appliance-diagnoses';
+import type { Rect } from '@/lib/diagnosis-deletion';
 
 interface Props {
   title: string;
   /** "Model · Error code"; empty when neither is known. */
   meta?: string;
   state?: SessionStateKey;
+  /** Shows ⋮ (delete) once the session is loaded. */
+  onMore?: (anchor: Rect) => void;
+  menuOpen?: boolean;
 }
 
 /** Compact chat app bar (Penpot "Diagnosis Chat"). */
-export function ChatHeader({ title, meta, state }: Props) {
+export function ChatHeader({ title, meta, state, onMore, menuOpen }: Props) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
@@ -45,6 +50,9 @@ export function ChatHeader({ title, meta, state }: Props) {
             </View>
           ) : null}
         </View>
+        {onMore ? (
+          <DiagnosisMoreButton accessibilityLabel="Diagnosis options" active={menuOpen} onPress={onMore} />
+        ) : null}
       </View>
     </View>
   );

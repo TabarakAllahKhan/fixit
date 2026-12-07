@@ -4,10 +4,14 @@ import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { ApplianceSessionCard } from '@/components/appliances/ApplianceSessionCard';
 import { ApplianceUnavailable } from '@/components/appliances/ApplianceUnavailable';
 import { ScreenHeader } from '@/components/appliances/ScreenHeader';
+import { DiagnosisDeletion } from '@/components/diagnosis/DiagnosisDeletion';
 import { PressableScale } from '@/components/home/motion';
 import { colors } from '@/constants/theme';
 import { useApplianceHistory } from '@/hooks/useApplianceHistory';
+import { useDeleteDiagnosis } from '@/hooks/useDeleteDiagnosis';
+import { useDeletedDiagnosisIds } from '@/hooks/useDeletedDiagnosisIds';
 import { formatDiagnosisCount } from '@/lib/appliance-diagnoses';
+import { removeDeletedDiagnoses } from '@/lib/diagnosis-deletion';
 import type { DiagnosisSession } from '@/types/home';
 
 function Block({ className }: { className: string }) {
@@ -37,6 +41,11 @@ export default function ApplianceHistory() {
   const applianceId = Array.isArray(id) ? id[0] : id;
   const router = useRouter();
   const { state, appliance, loadMore, refresh, retry } = useApplianceHistory(applianceId);
+
+  // A delete shifts the paging and the total, so the first page is read again.
+  const deletion = useDeleteDiagnosis({ onDeleted: refresh });
+  const menuId = deletion.stage.step === 'menu' ? deletion.stage.id : null;
+  const items = removeDeletedDiagnoses(state.items, useDeletedDiagnosisIds());
 
   const openSession = (sessionId: string) => router.push(`/diagnose/${encodeURIComponent(sessionId)}` as Href);
   const startDiagnosis = () =>
@@ -72,9 +81,17 @@ export default function ApplianceHistory() {
       : 'This appliance';
     body = (
       <FlatList<DiagnosisSession>
-        data={state.items}
+        data={items}
+        extraData={menuId}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => <ApplianceSessionCard session={item} onPress={openSession} />}
+        renderItem={({ item }) => (
+          <ApplianceSessionCard
+            session={item}
+            onPress={openSession}
+            onMore={deletion.openMenu}
+            menuOpen={menuId === item.id}
+          />
+        )}
         contentContainerClassName="gap-3 px-6 pb-8 pt-2"
         showsVerticalScrollIndicator={false}
         onEndReachedThreshold={0.4}
@@ -148,6 +165,7 @@ export default function ApplianceHistory() {
       <Stack.Screen options={{ headerShown: false }} />
       <ScreenHeader title="Diagnosis history" fallbackHref={`/appliances/${encodeURIComponent(applianceId ?? '')}` as Href} />
       {body}
+      <DiagnosisDeletion controller={deletion} />
     </View>
   );
 }
