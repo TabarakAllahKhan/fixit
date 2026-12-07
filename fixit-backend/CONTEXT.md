@@ -6,8 +6,8 @@ behaviour lives in `PROJECT_PLAN.md`. Per-phase implementation diaries were remo
 2026-11-29; they remain in Git history (this file before that date).
 
 **Last consolidated:** 2026-11-29 (diagnosis-starts-as-a-chat + sticker OCR integration).
-**Audited against source:** 2026-12-01 (routes, 7 migrations, 9 models match; no backend changes
-since `0f6d864`). Frontend consumers: `src/lib/` (auth: register/login/refresh/logout/me/change-password;
+**Audited against source:** 2026-12-01 (routes, 7 migrations, 9 models matched). Later changes
+are described in the sections below and in `CURRENT_STATUS.md`. Frontend consumers: `src/lib/` (auth: register/login/refresh/logout/me/change-password;
 diagnosis; appliances incl. delete; `/ocr/sticker`).
 
 ## 1. What this is
@@ -51,7 +51,7 @@ fixit-backend/
 │  ├─ services/
 │  │  ├─ session.service.ts       # POST /diagnosis: appliance + session + initial USER message
 │  │  ├─ diagnosis.service.ts     # AI turns (/messages, /initial-reply), idempotency, confirm/complete
-│  │  ├─ ai/                      # orchestrator, provider (Gemini), prompt, tool-definitions, safety, appliance-identity
+│  │  ├─ ai/                      # orchestrator, provider (Gemini), prompt, tool-definitions, safety, appliance-identity, parts-intent
 │  │  ├─ knowledge.service.ts     # approval/scope/safety-aware KB retrieval
 │  │  ├─ research.service.ts, parts.service.ts, groq.service.ts   # optional, off by default
 │  │  ├─ appliance-scan.service.ts                 # error-code OCR
@@ -73,10 +73,11 @@ fixit-backend/
 - CORS: native clients (no `Origin`) allowed; browser origins checked against
   `CORS_ALLOWED_ORIGINS` (403 `ORIGIN_NOT_ALLOWED`).
 - Rate limits are per process, fixed window: auth routes, `diagnosis-message` (shared by
-  `/messages` and `/initial-reply`, `RATE_LIMIT_MESSAGE_MAX`), `ocr-scan` and `ocr-sticker`
+  `/messages` and `/initial-reply`, `RATE_LIMIT_MESSAGE_MAX`), `diagnosis-write`
+  (`DELETE /diagnosis/:id`, per user), `ocr-scan` and `ocr-sticker`
   (`RATE_LIMIT_AUTH_MAX`). Production refuses `RATE_LIMIT_ENABLED=false`.
 - Swagger UI `/docs` and `/docs/openapi.json` only when `ENABLE_API_DOCS=true`.
-  `tests/docs/openapi.contract.test.ts` pins the diagnosis paths (8 operations).
+  `tests/docs/openapi.contract.test.ts` pins the diagnosis paths (9 operations).
 
 ## 5. Endpoints
 
@@ -90,10 +91,11 @@ fixit-backend/
 | `/appliances` CRUD (5 routes) | owner-scoped; foreign/missing id → identical 404; delete (one transaction, row locked `FOR UPDATE`) permanently removes the appliance **and all its sessions and their messages** |
 | `POST /diagnosis` | §6.1 |
 | `GET /diagnosis`, `GET /diagnosis/:id` | owner-scoped, paginated (`page=1`, `limit=20`, max 100). `GET /diagnosis` also takes optional `applianceId` (UUID; ANDed with the token user; a missing or foreign appliance is `404 APPLIANCE_NOT_FOUND`) and `sort=created` (default, `createdAt DESC, id DESC`) or `sort=updated` (`updatedAt DESC, id DESC`, last activity first). Summaries only, no messages |
+| `DELETE /diagnosis/:id` | owner-scoped, any status; one transaction (row locked `FOR UPDATE`) permanently removes that session and its messages only — never the appliance, other sessions or reference data. 200 `{ message: 'Diagnosis deleted' }`; foreign/missing id → identical `404 SESSION_NOT_FOUND`. A turn, `/confirm` or `/complete` that loses to a delete gets 409, not 404 |
 | `GET /diagnosis/:id/messages` | `createdAt ASC, id ASC`, paginated |
 | `POST /diagnosis/:id/initial-reply` | §6.2 |
 | `POST /diagnosis/:id/messages` `{ requestId, content ≤4000 }` | §6.3 |
-| `POST /diagnosis/:id/confirm` `{ challengeId }` | server-issued, hashed, single-use, unexpired challenge → `COMPLETED + FIXED` |
+| `POST /diagnosis/:id/confirm` `{ challengeId }` | server-issued, hashed, single-use, unexpired challenge → `COMPLETED + FIXED`; turns carry `progress.resolution: USER_CONFIRMED` when the user plainly reported the fix, whatever outcome the model chose; `TECHNICIAN_REQUIRED` gets no challenge and is rejected |
 | `POST /diagnosis/:id/complete` `{ acknowledged: true }` | only for backend-set `NEEDS_PART` / `TECHNICIAN_REQUIRED` / `UNRESOLVED` |
 | `POST /ocr/error-code` | §7.1 |
 | `POST /ocr/sticker` | §7.2 |
@@ -305,7 +307,44 @@ Mobile clients must reach the API at `http://<LAN-IP>:3000` (`EXPO_PUBLIC_API_UR
   hypotheses validated against applicable knowledge).
 - Tools: `search_error_codes`, `get_repair_steps`, `find_replacement_parts`,
   `submit_diagnosis_outcome`; trusted appliance context is injected, not a tool.
-- Open decisions: D6 (live parts provider enablement), D7 (streaming/SSE — JSON only today).
+- Open decisions: D6 (parts provider enablement in production; a separate deployment decision), D7
+  (streaming/SSE — JSON only today).
+- Parts search status (2026-12-07, committed `0b9e9ad`): Phases A (intent and backend handling), B (model
+  instructions) and C (listing corrections) are accepted.
+- Configuration: the development `.env` sets `PARTS_PROVIDER=groq_browser` for live testing (user-reported).
+  That is separate from the schema default, which is `none`.
+- Parts intent is deterministic (`services/ai/parts-intent.ts`, English patterns over the user's words);
+  `find_replacement_parts` may also still be chosen by Gemini. No parts route exists.
+- Forcing: round 0 forces that tool only with a trusted model and either an explicit request this turn, or a
+  pending request that just got what it awaited (the model number, or a part name). The lookup also runs if
+  Gemini skips the tool. Other turns keep `{mode:'any'}`.
+- Model instructions (Phase B, 2026-12-07): `SYSTEM_PROMPT` and the `find_replacement_parts` description tell
+  Gemini to serve a parts request without more troubleshooting, ask for a missing model, keep the verdict
+  separate, never search restricted parts, claim a search only from this turn's tool result, and not repeat
+  the call. This is guidance only; the deterministic rules here remain the enforcement.
+- Listing rules (`parts.service.ts`): one listing per URL, keeping the richer page text. `VERIFIED` needs the
+  exact model, the part and compatibility wording in the same line or sentence; questions and "check / if /
+  make sure" wording do not count. A listing that never names the part carries
+  `PARTS_COMPONENT_UNVERIFIED_REASON`; when none names it, "I found" claims are removed from the reply.
+- Phase C live check (2026-12-07, simulated Samsung RF28T5001SR; 2 Groq searches, 2 Gemini requests): the
+  connection worked, restricted and disabled paths made no call. Found three defects (`VERIFIED` possible
+  from unrelated words; fetched page text dropped on a duplicate URL; a model catalogue announced as the
+  part), since corrected and accepted. Observed: Groq did not apply `include_domains` (the backend
+  allowlist removed the rest) and search results carried no page text.
+- Final verification (2026-12-07, user-reported): the DB-free suite and `typecheck:test` passed after the last
+  classifier change. A final live provider check found no regressions; search results varied, so some of the
+  original failing inputs were not reproduced.
+- Physical Android check (2026-12-07, user-reported; Samsung RF28T5001SR): a diagnosis chat reached a parts
+  request, Groq ran a real search for defroster parts, and listings showed with compatibility labels and
+  links. No false compatibility claim was seen in those results. One scenario, not general coverage.
+- Pending and retry: `context.pendingPartsRequest { component?, awaiting: MODEL | COMPONENT }` is kept only
+  while waiting. A search that ran, is disabled or failed ends it (one honest note); only a new request retries.
+  A cancel or a clear "it's fixed" also ends it. Listings never justify `NEEDS_PART` or change a verdict.
+- Restricted requests: professional-only reply with no Gemini or parts call and no listings;
+  `NEEDS_CLARIFICATION` unless the session is already `TECHNICIAN_REQUIRED`. This includes purchase-only
+  wording the safety gate flags as `UNSAFE_REQUEST` (no other or earlier hazard, no repair-work wording);
+  everything else keeps the hazard path. If Gemini picks a restricted part for a request, another eligible
+  suspect is searched; with none, `TECHNICIAN_REQUIRED`.
 - Never access production; DB tests only on `fixit-test` with the guard. Never print secrets,
   keys or full DB URLs. Never read `.env`.
 - Do not weaken Zod validation, knowledge approval, exact model scope, `USER_SAFE` filtering,
@@ -323,8 +362,8 @@ Mobile clients must reach the API at `http://<LAN-IP>:3000` (`EXPO_PUBLIC_API_UR
 2. Cross-process duplicate first-reply provider calls are possible (only one persists) — §6.2.
 3. Microwave/safety context reads only recent turns (targeted fix needed).
 4. Real-knowledge `/confirm` end to end untested (`fixit-test` has no approved knowledge).
-5. Gemini fallback live activation unverified; `groq_browser` research/parts externally
-   unverified; production knowledge promotion not done.
+5. Gemini fallback live activation unverified; `groq_browser` research externally unverified
+   (parts: live and device checks, §12); production knowledge promotion not done.
 6. Operational: in-memory per-process rate limits and OCR concurrency cap; no SSE; no email
    verification/password reset/lockout; `sharp` not yet run on Linux; Tesseract language data
    fetched from jsDelivr on first use; seed host allowlist names an old Neon project.

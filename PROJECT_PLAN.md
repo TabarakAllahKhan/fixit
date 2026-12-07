@@ -238,6 +238,36 @@ decision, not a repeat of the same confirmation challenge.
   compatibility is unverified, say so and recommend professional verification.
 - Parts lookups use allowlisted URLs and have a configurable timeout.
 - There is no e-commerce or affiliate system.
+- Parts discovery is independent of technician escalation (Phase A
+  implemented 2026-12-07, reviewed and accepted). An explicit user
+  request with a trusted model triggers a backend-enforced search, and the
+  results or an honest "unavailable / none found" note are shown with any
+  non-hazard verdict. A purchase-only request for a restricted component gets
+  a professional-only reply; asking for one does not itself set a technician
+  verdict. Hazard rules are unchanged. Later phases are in
+  `CURRENT_STATUS.md` §11.
+- Phase B (accepted 2026-12-07): Gemini's prompt and the parts
+  tool description state the same rules: serve a parts request instead of
+  repeating troubleshooting, ask for a missing model, never present a suspected
+  component as confirmed, never suggest restricted parts, report searches,
+  compatibility, price and availability honestly, and do not repeat the call.
+  Backend enforcement is unchanged.
+- A listing is never described as the requested part unless its evidence names
+  it; a model's parts catalogue may be shown, labelled as not verified for that
+  part. Compatibility evidence must be a statement about that part and model.
+- Phase C (accepted 2026-12-07): targeted corrections to
+  compatibility classification, retention of page evidence for duplicate URLs,
+  and honest listing descriptions. The DB-free backend suite and
+  `typecheck:test` passed after the final classifier change, and a final live
+  provider check found no regressions (some original failing inputs were not
+  reproduced because search results varied).
+- Verified on a physical Android device (2026-12-07, Samsung RF28T5001SR): the
+  diagnosis chat led to a real search for defroster parts, shown with
+  compatibility labels and clickable links, with no false compatibility claim
+  observed. This covers that scenario only.
+- Parts search is explicitly enabled in the development environment for live
+  testing. It is not approved as a default; production enablement is a separate
+  deployment decision. The schema default for `PARTS_PROVIDER` is `none`.
 
 ## 9. Approved architectural decisions
 
@@ -289,8 +319,9 @@ decision, not a repeat of the same confirmation challenge.
 | — | ↳ Auth: Welcome screen + shared Login/Signup screen with in-place tab switch and motion spec | Penpot boards 01–05 approved; committed and pushed (`9f9a19e`); lint/typecheck pass; user-tested on a physical device |
 | — | ↳ Profile + Change Password, device-only profile photo (also on Home and chat) | Penpot `Profile` page approved 2026-12-03; implemented, committed `14c0153` (pushed); lint/typecheck/tests pass; not device-verified |
 | — | ↳ Remaining screens: Diagnoses tab, diagnosis intake, scan, appliances follow-ups | Planned (each needs its own Penpot design + `approved`) |
-| — | ↳ Diagnosis chat redesign + voice-to-text dictation (`en-US`, review before Send, never auto-sends; `expo-speech-recognition`, needs a new development build) | Penpot `Diagnosis Chat` page approved 2026-12-03; implemented with the intake keyboard fix, uncommitted; lint/typecheck/tests/Android export pass; intake keyboard fix user-verified on an Android phone, voice and chat layout not yet confirmed |
+| — | ↳ Diagnosis chat redesign + voice-to-text dictation (`en-US`, review before Send, never auto-sends; `expo-speech-recognition`, needs a new development build) | Penpot `Diagnosis Chat` page approved 2026-12-03; implemented with the intake keyboard fix, committed `22643eb`; lint/typecheck/tests/Android export pass; intake keyboard fix user-verified on an Android phone, voice and chat layout not yet confirmed |
 | 3.3 | Appliance details + per-appliance diagnosis history (§12) | Plan and Penpot boards approved 2026-12-02. Implemented, committed `9a6bda4` (with Home Rev 3, pushed 2026-12-02): `GET /diagnosis` `applianceId` + `sort=updated`, Details, History, saved-appliance intake, `TECHNICIAN_REQUIRED` chat banner, Delete appliance. DB-free checks pass; emulator and `test:db` not run |
+| 3.4 | Diagnosis session deletion: authenticated `DELETE /diagnosis/:id` removes only the selected session and its conversation; the saved appliance and all other sessions stay. Frontend delete flow with confirmation (Penpot first) | Penpot `Delete — 01`–`12` approved 2026-12-07. Backend and frontend committed `0b9e9ad`, `281fa1c`; DB-free checks pass; not device-tested, `test:db` not run. Details in `CURRENT_STATUS.md` §10 |
 | 4 | Backend contract freeze, local HTTP verification, final backend checkpoint | Planned |
 | — | Release readiness: physical-device (Android + iOS) testing, iOS icon, auth/UI tests, `expo-doctor`, dependency advisories | Planned (no phase number assigned yet) |
 

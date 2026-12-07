@@ -1,199 +1,198 @@
 # Fix-It — Current Status
 
-Handoff snapshot. Read `CLAUDE.md` (rules), `PROJECT_PLAN.md` (product and phases) and this file at the
-start of every session. Backend contracts are in `fixit-backend/CONTEXT.md`. Replace stale sections
-rather than appending; history lives in Git. Do not trust this file blindly: check `git status`.
+Handoff snapshot. Read `CLAUDE.md` (rules), `PROJECT_PLAN.md` (product and phases) and this file at the start of every
+session. Backend contracts are in `fixit-backend/CONTEXT.md`. Replace stale sections rather than appending; history
+lives in Git. Do not trust this file blindly: check `git status`.
 
-**Last updated:** 2026-12-04.
+**Last updated:** 2026-12-08.
 
 ## 1. Git state
 
 - Branch `feat/backend-setup` (upstream `origin/feat/backend-setup`, the only remote branch).
-- HEAD `96c1cc9` (Home issue grid) is pushed; the user committed it (2026-12-04).
-- Uncommitted: `.claude/settings.json` (kept local) and this file.
-- `22643eb` includes files earlier kept local: `fixit-backend/.gitignore` (`flow-docs/`) and the `app.json`
-  `android.package`, web `bundler` and EAS entries.
+- `0b9e9ad` (backend: parts search, fix confirmation, session deletion) and `281fa1c` (app: deletion, fix
+  confirmation, history UI) were committed 2026-12-08 on top of `f8cdc85`. **Not pushed.** Documentation follows them.
+- `.claude/settings.json` has local changes that are deliberately not committed.
 - `fixit-backend/flow-docs/` is local only. Obsidian vault `D:\fixit-vault` mirrors this file in `Project/`.
-
-| Commit | Milestone |
-| --- | --- |
-| `96c1cc9` | Pushed. Home "Start by common issue" grid |
-| `22643eb` | Pushed. Diagnosis chat redesign, voice dictation (2a), intake keyboard fix (2b), EAS setup, docs |
-| `21277ae` | Pushed. Docs: profile commit hash |
-| `14c0153` | Pushed. Profile + Change Password, device-only profile photo, 401 retry fix, dock and empty-state change, docs |
-| older | `9a6bda4` (Phase 3.3 + Home Rev 3) and earlier: see `git log` and `PROJECT_PLAN.md` |
+- Milestones: `96c1cc9` (Home issue grid), `22643eb` (§2a, EAS, the `flow-docs/` ignore and `app.json` entries),
+  `14c0153` (Profile, dock), `9a6bda4` (Phase 3.3, Home Rev 3).
 
 ## 2. What exists now (frontend)
 
-**Navigation:** `src/app/(app)/(tabs)/` (JS tabs) holds Home, Appliances, Diagnoses, Profile behind the
-in-flow `FloatingTabBar` dock. Scan, intake, chat, new-appliance and `appliances/[id]` (Details, History)
-live in the parent stack, so the dock hides there. Signed-out users go to `/welcome`.
+**Navigation:** `src/app/(app)/(tabs)/` (JS tabs) holds Home, Appliances, Diagnoses, Profile behind the in-flow
+`FloatingTabBar` dock. Scan, intake, chat, new-appliance and `appliances/[id]` (Details, History) live in the parent
+stack, so the dock hides there. Signed-out users go to `/welcome`.
 
-**Auth (approved, user-tested on a phone 2026-12-01):** Welcome, and one shared Login/Signup screen
-(`AuthFormScreen`, tab pill switches in local state, no navigation). Form logic lives in `useLoginForm`
-and `useSignupForm` (validation, normalization, double-submit guard, field errors, 900 ms success then
-`finishSignUp()`). Password recovery is not available. Motion is in `authMotion`, UI thread, skipped under
-reduced motion. Auth hooks have no unit tests.
-
+**Auth (approved, phone-tested 2026-12-01):** Welcome + shared Login/Signup (`AuthFormScreen`, `useLoginForm`,
+`useSignupForm`, `authMotion`). No password recovery. Auth hooks have no unit tests.
 **Logo:** V2 rev 5 "Visor Appliance" with eye blink (`AuthLogoAnimation`, SVGs in `assets/brand/`).
-Changes go through the Penpot Brand Assets board and need `approved`.
 
-**Home Rev 3 (approved 2026-12-02):** hero + two quick actions, Active diagnosis card, `PastDiagnosisSection`
-(2 newest non-active sessions), `StartByIssue` (`?starter=<key>` mapped by `lib/symptom-starters.ts`).
-Three approved ambient loops (scan beam, corner glow, IN PROGRESS dot; the Saved Appliances empty-state logo float is a fourth, see §2) run only while Home is focused and
-stop under reduced motion. The Saved appliances grid and its delete menu left Home. `diagnoses.tsx` lists
-sessions (`useDiagnosisHistory`, `GET /diagnosis`, 50 max); its own page design is still pending.
+**Home Rev 3 (approved 2026-12-02):** hero + two quick actions, Active diagnosis card, `PastDiagnosisSection` (2 newest
+non-active sessions), `StartByIssue` (`?starter=<key>` mapped by `lib/symptom-starters.ts`). Three approved ambient
+loops (scan beam, corner glow, IN PROGRESS dot) run only while Home is focused and stop under reduced motion; the Saved
+Appliances empty-state logo float is a fourth loop. The Saved appliances grid and its delete menu left Home.
+`diagnoses.tsx` lists sessions (`useDiagnosisHistory`, `GET /diagnosis`, 50 max); its own page design is still pending.
 
-**Common issue grid (`96c1cc9`):** the user replied `approved` on 2026-12-04 to Penpot
-`Home — 06 Common issue grid (proposal)`. `StartByIssue.tsx` is now one divided 2×2 card (icon tile, arrow,
-title, caption; no shadow); the `temperature` label is "Not heating" (starter text unchanged). `tsc`,
-`expo lint`, Vitest 141/141 pass. **Not run:** device or emulator (watch the press shrink beside dividers).
-The captions "Motor & drum" and "Temp & coil" are the user's wording, though not every appliance has these.
+**Common issue grid (`96c1cc9`):** `approved` 2026-12-04, Penpot `Home — 06 Common issue grid (proposal)`.
+`StartByIssue.tsx` is one divided 2×2 card. **Not run:** device or emulator. The captions "Motor & drum" and "Temp &
+coil" are the user's wording.
 
 **Phase 3.3 Appliance details + history (approved 2026-12-02; Penpot page `Appliance`, 12 boards):**
-- Backend: `GET /diagnosis` accepts `applianceId` (UUID, owner-checked, 404 `APPLIANCE_NOT_FOUND`) and
-  `sort=created|updated`. No migration, no index. Sessions group by `applianceId`.
-- Client: `listApplianceDiagnoses`; `createDiagnosisSession` accepts the saved-appliance body
-  (`applianceId`, `errorCode`, `symptom`, never brand/model); hooks `useApplianceDetails` and
-  `useApplianceHistory` (20 per page, dedupe); `lib/appliance-diagnoses.ts`.
-- Screens: `appliances/[id]/index.tsx`, `[id]/history.tsx`, `SavedApplianceIntake` (used by `diagnose/new`
-  when `applianceId` is valid; `DiagnosisIntakeForm` and the sticker path untouched),
-  `TechnicianRequiredBanner` in the chat, `DeleteApplianceModal` (names the appliance and states the cascade).
-- The chat mirrors `turn.progress` onto its session (status/verdict) to show the banner.
-- Delete removes the appliance, its sessions and messages in one transaction (by design since 3.1).
-- Device-test refinements (2026-12-02): no `+ Add` on Saved Appliances; plain `#176B5B` outlined icons with
-  `gap-4`; icon derived on the frontend only (`lib/appliance-icon.ts`, plug fallback, no category column);
-  single-line "DIAGNOSES" label; delete caption grammar (`formatDeleteWarning`); `shadows.dock` token
-  (theme.ts + tailwind.config.js) plus the `#E7ECE8` dock border.
-- **After `9a6bda4` (committed in `14c0153`; user-authorized 2026-12-02 to implement after the Penpot fix):**
-  - Bottom nav (`FloatingTabBar.tsx`): the green active capsule and its fade are removed (and the unused
-    `homeMotion.dock` token); the active tab shows an outlined icon and label in `brand`, the rest stay
-    secondary. Home and Profile keep outlined icons when active. The Diagnoses icon is now a chat bubble
-    (`chatbubble-outline`). Size, border and shadow are unchanged.
-  - Saved Appliances empty state: new `ApplianceEmptyState.tsx` (replaces the inline card). `AuthLogoAnimation`
-    at 68 (own idle blink) floats up 8px and back (`emptyMotion.float` in `theme.ts`, 1600 ms each way) via
-    `useLoopingValue`: focus-only, UI thread, rests under reduced motion. No white card; the block is centered
-    in the free space with `gap-4`. `ApplianceListView` grows its content when the list is empty.
-  - Penpot (Appliance page): `Appliances — 02 Saved list empty (Rev 2)` and `03 Empty state motion spec` (the
-    float loop). The `01 Saved list (Rev 2)` and `02` boards carry the new dock. The user authorized
-    implementation after the fix, with no separate `approved` message.
-  - **Not updated:** the Home Rev 3 Penpot boards still show the old capsule and clipboard icon.
-  - Verified: `tsc`, `expo lint`, Vitest 110/110. **Not run:** emulator or device (the float, blink and dock
-    are unseen on a phone).
-**Profile + Change Password (2026-12-03, committed `14c0153`; Penpot page `Profile`: `01 Default`,
-`02 Change Password`, `03 States & Compact` a/b/c, `04 Motion Spec`):**
-- Approvals: the user replied `approved` to `01`, `02`, `03` and the sheet motion spec. Later changes were
-  specified by the user in chat (no separate `approved`): no Cancel button, swipe to dismiss, bottom padding,
-  notice wording. The Home photo board `Home — 05 Header with profile photo (proposal)` was shown and the
-  user then asked to implement it.
-- Profile tab: no native header; avatar header, appliance and diagnosis totals (`useProfileStats`, server
-  `total`, dash when unknown), account card, Change password, Sign out.
-- Local photo: `ProfileAvatarProvider`, `Paths.document/profile-avatar-<userId>.jpg`, never uploaded. Shown on
-  Profile, the Home header and beside user messages in chat. **The 28dp chat avatar has no Penpot board.**
-- Sheets (`components/profile/BottomSheet.tsx`, `sheetMotion`): 240 ms slide and fade, swipe down
-  (`Gesture.Pan`, > 60dp or > 500dp/s), backdrop tap or Android back; swipe is off while signing out. The Modal
-  has its own `SafeAreaProvider`; bottom padding is `max(inset, 56)` on Android and 24 elsewhere.
-- `(app)/change-password.tsx` + `useChangePasswordForm`; success calls `signOut()`, so the guard lands on
-  `/welcome`. The notice says other sessions may take up to 15 minutes to expire.
-- `authenticatedRequest` no longer refreshes or retries on a 401 `INVALID_CREDENTIALS`.
-- Device: the user saw the sheet buttons clipped by Android's navigation bar; the padding fix is **not yet
-  confirmed on a device**.
+- Backend: `GET /diagnosis` accepts `applianceId` (owner-checked) and `sort=created|updated`.
+- Client: `listApplianceDiagnoses`, hooks `useApplianceDetails` / `useApplianceHistory`, `lib/appliance-diagnoses.ts`;
+  screens `appliances/[id]/index.tsx`, `[id]/history.tsx`, `SavedApplianceIntake`, `DeleteApplianceModal`.
+- The chat mirrors `turn.progress` onto its session (`applyTurnProgress`). Delete cascades to sessions and messages.
+- Refinements (in `14c0153`): no `+ Add` on Saved Appliances; icon derived on the frontend only
+  (`lib/appliance-icon.ts`); `shadows.dock` token; dock (`FloatingTabBar.tsx`) has no active capsule, active tab in
+  `brand`, Diagnoses icon `chatbubble-outline`; `ApplianceEmptyState.tsx` floating logo (`emptyMotion.float`, Penpot
+  `Appliances — 02 … (Rev 2)` / `03 Empty state motion spec`). The Home Rev 3 boards still show the old dock.
+
+**Profile + Change Password (`14c0153`; Penpot page `Profile`, boards `01`–`04` approved 2026-12-03):** avatar header,
+totals (`useProfileStats`), account card, Change password (`(app)/change-password.tsx`, `useChangePasswordForm`, success
+→ `signOut()`), Sign out. Local-only photo (`ProfileAvatarProvider`); the 28dp chat avatar has no Penpot board. Sheets:
+`components/profile/BottomSheet.tsx` (`sheetMotion`, swipe to dismiss); the Android bottom-padding fix is **not
+confirmed on a device**. `authenticatedRequest` does not retry a 401 `INVALID_CREDENTIALS`.
 
 ## 2a. Diagnosis Chat + voice-to-text (2026-12-03)
 
-**Approvals (2026-12-03, Penpot page `Diagnosis Chat`):** `Chat — 01`, `01b`, `02`, `03`, `04` (errors,
-over-limit, keyboard; variants 04/04b/04c). After approval the user asked for one change on `02` (Send is
-active whenever text is present), made in Penpot. `03b` matches the open-session banner behaviour; `05` is the
-states and motion reference, followed for the waiting/error states. The mic listening pulse was requested by the
-user; it is **not yet listed** among the approved loops in `CLAUDE.md` section 4.
-
-- Screen `diagnose/[id].tsx`: own app bar (`headerShown: false`), sender rows above bubbles, one assistant
-  answer split into text / safe checks / parts bubbles (6px), banner for `TECHNICIAN_REQUIRED` including closed
-  sessions, closed footer, `ChatComposer`. `load`, `generateFirstReply` and `send` are unchanged.
-- Parts: `assistantDetails` now reads `metadata.parts` (http(s) links only, hidden on safety replies).
-- No `maxLength` on the input any more: text is never cut; over 4,000 shows a counter and disables Send.
-- Voice: `lib/voice-dictation.ts`, `hooks/useVoiceDictation.ts`, `diagnosis/MicButton.tsx`. `en-US`,
-  interim results, on-device on Android when the model is installed, Send during listening only stops.
-  The module is loaded optionally, so an older build opens the chat and shows "not available" on mic tap.
-- `expo-speech-recognition` ^58.1.2; `app.json` plugin with both permission descriptions.
-- Tokens: `radius.bubble` 20, `chatType` 15/22, `micMotion`.
-- Verified: `tsc`, `expo lint`, Vitest 141/141 (16 files), Android `expo export`, resolved config has
-  `RECORD_AUDIO`. **Not run:** emulator, device, real speech recognition, iOS, TalkBack.
-- Later fixes after the user's phone check: explicit bubble and composer radii (composer 24), voice notices
-  clear after 5 s, muted mic when the module is missing. **Not confirmed on a device.**
-- EAS is set up: `eas.json` (`development` profile, internal APK) and `expo-dev-client`. Build with
-  `npx eas-cli@latest build --profile development --platform android`.
-
-## 2b. Intake keyboard avoidance (2026-12-03)
-
-- `DiagnosisIntakeForm` and `SavedApplianceIntake` use `hooks/useKeyboardScroll.ts`: `KeyboardAvoidingView`
-  (`height` on Android, `padding` on iOS) with a measured `keyboardVerticalOffset`, scroll to the end while the
-  problem field has focus, extra bottom padding, and no drag-to-dismiss on Android.
-- **The user tested it on a physical Android phone and confirmed it is fixed.** Which of the two forms was
-  tried is not recorded. iOS not run.
-- Verified: `tsc`, `expo lint`, Vitest.
-
-## 3. Rules that bite (details in `CLAUDE.md`)
-
-- No appliance category anywhere. UI is designed in Penpot first and needs `approved` before code.
-- Token sync: `theme.ts` and `tailwind.config.js` change together; no hex in migrated components.
-- NativeWind: `Pressable` base styles go in `className`; no `cssInterop` on Reanimated; `darkMode: 'class'`.
-- Never stage, commit or push without explicit approval; stage explicit paths only.
-- The development Neon DB is production-bound: no migrations, seeds, `npm run test:db` or destructive SQL
-  without separate explicit approval (explain, inspect read-only, back up, then ask).
+- Approved Penpot boards (page `Diagnosis Chat`): `Chat — 01`, `01b`, `02`, `03`, `04`/`04b`/`04c`; `05` is the states
+  and motion reference. The mic listening pulse is **not yet listed** among the approved loops in `CLAUDE.md` §4.
+- `diagnose/[id].tsx`: own app bar, assistant answer split into text / safe checks / parts bubbles (`assistantDetails`
+  in `lib/diagnosis-chat.ts`), `TechnicianRequiredBanner`, closed footer, `ChatComposer` (no `maxLength`; over 4,000
+  shows a counter and disables Send).
+- Voice: `lib/voice-dictation.ts`, `hooks/useVoiceDictation.ts`, `diagnosis/MicButton.tsx`, `expo-speech-recognition`
+  (loaded optionally). Tokens `radius.bubble`, `chatType`, `micMotion`. Not confirmed on a device.
+- EAS: `eas.json` (`development` profile, internal APK) and `expo-dev-client`; build with `npx eas-cli@latest build
+  --profile development --platform android`.
+- Intake keyboard: `DiagnosisIntakeForm` and `SavedApplianceIntake` use `hooks/useKeyboardScroll.ts` (`KeyboardAvoidingView`, measured
+  offset, scroll to end while the problem field has focus). The user confirmed the fix on an Android phone (form not
+  recorded); iOS not run.
 
 ## 4. Backend and completed milestones
 
-Phases 1–3.1 are committed and pushed: general appliance input, Gemini diagnosis with backend safety and
-outcome gate, optional Groq research and parts (off by default), sticker OCR (`POST /ocr/sticker`, local
-Tesseract), chat that starts with `/initial-reply`, appliance delete with full history. Phase 3 was verified
-on the Android emulator (2026-11-29); Phase 3.1 on 2026-11-30 (`test:db` 59/59 on `fixit-test`).
+Phases 1–3.1 are committed and pushed: general appliance input, Gemini diagnosis with backend safety and outcome gate,
+optional Groq research and parts (both off by default), sticker OCR (`POST /ocr/sticker`, local Tesseract), chat that
+starts with `/initial-reply`, appliance delete with full history. Phase 3 was verified on the Android emulator
+(2026-11-29); Phase 3.1 on 2026-11-30 (`test:db` 59/59 on `fixit-test`).
 
-## 5. Verification (2026-12-03, code committed as `14c0153`)
+## 5. Verification
 
-| Check | Result |
-| --- | --- |
-| Frontend `tsc`, `expo lint`, Vitest | Pass, pass, 121 tests (15 files) |
-| Android `expo export` | Pass (last run after the retry and notice fixes) |
-| Backend `typecheck`, `npm test` | Not re-run (no backend source change); last pass 2026-12-02, 1,995 tests |
-| `npm run test:db`, migrations, live AI/OCR, live password change | Not run |
-| Assistant-run emulator or device check | **Not run** (Profile, sheets, photo picker, Home and chat avatar, dock, empty state, Home Rev 3) |
-| iOS, 360×640 / large screens, large font scale, TalkBack, reduced-motion toggle | Not run |
-`updatedAt` stamping on turn updates (History sort) is pinned structurally only; runtime proof needs `test:db`.
+- Latest runs (2026-12-08): backend `npm test` 2,178/2,178, `typecheck` and `typecheck:test`; frontend Vitest 167/167,
+  `tsc --noEmit` and `eslint src` (`expo lint` last run 2026-12-07). `git diff --check` clean.
+- Device: only the §11 Android scenarios. **Not run:** `test:db`, migrations, live OCR, iOS, TalkBack.
+- `updatedAt` stamping on turn updates (History sort) is pinned structurally only; runtime proof needs `test:db`.
+
 ## 6. Databases
 
-`fixit-test` is the isolated DB-test target (guard allowlist). The development Neon DB has 7 migrations, no
-drift and no seed run. Throwaway accounts there: `ocrcheck_…` (2 test diagnoses) and `p31v…` (empty).
+`fixit-test` is the isolated DB-test target (guard allowlist). The development Neon DB has 7 migrations, no drift and no
+seed run. Throwaway accounts there: `ocrcheck_…` (2 test diagnoses) and `p31v…` (empty). It is production-bound: no
+migrations, seeds, `test:db` or destructive SQL without separate approval (explain, inspect read-only, back up, ask).
 
 ## 7. Outstanding bugs, warnings and gaps
 
-- **Add appliance:** with `+ Add` removed there is no clear way to add a new appliance from Saved Appliances
-  (the intake and scan flows still create one). Decision needed.
+- **Add appliance:** with `+ Add` removed there is no clear way to add a new appliance from Saved Appliances (the intake
+  and scan flows still create one). Decision needed.
 - **iOS:** still uses the template `assets/expo.icon`, not the Fixit logo.
-- **Chat:** does not show research citations or confirm/complete actions (backend supports them); back
-  from the chat returns to the previous stack screen.
-- **FormMessage contrast:** auth and other screens still use `error` text on `error-soft`, below AA. The chat
-  uses its own `ChatErrorNotice` with `error-strong`.
+- **Chat:** does not show research citations or a NEEDS_PART / TECHNICIAN_REQUIRED "complete" action; back from the chat
+  returns to the previous stack screen.
+- **FormMessage contrast:** auth and other screens still use `error` text on `error-soft`, below AA. The chat uses its
+  own `ChatErrorNotice` with `error-strong`.
+- **Auto-completion (§9):** "runs / works fine" and "back to normal" need a whole-appliance subject
+  (`WHOLE_APPLIANCE` in `orchestrator.ts`; other subjects, e.g. "the temperature", do not auto-confirm). Known limit,
+  left on purpose: "I checked the compressor and it runs fine" is still EXPLICIT (ambiguous pronoun). Older quirk:
+  "It is back to normal" reads as a step failure ("it is back"); "It's …" confirms.
 - **Safety gate:** escalated two ordinary test messages (kettle cut-out, fridge frost); may be over-cautious.
-- **OCR:** accuracy measured on one real photo; Tesseract data downloads from jsDelivr on first use;
-  `sharp` not run on Linux.
-- **Device:** real camera sticker photo, HEIC from the iOS gallery, long conversations not tested.
-- **Penpot wording:** `Profile — 03 … b` shows "Password must be at least 8 characters"; the app says "Use at
-  least 8 characters."
+- **Gemini 503 (observation, future reliability work):** `gemini-3.5-flash-lite` intermittently returned high-demand
+  503s on 2026-12-07; manual retries succeeded. Code review found no request storm, application retry or unintended
+  duplicate call, and SDK retries are disabled. Google-side model capacity is the leading, unconfirmed explanation.
+- **OCR / device:** accuracy measured on one real photo; Tesseract data downloads from jsDelivr on first use; `sharp`
+  not run on Linux; real camera sticker photo, HEIC from the iOS gallery and long conversations not tested.
+- **Penpot wording:** `Profile — 03 … b` password hint differs from the app ("Use at least 8 characters.").
 - **Metro:** a stale API URL can't reach the backend. On the emulator use `adb reverse tcp:3000 tcp:3000` and
   `EXPO_PUBLIC_API_URL=http://127.0.0.1:3000`.
-- **Docs conflict:** `sequence-diagrams.md` and `DATABASE_DESIGN.md` still say deleting an appliance keeps its
-  sessions (SetNull); the code deletes them. `npm install` reports 3 moderate advisories; `expo-doctor` not run.
+- `npm install` reports 3 moderate advisories; `expo-doctor` not run.
 
 ## 8. Next action
 
-0. Check the new Home issue grid, chat layout and voice dictation on the phone.
-1. The user will give further password-related guidelines; wait for them before more password changes.
-2. Device-test Profile, both sheets (3-button navigation), swipe to dismiss, the photo picker and account
-   switching, the Home and chat avatars, and Change Password on a throwaway account.
-4. Run Phase 3.3, Home Rev 3, the new dock and the empty state (blink + float) on a device. The empty state
-   needs an account with no saved appliances.
+1. Device-test §9 and §10; check the Home issue grid, chat layout and voice dictation on the phone.
+2. The user will give further password-related guidelines; wait for them before more password changes.
+3. Device-test Profile, both sheets (3-button navigation), swipe to dismiss, the photo picker and account switching, the
+   Home and chat avatars, and Change Password on a throwaway account.
+4. Run Phase 3.3, Home Rev 3, the new dock and the empty state (blink + float) on a device. The empty state needs an
+   account with no saved appliances.
 5. Run `npm run test:db` (needs approval) to prove `updatedAt` stamping.
-6. Update the Home Rev 3 Penpot boards to the new dock, draw a chat-avatar board, and decide how users add an
-   appliance without `+ Add`.
+6. Update the Home Rev 3 Penpot boards to the new dock, draw a chat-avatar board, and decide how users add an appliance
+   without `+ Add`.
 7. Pending design: the Diagnoses tab page and the Appliances list redesign follow-ups.
+
+## 9. Diagnosis auto-completion (2026-12-04): committed, **not device-tested**
+
+**Approval:** the user approved Penpot `Diagnosis Chat` boards `Chat — 06`, `06b`–`06h` on 2026-12-04. Page has two
+overlapping copies of board 06 (a timed-out call applied late); not removed.
+
+**Rules:** a clear user statement (`classifyResolution`) issues the single-use challenge whatever Gemini answers; safety
+restrictions and a technician escalation win. `progress.resolution` → the app auto-submits to `/confirm`; any other
+challenge shows the card. TECHNICIAN_REQUIRED gets no challenge and `/confirm` rejects it. NEEDS_PART, UNRESOLVED may
+complete. Reopened chats and the first reply only offer, never auto-confirm.
+
+**Verification:** §5, plus Android `expo export`. Hook tests mock React; no screen rendering tests.
+**Next:** restart the backend and device-test (auto-confirm, card, Not yet, offline retry, expiry, reopen, Part needed,
+Technician required, keyboard/scroll/voice, Home / appliance / history labels).
+
+## 10. Diagnosis Session Deletion (2026-12-07): committed, not device-tested
+
+**Objective:** `DELETE /diagnosis/:id` permanently deletes one owned session and its messages, in any status, never the
+appliance, other sessions or reference data. No migration.
+
+**Phase A — Backend (done):** `deleteSession` in the diagnosis service, controller and route (limiter
+`diagnosis-write`), OpenAPI (9 diagnosis operations), `CONTEXT.md` §4/§5, SetNull wording fixed in
+`DATABASE_DESIGN.md` and the git-ignored, local `sequence-diagrams.md`. The HTTP tests cover the controller.
+**Independent Opus review of Phase A (user-reported 2026-12-07): "Approved with concerns"**, meaning the concurrency
+items below, chiefly the possible concurrent `deleteSession` / `deleteAppliance` deadlock. Not fixed.
+**Concurrency (reasoned from code, READ COMMITTED; not proven at runtime, needs `test:db` approval).** Turn writers
+update the session row before any `message.create`, so a delete leaves no orphan messages. Open, do not "fix" without
+approval:
+- A session delete racing the delete of its appliance can deadlock (appliance delete removes messages before it locks
+  the sessions). Postgres would abort one transaction → likely 500, rolled back, retry works.
+- A writer that loses to a delete returns **409 `SESSION_CLOSED`** (turn path: `latest?.status !== OPEN` on a null row;
+  `/confirm` → `INVALID_FIX_CONFIRMATION`; `/complete` → `SESSION_CLOSED`), not 404.
+- The Gemini call runs before the transaction, so a delete during a turn wastes that provider call.
+- `/initial-reply` shares an in-process in-flight promise per session; a delete mid-flight just fails it as above.
+
+**Phase B — Penpot design.** **Approval:** the user replied `approved` on 2026-12-07 to page `Diagnosis Chat`, boards
+`Delete — 01`–`12` (no separate "Diagnoses" page exists). Approval covers the `⋮` buttons, menu, modal, toast and
+unavailable state; the screens behind them are simplified redraws, not a restyle. Board 12 holds the behaviour rules.
+Accepted: copy adds "This cannot be undone."; list gaps stay 12px; an unsent draft is lost when board 10 replaces a
+chat.
+
+**Phase C — Frontend (done 2026-12-07, not device-tested)**
+- Rules in `lib/diagnosis-deletion.ts`. `⋮` is on Home, Diagnoses and appliance history cards and in the chat header
+  (appliance Details keeps its chevron).
+- Lists filter deleted ids; History also refetches page 1 (total and paging). `useFixConfirmation` gained an optional
+  `onConfirmError`. In chat, a missing session now shows board 10 instead of the old error + retry.
+
+**Verification:** §5, plus Android `expo export`. No screen or hook rendering tests. **Not run:** device or emulator,
+manual API calls, `test:db`, live Gemini.
+**Next:** restart the backend and device-test every entry point, menu position (Android edge-to-edge, near the dock),
+cancel / Back, offline retry, chat delete (also while replying) and the toast.
+
+## 11. Parts search (2026-12-07): A–C accepted, Android-tested, committed
+
+Behaviour: `CONTEXT.md` §12. Opus review items M1–M3, R1, R2, R4, R5 of Phase A applied (R3, R6 not). Report:
+`C:\Users\Sonic\.claude\plans\pasted-content-id-2deb-invest-piped-sutton-of-b66f70c7-21ed-49f1-98b8-1c16ac62f806.md`
+**Accepted:** A, deterministic intent and backend handling; B, Gemini prompt and tool description; C, corrections to
+compatibility classification, duplicate-URL evidence and listing wording. Tests: §5.
+**Final live check (user-reported):** no regressions; results varied, so some original failing inputs did not recur.
+No live approval carries to a new session.
+**Physical Android (user-reported):** Samsung RF28T5001SR chat → parts request → real Groq search for defroster parts →
+listings with compatibility labels and clickable links; no false compatibility claim seen. A separate LG WM3400CW
+diagnosis escalated to `TECHNICIAN_REQUIRED` (electrical work): a passed safety case, not proof of normal flows.
+**Config:** the schema default is `PARTS_PROVIDER=none`. The development `.env` sets `groq_browser` for live testing
+(user-reported); production enablement is a later deployment decision.
+**Untested:** most cue / exclusion words, page-wide negation, longer-over-shorter duplicate text, plural names.
+**Limits:** Groq did not apply `include_domains` and returned no search-result text. English wording rules: a fit
+statement split across lines, or a plural part name, is under-claimed; other "found it" phrasings may pass; a "does
+not fit" anywhere on a page still gives `UNKNOWN`. In L1 an explicit request still got "a few safe checks are needed"
+with a troubleshooting question and no technician note. Default retry allows two Groq calls per lookup. "How do I
+replace it?" after an unflagged restricted request reaches Gemini. A forced call with no known part makes Gemini
+supply one; Gemini's `component` is searched even if the user named another.
+**Next:** D, optional "Find parts" action (Penpot + `approved` first), is not authorized.
