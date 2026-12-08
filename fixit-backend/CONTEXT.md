@@ -2,11 +2,12 @@
 
 Backend architecture and integration contracts. Operational state (branch, uncommitted work,
 latest verification, next task) lives in the root `CURRENT_STATUS.md`; approved product
-behaviour lives in `PROJECT_PLAN.md`. Per-phase implementation diaries were removed on
-2026-11-29; they remain in Git history (this file before that date).
+behaviour lives in `PROJECT_PLAN.md`. Durable technical history, decisions and lessons are in §14.
+Per-phase implementation diaries were removed on 2026-11-29; they remain in Git history (this file before
+that date).
 
 **Last consolidated:** 2026-11-29 (diagnosis-starts-as-a-chat + sticker OCR integration).
-**Audited against source:** 2026-12-01 (routes, 7 migrations, 9 models matched). Later changes
+**Audited against source:** 2026-12-01 (routes, migrations and models matched at that date). Later changes
 are described in the sections below and in `CURRENT_STATUS.md`. Frontend consumers: `src/lib/` (auth: register/login/refresh/logout/me/change-password;
 diagnosis; appliances incl. delete; `/ocr/sticker`).
 
@@ -41,7 +42,7 @@ citations, parts compatibility, confirmation challenges, persistence and complet
 
 ```
 fixit-backend/
-├─ prisma/schema.prisma, prisma/migrations/   # 7 migrations (§5)
+├─ prisma/schema.prisma, prisma/migrations/   # 8 migrations (§8)
 ├─ database_design/DATABASE_DESIGN.md         # safety/review rules — read before schema work
 ├─ src/
 │  ├─ server.ts, app.ts                        # env first; mounts /health /auth /diagnosis /appliances /ocr [/docs]
@@ -56,7 +57,7 @@ fixit-backend/
 │  │  ├─ research.service.ts, parts.service.ts, groq.service.ts   # optional, off by default
 │  │  ├─ appliance-scan.service.ts                 # error-code OCR
 │  │  ├─ sticker-scan.service.ts, sticker-extraction.ts   # sticker OCR (brand + model)
-│  │  └─ auth/appliance/token/password services; ai.service.ts is an empty legacy placeholder
+│  │  └─ auth/passwordReset/mail/appliance/token/password services; ai.service.ts is an empty legacy placeholder
 │  ├─ types/         diagnosis.dto.ts, appliance.dto.ts, ocr.dto.ts (explicit DTO allowlists)
 │  ├─ docs/          openapi.ts (all live endpoints), swagger.ts (opt-in)
 │  └─ utils/         apiResponse, httpError, aiDiagnostics (redacted), manufacturerDomains, …
@@ -72,7 +73,7 @@ fixit-backend/
   Ownership always comes from the verified token (`req.user.id`), never from the request.
 - CORS: native clients (no `Origin`) allowed; browser origins checked against
   `CORS_ALLOWED_ORIGINS` (403 `ORIGIN_NOT_ALLOWED`).
-- Rate limits are per process, fixed window: auth routes, `diagnosis-message` (shared by
+- Rate limits are per process, fixed window: auth routes, password reset (§5.1), `diagnosis-message` (shared by
   `/messages` and `/initial-reply`, `RATE_LIMIT_MESSAGE_MAX`), `diagnosis-write`
   (`DELETE /diagnosis/:id`, per user), `ocr-scan` and `ocr-sticker`
   (`RATE_LIMIT_AUTH_MAX`). Production refuses `RATE_LIMIT_ENABLED=false`.
@@ -88,6 +89,7 @@ fixit-backend/
 | `POST /auth/login` `{ email \| username, password }` | 200 `{ user, tokens }` |
 | `POST /auth/refresh` `{ refreshToken }` | rotates within the token family; reuse of a revoked token → 401 `REFRESH_TOKEN_REUSED` and the whole family is revoked |
 | `POST /auth/logout`, `POST /auth/change-password`, `GET /auth/me` | change-password revokes all refresh tokens |
+| `POST /auth/forgot-password` `{ email }`, `POST /auth/reset-password` `{ email, code, newPassword }` | public; §5.1 |
 | `/appliances` CRUD (5 routes) | owner-scoped; foreign/missing id → identical 404; delete (one transaction, row locked `FOR UPDATE`) permanently removes the appliance **and all its sessions and their messages** |
 | `POST /diagnosis` | §6.1 |
 | `GET /diagnosis`, `GET /diagnosis/:id` | owner-scoped, paginated (`page=1`, `limit=20`, max 100). `GET /diagnosis` also takes optional `applianceId` (UUID; ANDed with the token user; a missing or foreign appliance is `404 APPLIANCE_NOT_FOUND`) and `sort=created` (default, `createdAt DESC, id DESC`) or `sort=updated` (`updatedAt DESC, id DESC`, last activity first). Summaries only, no messages |
@@ -105,6 +107,95 @@ Diagnosis error codes: `SESSION_NOT_FOUND`, `SESSION_CLOSED`, `SESSION_CONFLICT`
 `INVALID_FIX_CONFIRMATION`, `AI_TURN_INCOMPLETE`, `INITIAL_REPLY_NOT_AVAILABLE`; AI codes
 `AI_NOT_CONFIGURED`, `AI_RATE_LIMITED`, `AI_TIMEOUT`, `AI_PROVIDER_UNAVAILABLE`,
 `AI_PROVIDER_REJECTED`, `AI_INVALID_RESPONSE`.
+
+### 5.1 Password reset (implemented 2026-12-08)
+
+Migration `20261208070401_add_password_reset_code` is applied to `fixit-test` and `fixit-development-preserved` (§8).
+**Review Render's production environment variables before deploying** (§9; production refuses to start without the
+secret and Brevo settings). Do not set `PASSWORD_RESET_HMAC_SECRET` on a server whose database lacks the migration:
+`/reset-password` would answer 500 for registered emails and 400 for others. The app has no screen for this yet.
+
+**Design (approved 2026-12-08):** a 6-digit emailed code entered in the app; Brevo transactional HTTPS API
+(`services/mail.service.ts`, because Render's free tier blocks outbound SMTP); no custom domain or deep links; the
+backend owns the whole code lifecycle (`services/passwordReset.service.ts`).
+
+**Contracts:**
+- `POST /auth/forgot-password` → always `200 { message: "If an account exists for that email, we sent a code." }`.
+- `POST /auth/reset-password` (`code` is `/^\d{6}$/`, `newPassword` uses `passwordSchema`) → `200 { message:
+  "Password reset. Please sign in." }` with no tokens, or one `400 INVALID_RESET_CODE` for an unknown email or a
+  wrong, expired, used or locked code.
+- Both → `503 PASSWORD_RESET_UNAVAILABLE` when `PASSWORD_RESET_HMAC_SECRET` is unset; `429 RATE_LIMITED`.
+
+**Rules:**
+- Stored: `HMAC-SHA256(PASSWORD_RESET_HMAC_SECRET, "${userId}:${code}")` only. Code from `crypto.randomInt`,
+  zero-padded; compared with `timingSafeEqual`.
+
+**Rate limits** (in order; each is in addition to the ones before):
+
+| Layer | `/forgot-password` | `/reset-password` |
+| --- | --- | --- |
+| Shared `auth` bucket per IP (`RATE_LIMIT_AUTH_MAX` 30 / `RATE_LIMIT_WINDOW_MS` 60 s) | yes | yes |
+| `pwreset-ip` per IP | **5 / `RATE_LIMIT_WINDOW_MS`** (60 s) | none (user decision) |
+| Per normalised email, fixed **1 hour** | `pwreset-email` **3** | `pwreset-verify-email` **10** |
+| Database, per account | **60 s** cooldown; **5** codes per **rolling** hour | **5** attempts per code |
+
+- Limiter rejections are `429 RATE_LIMITED`, identical for registered and unknown emails. Database blocks return the
+  generic 200 with no send. A missing secret answers 503 before any limiter counts.
+- In-memory limiters: fixed window from a key's first request (rejections do not extend it), per process, cleared on
+  restart, so up to twice the number can pass around a window boundary. The email key is a SHA-256 hash. Invalid
+  bodies count against the IP limits, not the email limits. `RATE_LIMIT_ENABLED=false` (not in production) disables.
+- The 3-per-hour email limit counts requests that fell inside the cooldown and sent nothing. While one process runs,
+  it is reached before the database cap of 5, which matters after a restart or with several instances.
+- The window constants and maxima are in `routes/auth.routes.ts`; cooldown, cap and attempts are env defaults (§9).
+
+**Code lifecycle:**
+- Issuing runs in one transaction that first locks the user row (`FOR NO KEY UPDATE`), then checks the 60 s cooldown
+  and the hourly cap (superseded rows count), marks older codes used and creates the new one. A blocked request still
+  gets the generic 200 with no send. The app must show its own resend timer.
+- Delivery is awaited with `MAIL_TIMEOUT_MS`, never retried, and a failure keeps the generic 200. Every
+  forgot-password reply is padded to `PASSWORD_RESET_MIN_RESPONSE_MS`.
+- `/reset-password` pads its success and `INVALID_RESET_CODE` replies to the same floor (added at the user's request
+  after the Phase 1 review). Unexpected 500s and middleware replies (400 validation, 429, 503) are not padded.
+- Attempts are consumed **before** comparison with a conditional `updateMany` (`usedAt` null, unexpired,
+  `attempts < MAX`).
+- Success: password hashed, then one transaction claims the code (single-use gate), updates the hash and revokes all
+  unrevoked refresh tokens.
+- Structured log events (one JSON line each): `password_reset_mail_failed` (`reason`: error name or Brevo status) and
+  `password_reset_code_issued` (`console` provider in development only; Brevo sends do not emit it). A failure to
+  store the code logs `Password reset email not sent: <error name and Prisma code>`.
+- Logs carry no code, key, email or provider body. The one exception is a separate plain line printing the code when
+  `NODE_ENV=development` **and** `MAIL_PROVIDER=console`.
+- **Access tokens** stay valid up to `ACCESS_TOKEN_TTL_SECONDS` after a reset (accepted by the user 2026-12-08;
+  `requireAuth` unchanged).
+
+**Known limits:** a Brevo call (or any work) slower than the response floor can reveal that an account exists
+(accepted for delivery); someone who knows an email can use up its hourly request or verify budget and block that
+user's reset for up to an hour.
+
+**Before production (none implemented; each needs approval):**
+1. **Change-password must invalidate unused codes.** Today an unused code stays valid until it expires. Add, inside
+   the `changePassword` transaction, an `updateMany` setting `usedAt` on the user's unused codes. Deploy it only where
+   the migration is applied: without the table every password change would fail.
+2. **Refresh/revocation race** (reset and change-password): a rotation overlapping the revocation can leave its
+   successor token alive.
+3. **Login/revocation race:** a login still verifying the old password when the change commits can create a token
+   afterwards. Items 2 and 3 are reasoned from code, not reproduced; they change existing auth and need DB tests.
+4. **Render trust proxy:** the app sets no `trust proxy`, so behind the proxy all clients likely share each IP bucket
+   (5 forgot-password requests per minute in total). Verify Render's hop count, then configure; trusting too many hops
+   lets clients spoof their IP. Unverified.
+
+**Real PostgreSQL tests** (`tests/db/password-reset.integration.test.ts`, mailer mocked): the `FOR NO KEY UPDATE` row
+lock, concurrent issuing, the conditional attempt and single-use updates under concurrency, rollback and cascade delete.
+They passed on `fixit-test` on 2026-12-08 (whole suite 72/72 in 5 files, one run). No database tests were run against
+development.
+
+**Pending approval:** Brevo live verification (sender, env vars, one real send).
+
+**Brevo (documented, unverified in the real account):** 300 emails per day on the free tier, and the account may need
+approval. Confirm a single Gmail sender can be verified without a domain. An unauthenticated free-mail sender fails
+DMARC alignment and may be rewritten or land in spam; never use a `p=reject` sender (Yahoo, AOL). A domain with SPF,
+DKIM and DMARC fixes this later by env change only. Sign-up never verifies email ownership, so a mistyped email
+cannot recover.
 
 ## 6. Diagnosis conversation
 
@@ -216,12 +307,16 @@ No frontend caller yet.
   DETECTED values, offers UNCERTAIN candidates as tappable suggestions, and submits through
   `POST /diagnosis`; no OCR metadata reaches diagnosis.
 
-## 8. Data model (9 models, 7 migrations)
+## 8. Data model (10 models, 8 migrations)
 
 ```
 User 1─* Appliance 1─*o DiagnosisSession *o─1 ErrorCode *─* RepairStep (ErrorCodeRepairStep)
 User 1─* DiagnosisSession 1─* Message;  User 1─* RefreshToken;  KnowledgeSource 1─* ErrorCode/RepairStep
+User 1─* PasswordResetCode
 ```
+
+- `PasswordResetCode`: `codeHash`, `expiresAt`, `attempts`, `usedAt` (succeeded **or** superseded), `createdAt`;
+  Cascade from `User`; index `(userId, createdAt)`.
 
 - `Appliance`: `brand` required, `modelNumber` / legacy `nickname` optional, no category.
 - `DiagnosisSession`: `applianceId` nullable (DB rule still SetNull — the appliance delete
@@ -236,7 +331,9 @@ User 1─* DiagnosisSession 1─* Message;  User 1─* RefreshToken;  KnowledgeS
   (`UNSPECIFIED` is never a wildcard). Review statuses on codes, steps and links.
 - Migrations: `init`, `add_user_auth`, `add_refresh_token_family`,
   `verdict_pending_confirmation`, `ai_diagnosis_metadata`, `general_appliance_diagnosis_input`,
-  `remove_appliance_category`. The DB smoke test expects seven.
+  `remove_appliance_category`, `add_password_reset_code`. The DB smoke test expects eight.
+- Applied state (2026-12-08): `fixit-test` and `fixit-development-preserved` each have 8 applied, 0 pending. The
+  development apply was verified, but no pre-migration Neon snapshot was taken.
 
 Invariants in code: UUID v7 ids generated by Prisma only; any edit to approved knowledge resets
 it to `UNREVIEWED`; repair steps are returned only when the code, every link and every step are
@@ -257,6 +354,8 @@ complete returnable sequence (LG `FE`, `TOP_LOAD`). Not promoted to production.
 | Core | `NODE_ENV` (required), `PORT` 3000, `CORS_ALLOWED_ORIGINS`, `ENABLE_API_DOCS` false, `HEALTH_CHECK_TIMEOUT_MS` 3000 |
 | DB | `DATABASE_URL` (pooled runtime), `DIRECT_URL` (migrations/seed), `SEED_TARGET=development` (seed only) |
 | Auth | `JWT_ACCESS_SECRET` (≥32, required), `ACCESS_TOKEN_TTL_SECONDS` 900, `REFRESH_TOKEN_TTL_DAYS` 30 |
+| Password reset | `PASSWORD_RESET_HMAC_SECRET` (≥32; required in production; must differ from `JWT_ACCESS_SECRET`; unset → 503), `PASSWORD_RESET_CODE_TTL_MINUTES` 15, `PASSWORD_RESET_MAX_ATTEMPTS` 5, `PASSWORD_RESET_RESEND_COOLDOWN_SECONDS` 60, `PASSWORD_RESET_MAX_PER_HOUR` 5, `PASSWORD_RESET_MIN_RESPONSE_MS` 1500 |
+| Mail | `MAIL_PROVIDER` none \| console \| brevo (default none; production requires brevo), `MAIL_TIMEOUT_MS` 5000 (1000–10000), `BREVO_API_KEY` and `BREVO_SENDER_EMAIL` (required when brevo), `BREVO_SENDER_NAME` `Fixit` |
 | Rate limits | `RATE_LIMIT_ENABLED` true, `RATE_LIMIT_WINDOW_MS` 60000, `RATE_LIMIT_AUTH_MAX` 30, `RATE_LIMIT_MESSAGE_MAX` 60 |
 | Gemini | `GOOGLE_API_KEY` (required in production), `GEMINI_MODEL` (locked), `GEMINI_TIMEOUT_MS` 30000, `GEMINI_MAX_OUTPUT_TOKENS` 3000, `GEMINI_THINKING_LEVEL` minimal, `GEMINI_MAX_TOOL_ROUNDS` 2, `GEMINI_MAX_TOOL_CALLS` 3, `GEMINI_HISTORY_LIMIT` 12, `SAFETY_FOLLOW_UP_USER_TURNS` 6 (never fewer than 6) |
 | Diagnosis | `FIX_CONFIRMATION_TTL_SECONDS` 600, `ALLOW_UNREVIEWED_KNOWLEDGE` false (startup failure in production) |
@@ -356,14 +455,134 @@ Mobile clients must reach the API at `http://<LAN-IP>:3000` (`EXPO_PUBLIC_API_UR
 
 1. **Safety-gate over-escalation (open):** two ordinary emulator test messages (kettle
    cut-out, fridge frost) got the generic technician escalation — possibly over-cautious; not
-   investigated. (DB tests incl. initial-reply and appliance delete ran 59/59 on `fixit-test`
-   on 2026-11-30; the live intake → `/initial-reply` → `/messages` flow was exercised from the
-   Android emulator on 2026-11-29.)
+   investigated.
 2. Cross-process duplicate first-reply provider calls are possible (only one persists) — §6.2.
 3. Microwave/safety context reads only recent turns (targeted fix needed).
 4. Real-knowledge `/confirm` end to end untested (`fixit-test` has no approved knowledge).
 5. Gemini fallback live activation unverified; `groq_browser` research externally unverified
    (parts: live and device checks, §12); production knowledge promotion not done.
-6. Operational: in-memory per-process rate limits and OCR concurrency cap; no SSE; no email
-   verification/password reset/lockout; `sharp` not yet run on Linux; Tesseract language data
-   fetched from jsDelivr on first use; seed host allowlist names an old Neon project.
+6. Operational: in-memory per-process rate limits and OCR concurrency cap; no SSE; no email verification or lockout;
+   password reset has pre-production tasks and no live send or app screen (§5.1); malformed JSON answers
+   500 rather than 400 (only its type is logged); `sharp` not yet run on Linux; Tesseract language data fetched from
+   jsDelivr on first use; seed host allowlist names an old Neon project.
+7. Database tests do not cover `DELETE /diagnosis/:id`, the `GET /diagnosis` `applianceId` filter or `sort=updated`,
+   or `updatedAt` stamping on turn updates (pinned structurally only). Session-delete concurrency: §14.2.
+
+## 14. Technical history, decisions and lessons
+
+Dated records. Current state is in the root `CURRENT_STATUS.md`.
+
+### 14.1 Milestones and test evidence
+
+| Date | Milestone | Evidence |
+| --- | --- | --- |
+| 2026-11-29 | Category removal; sticker OCR; diagnosis starts as a chat (`5a12e03`) | live intake → `/initial-reply` → `/messages` on the Android emulator |
+| 2026-11-30 | Appliance delete with full history (`0f6d864`) | `test:db` 59/59 on `fixit-test` (incl. initial-reply and appliance delete); API; emulator |
+| 2026-12-02 | `GET /diagnosis` `applianceId` and `sort` (`9a6bda4`) | DB-free checks |
+| 2026-12-03 | Diagnosis chat redesign and voice (`22643eb`, which also added the `flow-docs/` ignore and `app.json` entries) | DB-free checks; Android export |
+| 2026-12-07 | Auto-completion, session deletion, parts search (`0b9e9ad`, `281fa1c`, committed 2026-12-08) | DB-free (2,178/2,178 backend); Android export; live and Android checks for parts |
+| 2026-12-08 | Password reset and its migration (uncommitted at this date) | DB-free 2,247/2,247; `test:db` 72/72 in 5 files on `fixit-test`, one run; none against development |
+
+### 14.2 Diagnosis session deletion (2026-12-07)
+
+- `deleteSession` in the diagnosis service, controller and route (limiter `diagnosis-write`); no migration. The HTTP
+  tests cover the controller. OpenAPI lists 9 diagnosis operations; the SetNull wording was corrected in
+  `DATABASE_DESIGN.md`. Not run: device, manual API calls, live Gemini, a database test.
+- Independent Opus review (user-reported): **"Approved with concerns"**, meaning the concurrency items below, chiefly
+  the possible `deleteSession` / `deleteAppliance` deadlock. Open; do not "fix" without approval.
+- Reasoned from code under READ COMMITTED, **not proven at runtime**. Turn writers update the session row before any
+  `message.create`, so a delete leaves no orphan messages. But:
+  - A session delete racing the delete of its appliance can deadlock (appliance delete removes messages before it
+    locks the sessions). PostgreSQL would abort one transaction → likely 500, rolled back, retry works.
+  - A writer that loses to a delete returns 409, not 404 (turn path `SESSION_CLOSED`, because
+    `latest?.status !== OPEN` on a null row; `/confirm` `INVALID_FIX_CONFIRMATION`; `/complete` `SESSION_CLOSED`).
+  - The Gemini call runs before the transaction, so a delete during a turn wastes that provider call.
+  - `/initial-reply` shares an in-process in-flight promise per session; a delete mid-flight just fails it as above.
+
+### 14.3 Diagnosis auto-completion (2026-12-04)
+
+- A clear user statement (`classifyResolution`) issues the single-use challenge whatever Gemini answers; safety
+  restrictions and a technician escalation win. `progress.resolution` makes the app auto-submit to `/confirm`; any
+  other challenge shows a card. `TECHNICIAN_REQUIRED` gets no challenge. `NEEDS_PART` and `UNRESOLVED` may complete.
+  Reopened chats and the first reply only offer, never auto-confirm.
+- "Runs / works fine" and "back to normal" need a whole-appliance subject (`WHOLE_APPLIANCE` in `orchestrator.ts`;
+  other subjects, e.g. "the temperature", do not auto-confirm).
+- Left on purpose: "I checked the compressor and it runs fine" is still EXPLICIT (ambiguous pronoun). Older quirk:
+  "It is back to normal" reads as a step failure ("it is back"); "It's …" confirms.
+
+### 14.4 Parts search review and limits (2026-12-07; behaviour in §12)
+
+- Opus review items M1–M3, R1, R2, R4 and R5 of Phase A were applied; R3 and R6 were not. Report:
+  `C:\Users\Sonic\.claude\plans\pasted-content-id-2deb-invest-piped-sutton-of-b66f70c7-21ed-49f1-98b8-1c16ac62f806.md`
+- Besides the Samsung check in §12, an LG WM3400CW diagnosis on Android escalated to `TECHNICIAN_REQUIRED`
+  (electrical work): a passed safety case, not proof of normal flows (user-reported).
+- Untested: most cue and exclusion words, page-wide negation, longer-over-shorter duplicate text, plural names.
+- English wording rules: a fit statement split across lines, or a plural part name, is under-claimed; other
+  "found it" phrasings may pass; a "does not fit" anywhere on a page still gives `UNKNOWN`.
+- Groq did not apply `include_domains` and returned no search-result text. Default retry allows two Groq calls per
+  lookup.
+- In one live check (L1) an explicit request still got "a few safe checks are needed" with a troubleshooting
+  question and no technician note.
+- "How do I replace it?" after an unflagged restricted request reaches Gemini. A forced call with no known part makes
+  Gemini supply one; Gemini's `component` is searched even if the user named another.
+
+### 14.5 Gemini availability (observed 2026-12-07)
+
+`gemini-3.5-flash-lite` intermittently returned high-demand 503s; manual retries succeeded. Code review found no
+request storm, application retry or unintended duplicate call, and SDK retries are disabled. Google-side model
+capacity is the leading, unconfirmed explanation. Candidate future reliability work.
+
+### 14.6 Password reset, database and tooling lessons (2026-12-08)
+
+- The first build limited forgot-password to 10 per IP and 5 per email per 60 s; corrected to the §5.1 values.
+  Approved plan with the original numbers:
+  `C:\Users\Sonic\.claude\plans\read-the-codebase-and-logical-honey-of-b776c97b-ea6c-463c-8846-c6370b8e6f3c.md`
+- `tests/setup-env.ts` stops the DB-free test process reading `.env`.
+- `prisma.config.ts` loads `.env` and uses `DIRECT_URL`, so Prisma CLI commands run from this folder that connect
+  will use that database. Verify the host before a migration. The development and retired hosts are in the deny list of
+  `tests/db/setup-db-env.ts`; the `ep-winter-credit…` entry is `fixit-development-preserved`.
+- `prisma migrate diff` needs a datasource even for file-to-file diffs; without one it exited 0 with no output.
+- Prisma stores a checksum of each migration file. With `core.autocrlf=true` and no `.gitattributes`, a fresh Windows
+  checkout could change line endings and so the checksums (a risk, not observed).
+- The `pg` driver warns that `sslmode=require` currently behaves as `verify-full` and will weaken in pg v9;
+  `sslmode=verify-full` keeps today's behaviour.
+
+### 14.7 App implementation notes
+
+Frontend facts kept for future work; code is in the repo root `src/`.
+
+- **Navigation:** JS tabs in `app/(app)/(tabs)/` behind the in-flow `FloatingTabBar`; screens in the parent stack hide
+  the dock. The dock has no active capsule (active tab in `brand`, Diagnoses icon `chatbubble-outline`,
+  `shadows.dock`).
+- **Auth:** Welcome and a shared Login/Signup screen (`AuthFormScreen`, `useLoginForm`, `useSignupForm`,
+  `authMotion`).
+- **Home Rev 3:** hero with two quick actions, Active diagnosis card, `PastDiagnosisSection` (2 newest non-active sessions), `StartByIssue` (`?starter=<key>`, mapped by
+  `lib/symptom-starters.ts`; one divided 2×2 card, captions "Motor & drum" and "Temp & coil" are the user's wording).
+  Ambient loops: scan beam, corner glow, IN PROGRESS dot (Home focused only, off under reduced motion), plus the
+  empty-state logo float. The saved-appliances grid and its delete menu left Home. `diagnoses.tsx` uses
+  `useDiagnosisHistory` (`GET /diagnosis`, 50 max).
+- **Appliances:** `listApplianceDiagnoses`, `useApplianceDetails`, `useApplianceHistory`,
+  `lib/appliance-diagnoses.ts`; `appliances/[id]/index.tsx` and `history.tsx`, `SavedApplianceIntake`,
+  `DeleteApplianceModal`. The chat mirrors `turn.progress` onto its session (`applyTurnProgress`). The icon is
+  derived on the frontend only (`lib/appliance-icon.ts`). Empty state: `ApplianceEmptyState.tsx`
+  (`emptyMotion.float`).
+- **Profile:** `useProfileStats`, `(app)/change-password.tsx` with `useChangePasswordForm` (success → `signOut()`),
+  local-only photo
+  (`ProfileAvatarProvider`), sheets in `components/profile/BottomSheet.tsx` (`sheetMotion`).
+  `authenticatedRequest` does not retry a 401 `INVALID_CREDENTIALS`.
+- **Chat:** `diagnose/[id].tsx` has its own app bar; answers split into text / safe checks / parts bubbles
+  (`assistantDetails`, `lib/diagnosis-chat.ts`); `TechnicianRequiredBanner`; a closed footer; `ChatComposer` has no `maxLength` (over
+  4,000 shows a counter and disables Send).
+- **Voice:** `lib/voice-dictation.ts`, `hooks/useVoiceDictation.ts`, `diagnosis/MicButton.tsx`,
+  `expo-speech-recognition` (loaded optionally); tokens `radius.bubble`, `chatType`, `micMotion`. EAS: `eas.json`
+  `development` profile (internal APK) with `expo-dev-client`.
+- **Intake keyboard:** `DiagnosisIntakeForm` and `SavedApplianceIntake` use `hooks/useKeyboardScroll.ts`
+  (`KeyboardAvoidingView`, measured offset, scroll to end while the problem field has focus). Confirmed by the user
+  on an Android phone (which form was not recorded); iOS not run.
+- **Session deletion UI:** rules in `lib/diagnosis-deletion.ts`; `⋮` on Home, Diagnoses and history cards and the chat
+  header (appliance Details keeps its chevron). Lists filter deleted ids; History also refetches page 1.
+  `useFixConfirmation` has an optional `onConfirmError`. A missing session in chat shows board `Delete — 10`.
+- **Design decisions on the delete boards:** approval covers the `⋮` buttons, menu, modal, toast and unavailable
+  state, not the simplified screens behind them; board 12 holds the behaviour rules. Accepted: the copy adds "This
+  cannot be undone."; list gaps stay 12px; an unsent draft is lost when board 10 replaces a chat. There is no separate
+  Penpot "Diagnoses" page. The `Diagnosis Chat` page holds two overlapping copies of `Chat — 06`.

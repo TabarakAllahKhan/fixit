@@ -60,6 +60,10 @@ stored in the database, and it appears on Profile, Home and beside the user's ch
 the password signs this device out; other sessions end when their access token expires (up to 15
 minutes).
 
+**Password recovery** *(design approved 2026-12-08; backend only)*: the user receives a 6-digit code by email and
+enters it in the app with a new password. Responses never reveal whether an account exists. Contract and limits:
+`fixit-backend/CONTEXT.md` §5.1.
+
 ## 3. System architecture
 
 | Layer | Technology | Responsibility |
@@ -245,7 +249,7 @@ decision, not a repeat of the same confirmation challenge.
   non-hazard verdict. A purchase-only request for a restricted component gets
   a professional-only reply; asking for one does not itself set a technician
   verdict. Hazard rules are unchanged. Later phases are in
-  `CURRENT_STATUS.md` §11.
+  `CURRENT_STATUS.md` §6; review limits in `fixit-backend/CONTEXT.md` §14.4.
 - Phase B (accepted 2026-12-07): Gemini's prompt and the parts
   tool description state the same rules: serve a parts request instead of
   repeating troubleshooting, ask for a missing model, never present a suspected
@@ -283,7 +287,10 @@ decision, not a repeat of the same confirmation challenge.
   JSON context and metadata columns hold the new state. *Exception approved
   2026-11-29:* `20261129120000_remove_appliance_category` drops the appliance
   category enum and columns and re-keys `ErrorCode` uniquely on
-  (brand, code, modelScope, sourceId).
+  (brand, code, modelScope, sourceId). *Exception approved 2026-12-08:*
+  `20261208070401_add_password_reset_code` adds the `PasswordResetCode` table;
+  applied to `fixit-test` and `fixit-development-preserved` (8 applied, 0
+  pending on each).
 - No appliance category or fixed appliance-type list, and no mandatory
   free-text appliance type. Model-scope identifiers (`TOP_LOAD`,
   `FRONT_LOAD`, `FRENCH_DOOR_BOTTOM_FREEZER`) are appliance-agnostic and come
@@ -320,8 +327,9 @@ decision, not a repeat of the same confirmation challenge.
 | — | ↳ Profile + Change Password, device-only profile photo (also on Home and chat) | Penpot `Profile` page approved 2026-12-03; implemented, committed `14c0153` (pushed); lint/typecheck/tests pass; not device-verified |
 | — | ↳ Remaining screens: Diagnoses tab, diagnosis intake, scan, appliances follow-ups | Planned (each needs its own Penpot design + `approved`) |
 | — | ↳ Diagnosis chat redesign + voice-to-text dictation (`en-US`, review before Send, never auto-sends; `expo-speech-recognition`, needs a new development build) | Penpot `Diagnosis Chat` page approved 2026-12-03; implemented with the intake keyboard fix, committed `22643eb`; lint/typecheck/tests/Android export pass; intake keyboard fix user-verified on an Android phone, voice and chat layout not yet confirmed |
-| 3.3 | Appliance details + per-appliance diagnosis history (§12) | Plan and Penpot boards approved 2026-12-02. Implemented, committed `9a6bda4` (with Home Rev 3, pushed 2026-12-02): `GET /diagnosis` `applianceId` + `sort=updated`, Details, History, saved-appliance intake, `TECHNICIAN_REQUIRED` chat banner, Delete appliance. DB-free checks pass; emulator and `test:db` not run |
-| 3.4 | Diagnosis session deletion: authenticated `DELETE /diagnosis/:id` removes only the selected session and its conversation; the saved appliance and all other sessions stay. Frontend delete flow with confirmation (Penpot first) | Penpot `Delete — 01`–`12` approved 2026-12-07. Backend and frontend committed `0b9e9ad`, `281fa1c`; DB-free checks pass; not device-tested, `test:db` not run. Details in `CURRENT_STATUS.md` §10 |
+| 3.3 | Appliance details + per-appliance diagnosis history (§12) | Plan and Penpot boards approved 2026-12-02. Implemented, committed `9a6bda4` (with Home Rev 3, pushed 2026-12-02): `GET /diagnosis` `applianceId` + `sort=updated`, Details, History, saved-appliance intake, `TECHNICIAN_REQUIRED` chat banner, Delete appliance. DB-free checks pass; emulator not run. The `test:db` suite passed 72/72 on `fixit-test` (2026-12-08; not run against development), but has no test of this phase's `applianceId` filter or `sort=updated` |
+| 3.4 | Diagnosis session deletion: authenticated `DELETE /diagnosis/:id` removes only the selected session and its conversation; the saved appliance and all other sessions stay. Frontend delete flow with confirmation (Penpot first) | Penpot `Delete — 01`–`12` approved 2026-12-07. Backend and frontend committed `0b9e9ad`, `281fa1c`; DB-free checks pass; not device-tested. The `test:db` suite passed 72/72 on `fixit-test` (2026-12-08; not run against development), but has no test of session deletion. Details in `fixit-backend/CONTEXT.md` §14.2 |
+| — | Forgot Password: emailed 6-digit reset code (§2) | Design approved 2026-12-08. Backend and migration `20261208070401_add_password_reset_code` done, **uncommitted**; migration applied to `fixit-test` and `fixit-development-preserved`; password-reset tests in the 72/72 `test:db` run on `fixit-test`, none run against development. Pending: pre-production tasks (`fixit-backend/CONTEXT.md` §5.1), live email check, Penpot design, app screens |
 | 4 | Backend contract freeze, local HTTP verification, final backend checkpoint | Planned |
 | — | Release readiness: physical-device (Android + iOS) testing, iOS icon, auth/UI tests, `expo-doctor`, dependency advisories | Planned (no phase number assigned yet) |
 
