@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { app } from '../../src/app.js';
 import { resetRateLimits } from '../../src/middleware/rateLimit.js';
@@ -37,6 +37,24 @@ describe('HTTP app smoke tests', () => {
       success: false,
       error: { code: 'UNAUTHORIZED', message: 'Authentication required' },
     });
+  });
+
+  it.each([
+    ['a syntax error', '{"password": hunter2secret}'],
+    ['a long body', `{"email":"person@example.com","code":"123456","newPassword": hunter2secret}`],
+    ['a non-object body', '"hunter2secret"'],
+  ])('never logs request-body content for malformed JSON: %s', async (_label, body) => {
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const response = await request(app)
+      .post('/auth/reset-password')
+      .set('content-type', 'application/json')
+      .send(body);
+
+    expect(response.status).toBe(500);
+    expect(response.body.error.code).toBe('INTERNAL_ERROR');
+    expect(errorLog.mock.calls).toEqual([['Unhandled error: entity.parse.failed']]);
+    errorLog.mockRestore();
   });
 
   it('rate limits repeated unauthenticated auth requests', async () => {

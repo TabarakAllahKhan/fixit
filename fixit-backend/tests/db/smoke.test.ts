@@ -12,12 +12,29 @@ describe('fixit-test smoke checks (read-only)', () => {
     expect(rows[0]?.ok).toBe(true);
   });
 
-  it('has the seven finished migrations', async () => {
+  it('has the eight finished migrations', async () => {
     const rows = await prisma.$queryRaw<Array<{ count: number }>>`
       SELECT count(*)::int AS count FROM "_prisma_migrations"
       WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
     `;
-    expect(rows[0]?.count).toBe(7);
+    expect(rows[0]?.count).toBe(8);
+  });
+
+  it('has the PasswordResetCode lookup index and cascading user foreign key', async () => {
+    const indexes = await prisma.$queryRaw<Array<{ definition: string }>>`
+      SELECT indexdef AS definition FROM pg_indexes
+      WHERE tablename = 'PasswordResetCode' AND indexname = 'PasswordResetCode_userId_createdAt_idx'
+    `;
+    expect(indexes).toHaveLength(1);
+    expect(indexes[0]?.definition).toContain('("userId", "createdAt")');
+
+    const keys = await prisma.$queryRaw<Array<{ definition: string }>>`
+      SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint
+      WHERE conname = 'PasswordResetCode_userId_fkey'
+    `;
+    expect(keys).toHaveLength(1);
+    expect(keys[0]?.definition).toContain('REFERENCES "User"(id)');
+    expect(keys[0]?.definition).toContain('ON DELETE CASCADE');
   });
 
   it('has no appliance category columns or enum', async () => {
@@ -92,6 +109,7 @@ describe('fixit-test smoke checks (read-only)', () => {
     const rows = await prisma.$queryRaw<Array<{ name: string; count: number }>>`
       SELECT 'User' AS name, count(*)::int AS count FROM "User"
       UNION ALL SELECT 'RefreshToken', count(*)::int FROM "RefreshToken"
+      UNION ALL SELECT 'PasswordResetCode', count(*)::int FROM "PasswordResetCode"
       UNION ALL SELECT 'Appliance', count(*)::int FROM "Appliance"
       UNION ALL SELECT 'KnowledgeSource', count(*)::int FROM "KnowledgeSource"
       UNION ALL SELECT 'ErrorCode', count(*)::int FROM "ErrorCode"

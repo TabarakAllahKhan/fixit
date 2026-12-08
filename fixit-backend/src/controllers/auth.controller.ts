@@ -1,13 +1,44 @@
 import type { NextFunction, Request, Response } from 'express';
 import * as authService from '../services/auth.service.js';
+import * as passwordResetService from '../services/passwordReset.service.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 import { HttpError } from '../utils/httpError.js';
 import type {
   ChangePasswordInput,
+  ForgotPasswordInput,
   LoginInput,
   RefreshTokenInput,
   RegisterInput,
+  ResetPasswordInput,
 } from '../validators/auth.validator.js';
+
+export async function forgotPassword(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    await passwordResetService.requestPasswordReset(req.body as ForgotPasswordInput);
+    // Identical for every email, registered or not.
+    sendSuccess(res, { message: 'If an account exists for that email, we sent a code.' });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function resetPassword(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    await passwordResetService.resetPassword(req.body as ResetPasswordInput);
+    // No tokens: the user signs in with the new password.
+    sendSuccess(res, { message: 'Password reset. Please sign in.' });
+  } catch (error) {
+    next(error);
+  }
+}
 
 export async function register(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {

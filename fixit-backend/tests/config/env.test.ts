@@ -7,6 +7,14 @@ const baseEnv = {
   JWT_ACCESS_SECRET: 'x'.repeat(32),
 };
 
+// Settings every production configuration needs for password reset.
+const productionMail = {
+  PASSWORD_RESET_HMAC_SECRET: 'r'.repeat(32),
+  MAIL_PROVIDER: 'brevo',
+  BREVO_API_KEY: 'dummy-brevo-key',
+  BREVO_SENDER_EMAIL: 'sender@example.com',
+};
+
 function failingPaths(raw: Record<string, string | undefined>): string[] {
   const result = parseEnv(raw);
   expect(result.success).toBe(false);
@@ -223,6 +231,7 @@ describe('environment schema', () => {
       ...baseEnv,
       NODE_ENV: 'production',
       GOOGLE_API_KEY: 'production-key',
+      ...productionMail,
     });
 
     expect(result.success).toBe(true);
@@ -250,6 +259,7 @@ describe('environment schema', () => {
         ...baseEnv,
         NODE_ENV: 'production',
         GOOGLE_API_KEY: 'production-key',
+        ...productionMail,
         PARTS_PROVIDER: 'groq_browser',
       }).success,
     ).toBe(false);
@@ -258,6 +268,7 @@ describe('environment schema', () => {
         ...baseEnv,
         NODE_ENV: 'production',
         GOOGLE_API_KEY: 'production-key',
+        ...productionMail,
         PARTS_PROVIDER: 'groq_browser',
       }),
     ).toContain('GROQ_API_KEY');
@@ -266,6 +277,7 @@ describe('environment schema', () => {
         ...baseEnv,
         NODE_ENV: 'production',
         GOOGLE_API_KEY: 'production-key',
+        ...productionMail,
         GROQ_API_KEY: 'legacy-parts-key',
         PARTS_PROVIDER: 'groq_browser',
       }).success,
@@ -277,6 +289,7 @@ describe('environment schema', () => {
       ...baseEnv,
       NODE_ENV: 'production' as const,
       GOOGLE_API_KEY: 'production-key',
+      ...productionMail,
       RESEARCH_PROVIDER: 'groq_browser' as const,
     };
 
@@ -290,6 +303,7 @@ describe('environment schema', () => {
         ...baseEnv,
         NODE_ENV: 'production',
         GOOGLE_API_KEY: 'production-key',
+        ...productionMail,
         RATE_LIMIT_ENABLED: 'false',
       }),
     ).toContain('RATE_LIMIT_ENABLED');
@@ -301,6 +315,7 @@ describe('environment schema', () => {
         ...baseEnv,
         NODE_ENV: 'production',
         GOOGLE_API_KEY: 'production-key',
+        ...productionMail,
         ALLOW_UNREVIEWED_KNOWLEDGE: 'true',
       }),
     ).toContain('ALLOW_UNREVIEWED_KNOWLEDGE');
@@ -319,5 +334,60 @@ describe('environment schema', () => {
     expect(failingPaths({ ...baseEnv, ALLOW_UNREVIEWED_KNOWLEDGE: 'yes' })).toContain(
       'ALLOW_UNREVIEWED_KNOWLEDGE',
     );
+  });
+
+  it('applies password-reset and mail defaults', () => {
+    const result = parseEnv({ ...baseEnv, BREVO_SENDER_NAME: ' ' });
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+
+    expect(result.data).toMatchObject({
+      MAIL_PROVIDER: 'none',
+      MAIL_TIMEOUT_MS: 5_000,
+      BREVO_SENDER_NAME: 'Fixit',
+      PASSWORD_RESET_CODE_TTL_MINUTES: 15,
+      PASSWORD_RESET_MAX_ATTEMPTS: 5,
+      PASSWORD_RESET_RESEND_COOLDOWN_SECONDS: 60,
+      PASSWORD_RESET_MAX_PER_HOUR: 5,
+      PASSWORD_RESET_MIN_RESPONSE_MS: 1_500,
+    });
+    expect(result.data.PASSWORD_RESET_HMAC_SECRET).toBeUndefined();
+  });
+
+  it('requires a long reset secret that differs from the JWT secret', () => {
+    expect(failingPaths({ ...baseEnv, PASSWORD_RESET_HMAC_SECRET: 'short' })).toContain('PASSWORD_RESET_HMAC_SECRET');
+    expect(failingPaths({ ...baseEnv, PASSWORD_RESET_HMAC_SECRET: baseEnv.JWT_ACCESS_SECRET })).toContain(
+      'PASSWORD_RESET_HMAC_SECRET',
+    );
+    expect(parseEnv({ ...baseEnv, PASSWORD_RESET_HMAC_SECRET: '' }).success).toBe(true);
+  });
+
+  it('limits the mail timeout to 1,000-10,000 ms', () => {
+    for (const value of ['1000', '10000']) {
+      expect(parseEnv({ ...baseEnv, MAIL_TIMEOUT_MS: value }).success).toBe(true);
+    }
+    for (const value of ['999', '10001']) {
+      expect(failingPaths({ ...baseEnv, MAIL_TIMEOUT_MS: value })).toEqual(['MAIL_TIMEOUT_MS']);
+    }
+  });
+
+  it('requires the Brevo key and a valid sender whenever Brevo is selected', () => {
+    expect(failingPaths({ ...baseEnv, MAIL_PROVIDER: 'brevo' })).toEqual(
+      expect.arrayContaining(['BREVO_API_KEY', 'BREVO_SENDER_EMAIL']),
+    );
+    expect(failingPaths({ ...baseEnv, BREVO_SENDER_EMAIL: 'not-an-email' })).toContain('BREVO_SENDER_EMAIL');
+    expect(failingPaths({ ...baseEnv, MAIL_PROVIDER: 'smtp' })).toContain('MAIL_PROVIDER');
+  });
+
+  it('requires the reset secret and Brevo in production', () => {
+    const production = { ...baseEnv, NODE_ENV: 'production', GOOGLE_API_KEY: 'production-key' };
+
+    expect(failingPaths(production)).toEqual(
+      expect.arrayContaining(['PASSWORD_RESET_HMAC_SECRET', 'MAIL_PROVIDER']),
+    );
+    for (const provider of ['none', 'console']) {
+      expect(failingPaths({ ...production, ...productionMail, MAIL_PROVIDER: provider })).toEqual(['MAIL_PROVIDER']);
+    }
+    expect(parseEnv({ ...production, ...productionMail }).success).toBe(true);
   });
 });

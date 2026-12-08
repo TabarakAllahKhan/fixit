@@ -300,6 +300,22 @@ export const openApiSpec = {
           newPassword: { type: 'string', minLength: 8, maxLength: 72 },
         },
       },
+      ForgotPasswordRequest: {
+        type: 'object',
+        required: ['email'],
+        properties: {
+          email: { type: 'string', format: 'email', maxLength: 254 },
+        },
+      },
+      ResetPasswordRequest: {
+        type: 'object',
+        required: ['email', 'code', 'newPassword'],
+        properties: {
+          email: { type: 'string', format: 'email', maxLength: 254 },
+          code: { type: 'string', pattern: '^\\d{6}$', description: 'The 6-digit emailed code.' },
+          newPassword: { type: 'string', minLength: 8, maxLength: 72 },
+        },
+      },
       SessionStatus: {
         type: 'string',
         enum: ['OPEN', 'COMPLETED', 'ABANDONED'],
@@ -764,6 +780,18 @@ export const openApiSpec = {
             example: {
               success: false,
               error: { code: 'ORIGIN_NOT_ALLOWED', message: 'Origin is not allowed' },
+            },
+          },
+        },
+      },
+      PasswordResetUnavailable: {
+        description: 'Password reset is not configured on this server',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/ApiError' },
+            example: {
+              success: false,
+              error: { code: 'PASSWORD_RESET_UNAVAILABLE', message: 'Password reset is not available right now' },
             },
           },
         },
@@ -1448,6 +1476,93 @@ export const openApiSpec = {
           '400': { $ref: '#/components/responses/ValidationError' },
           '429': { $ref: '#/components/responses/RateLimited' },
           '500': { $ref: '#/components/responses/InternalError' },
+        },
+      },
+    },
+    '/auth/forgot-password': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Request a password reset code by email',
+        description:
+          'Always returns the same 200 reply, whether or not the account exists, a code was sent or delivery worked. A resend cooldown and an hourly per-account cap suppress the email without changing the reply. A new code supersedes earlier ones. Limited per IP and per email.',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ForgotPasswordRequest' } },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'Request accepted',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['success', 'data'],
+                  properties: {
+                    success: { type: 'boolean', enum: [true] },
+                    data: { $ref: '#/components/schemas/MessageData' },
+                  },
+                },
+                example: {
+                  success: true,
+                  data: { message: 'If an account exists for that email, we sent a code.' },
+                },
+              },
+            },
+          },
+          '400': { $ref: '#/components/responses/ValidationError' },
+          '429': { $ref: '#/components/responses/RateLimited' },
+          '500': { $ref: '#/components/responses/InternalError' },
+          '503': { $ref: '#/components/responses/PasswordResetUnavailable' },
+        },
+      },
+    },
+    '/auth/reset-password': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Set a new password with an emailed code',
+        description:
+          'The code is single-use, expires, and allows a limited number of attempts. Success revokes all refresh tokens; access tokens already issued stay valid until they expire. No tokens are returned.',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ResetPasswordRequest' } },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'Password reset; the user must sign in',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['success', 'data'],
+                  properties: {
+                    success: { type: 'boolean', enum: [true] },
+                    data: { $ref: '#/components/schemas/MessageData' },
+                  },
+                },
+                example: { success: true, data: { message: 'Password reset. Please sign in.' } },
+              },
+            },
+          },
+          '400': {
+            description:
+              'VALIDATION_ERROR, or one INVALID_RESET_CODE for an unknown email or a wrong, expired, used or locked code',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/ApiError' },
+                example: {
+                  success: false,
+                  error: { code: 'INVALID_RESET_CODE', message: 'The code is invalid or has expired' },
+                },
+              },
+            },
+          },
+          '429': { $ref: '#/components/responses/RateLimited' },
+          '500': { $ref: '#/components/responses/InternalError' },
+          '503': { $ref: '#/components/responses/PasswordResetUnavailable' },
         },
       },
     },

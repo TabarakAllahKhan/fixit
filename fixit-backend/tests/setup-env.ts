@@ -10,6 +10,18 @@ if (process.env.NODE_ENV === 'production') {
 
 process.env.NODE_ENV = 'test';
 
+// Application modules import `dotenv/config`. Point it at a file that does not
+// exist so no test process ever reads a developer's real .env (which may hold a
+// live mail credential).
+process.env.DOTENV_CONFIG_PATH = 'tests/.env.none';
+
+// Mail and password reset start unconfigured; suites set their own dummy values.
+process.env.MAIL_PROVIDER = 'none';
+delete process.env.BREVO_API_KEY;
+delete process.env.BREVO_SENDER_EMAIL;
+delete process.env.BREVO_SENDER_NAME;
+delete process.env.PASSWORD_RESET_HMAC_SECRET;
+
 // Dummy values only. These point at a non-existent local database and fake
 // provider keys so no test can reach a real service by accident.
 process.env.DATABASE_URL = 'postgresql://test:test@127.0.0.1:5432/fixit_test?sslmode=disable';

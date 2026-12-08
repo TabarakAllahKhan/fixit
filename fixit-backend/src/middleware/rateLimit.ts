@@ -27,6 +27,9 @@ export function resetRateLimits(): void {
 export function rateLimit(options: {
   name: string;
   max: number;
+  // Fixed window, starting at a key's first request. Rejected requests do not
+  // extend it. Defaults to RATE_LIMIT_WINDOW_MS.
+  windowMs?: number;
   key?: (req: Request) => string;
 }): RequestHandler {
   return (req, res, next) => {
@@ -41,7 +44,7 @@ export function rateLimit(options: {
     const current = buckets.get(key);
     // if there is no current bucket or the current bucket has expired then create a new bucket
     if (!current || current.resetAt <= now) {
-      buckets.set(key, { count: 1, resetAt: now + env.RATE_LIMIT_WINDOW_MS });
+      buckets.set(key, { count: 1, resetAt: now + (options.windowMs ?? env.RATE_LIMIT_WINDOW_MS) });
       res.setHeader('RateLimit-Limit', String(options.max));
       res.setHeader('RateLimit-Remaining', String(options.max - 1));
       next();

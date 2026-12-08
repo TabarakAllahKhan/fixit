@@ -8,15 +8,32 @@ datasource db {
 }
 
 model User {
-  id                String             @id @default(uuid(7)) @db.Uuid // @db.Uuid stores this as a native PostgreSQL UUID
-  email             String             @unique // Normalised to lowercase before it reaches the database
-  username          String             @unique // Normalised to lowercase before it reaches the database
-  passwordHash      String // bcrypt hash only; the plaintext password is never stored
-  appliances        Appliance[]
-  diagnosisSessions DiagnosisSession[]
-  refreshTokens     RefreshToken[]
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @updatedAt
+  id                 String              @id @default(uuid(7)) @db.Uuid // @db.Uuid stores this as a native PostgreSQL UUID
+  email              String              @unique // Normalised to lowercase before it reaches the database
+  username           String              @unique // Normalised to lowercase before it reaches the database
+  passwordHash       String              // bcrypt hash only; the plaintext password is never stored
+  appliances         Appliance[]
+  diagnosisSessions  DiagnosisSession[]
+  refreshTokens      RefreshToken[]
+  passwordResetCodes PasswordResetCode[]
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+}
+
+// Emailed password-reset codes. Only an HMAC of the code is stored. `usedAt`
+// marks a code that succeeded or was superseded by a newer one; superseded rows
+// are kept because the hourly per-account cap counts them.
+model PasswordResetCode {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  userId    String    @db.Uuid
+  codeHash  String
+  expiresAt DateTime
+  attempts  Int       @default(0)
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, createdAt])
 }
 
 // Opaque refresh tokens are stored as SHA-256 hashes so a database leak cannot

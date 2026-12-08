@@ -22,8 +22,14 @@ export function errorHandler(
     return;
   }
 
-  // The real details go to the server log only.
-  console.error('Unhandled error:', error instanceof Error ? (error.stack ?? error.message) : error);
+  // The real details go to the server log only. The exception: body-parser's
+  // JSON errors quote the request body (passwords, reset codes) in their message
+  // and stack, so only the type is logged.
+  if ((error as { type?: unknown } | null)?.type === 'entity.parse.failed') {
+    console.error('Unhandled error: entity.parse.failed');
+  } else {
+    console.error('Unhandled error:', error instanceof Error ? (error.stack ?? error.message) : error);
+  }
 
   sendError(res, 500, 'INTERNAL_ERROR', 'Something went wrong');
 }

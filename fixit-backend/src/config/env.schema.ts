@@ -129,9 +129,65 @@ export const envSchema = z
 
     // Development-only access to UNREVIEWED knowledge. Rejected in production.
     ALLOW_UNREVIEWED_KNOWLEDGE: booleanFromEnv,
+
+    // Password reset. Without the secret both reset endpoints return 503.
+    // Required in production; never shares the access-token signing key.
+    PASSWORD_RESET_HMAC_SECRET: z.preprocess(
+      (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+      z.string().min(32, 'PASSWORD_RESET_HMAC_SECRET must be at least 32 characters').optional(),
+    ),
+    PASSWORD_RESET_CODE_TTL_MINUTES: z.coerce.number().int().min(1).max(60).default(15),
+    PASSWORD_RESET_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(5),
+    PASSWORD_RESET_RESEND_COOLDOWN_SECONDS: z.coerce.number().int().min(1).max(3_600).default(60),
+    PASSWORD_RESET_MAX_PER_HOUR: z.coerce.number().int().min(1).max(20).default(5),
+    // Floor for every forgot-password reply, so timing does not reveal accounts.
+    PASSWORD_RESET_MIN_RESPONSE_MS: z.coerce.number().int().min(0).max(10_000).default(1_500),
+
+    // Transactional email. "console" prints the code in development only.
+    MAIL_PROVIDER: z.enum(['none', 'console', 'brevo']).default('none'),
+    MAIL_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(10_000).default(5_000),
+    // Backend-only credential. Never log this value.
+    BREVO_API_KEY: optionalTrimmedString,
+    BREVO_SENDER_EMAIL: z.preprocess(
+      (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+      z.string().trim().pipe(z.email('BREVO_SENDER_EMAIL must be an email address')).optional(),
+    ),
+    BREVO_SENDER_NAME: optionalTrimmedString.transform((value) => value ?? 'Fixit'),
   })
   .superRefine((value, ctx) => {
+    if (value.PASSWORD_RESET_HMAC_SECRET && value.PASSWORD_RESET_HMAC_SECRET === value.JWT_ACCESS_SECRET) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PASSWORD_RESET_HMAC_SECRET'],
+        message: 'PASSWORD_RESET_HMAC_SECRET must differ from JWT_ACCESS_SECRET',
+      });
+    }
+
+    if (value.MAIL_PROVIDER === 'brevo') {
+      for (const name of ['BREVO_API_KEY', 'BREVO_SENDER_EMAIL'] as const) {
+        if (!value[name]) {
+          ctx.addIssue({ code: 'custom', path: [name], message: `${name} is required when MAIL_PROVIDER=brevo` });
+        }
+      }
+    }
+
     if (value.NODE_ENV !== 'production') return;
+
+    if (!value.PASSWORD_RESET_HMAC_SECRET) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PASSWORD_RESET_HMAC_SECRET'],
+        message: 'PASSWORD_RESET_HMAC_SECRET is required in production',
+      });
+    }
+
+    if (value.MAIL_PROVIDER !== 'brevo') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['MAIL_PROVIDER'],
+        message: 'MAIL_PROVIDER must be "brevo" in production',
+      });
+    }
 
     if (!value.GOOGLE_API_KEY) {
       ctx.addIssue({
