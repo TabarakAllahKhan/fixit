@@ -175,8 +175,11 @@ error handling and navigation. When you apply an approved design to an existing 
 
 - **Never stage, commit, push, amend, reset, revert, stash or discard without explicit user
   approval.** Stage explicit paths only (never `git add .` / `-A`). Push only when asked.
-- Preserve unrelated local changes: `.claude/settings.json`, the placeholder `package` and web
-  `bundler` in `app.json`, and `flow-docs/` in `fixit-backend/.gitignore`.
+- Preserve unrelated local changes: `.claude/settings.json` has local changes that are deliberately
+  not committed. Never stage, overwrite or revert it.
+- The placeholder Android `package` (`com.anonymous.fixit`) and web `bundler` in `app.json`, and the
+  `flow-docs/` line in `fixit-backend/.gitignore`, are committed. Do not change them without approval
+  (the package ID must be decided before a QA build is distributed).
 - Never read real `.env` files (`.env.example` is fine). Never print secrets or full DB URLs.
 - The development Neon DB is **production-bound**. Never run migrations, seeds, `npm run test:db`,
   destructive SQL or live provider calls without separate explicit approval.
