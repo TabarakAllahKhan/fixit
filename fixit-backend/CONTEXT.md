@@ -230,23 +230,51 @@ backend owns the whole code lifecycle (`services/passwordReset.service.ts`).
 user's reset for up to an hour. A reset that fails after spending the fifth attempt (for example a 500) leaves the code
 locked, so a new one is needed. Concurrency limits of the tests are below.
 
+**Auth concurrency hardening (implemented and verified 2026-12-09; uncommitted).** Every path that touches a user's
+password or tokens locks the user row first and the dependent rows after, under READ COMMITTED (a test asserts the
+isolation level, because the lock-then-re-read design relies on it):
+- `changePassword` takes `FOR NO KEY UPDATE` on the user row and re-reads the hash. The bcrypt check runs outside the
+  transaction, so if the hash changed since, it rejects with 401 `INVALID_CREDENTIALS` (a deleted account gives 401
+  `UNAUTHORIZED`). In the same transaction it marks the user's unused reset codes used (`usedAt`, earlier values kept,
+  other users untouched) and revokes the refresh tokens. Deploy only where the `PasswordResetCode` table exists.
+- `applyReset` is unchanged apart from a comment: a reset that verified its code before a password change fails at the
+  code claim, because the change used up every unused code under the same user lock.
+- `login` re-checks the hash under `FOR SHARE` on the user row before creating its token, so a change or reset that
+  committed while bcrypt ran cannot leave a surviving token. A change waits for an in-flight login and then revokes
+  the token it issued.
+- `refresh` takes `FOR SHARE` first in its rotation transaction: either the revocation commits first and the rotation
+  matches nothing (no successor), or the rotation commits first and the revocation sees the successor. The conditional
+  rotation (one winner per token) is kept.
+- `FOR SHARE` locks do not conflict with each other, so simultaneous logins and rotations do not wait for each other.
+- Not changed: access tokens stay valid up to `ACCESS_TOKEN_TTL_SECONDS` (accepted earlier).
+
 **Before production (none implemented; each needs approval):**
-1. **Change-password must invalidate unused codes.** Today an unused code stays valid until it expires. Add, inside
-   the `changePassword` transaction, an `updateMany` setting `usedAt` on the user's unused codes. Deploy it only where
-   the migration is applied: without the table every password change would fail.
-2. **Refresh/revocation race** (reset and change-password): a rotation overlapping the revocation can leave its
-   successor token alive.
-3. **Login/revocation race:** a login still verifying the old password when the change commits can create a token
-   afterwards. Items 2 and 3 are reasoned from code, not reproduced; they change existing auth and need DB tests.
-4. **Render trust proxy:** the app sets no `trust proxy`, so behind the proxy all clients likely share each IP bucket
+1. **Render trust proxy:** the app sets no `trust proxy`, so behind the proxy all clients likely share each IP bucket
    (5 forgot-password requests per minute in total). Verify Render's hop count, then configure; trusting too many hops
    lets clients spoof their IP. Unverified.
 
 **Test evidence (2026-12-08):** DB-free `npm test` 2,288/2,288, `typecheck` and `typecheck:test` passed.
 `npm run test:db` on `fixit-test` 91/91 in 6 files. No database tests were run against development, agents made no
 Brevo call and `build` was not run on this work. App: Vitest 186/186, `tsc`, `expo lint` and Android export passed.
-**Device (user-reported, physical device, 2026-12-08):** all cases tested and working, including console and real-email
-codes; individual results were not listed and iOS was not mentioned.
+**Device, console mode (user-reported, physical Android device, 2026-12-08):** the reset flow worked end to end with
+`MAIL_PROVIDER=console` (code read from the backend terminal); individual results were not listed and iOS was not tested.
+
+**Auth concurrency evidence (2026-12-09):**
+- DB-free (user-reported): focused service tests (`tests/services/auth.concurrency.service.test.ts`) 16/16,
+  `npm test` 2,304/2,304, `typecheck`, `typecheck:test` and `build` passed. Independent Opus review (user-reported):
+  no critical or blocking issues.
+- `tests/db/auth-concurrency.integration.test.ts` (helpers in `tests/db/concurrency-helpers.ts`) covers: transaction
+  isolation; change vs change; change vs reset codes (including a resend holding the user row); login vs change;
+  refresh vs change; login and refresh vs reset; change vs reset. Cases force each interleaving and confirm the lock
+  wait. **Control cases** that skip the re-read or the user lock show the stale change overwriting the newer password,
+  a login surviving the change, and a successor token surviving, so the old defects were reproduced, not only reasoned.
+- On `fixit-test` only: the two concurrency files together 44/44 in 287 s (run by the user), then the **full
+  `npm run test:db` 116/116 in 7 files, 0 failed, none skipped, 458.65 s** (one run by an agent). The runner's
+  guards were unchanged (`.env.test` only, two-host allowlist, development hosts denied, serial files). Output was
+  totals only, so per-file counts and cleanup were not itemised. One deadlock was logged during the run; its source was not
+  independently verified.
+  Nothing ran against development or any provider.
+- Still untested: heavier contention than the tests use, and the margin against Prisma's transaction timeouts.
 
 **Real PostgreSQL tests** (`tests/db/password-reset.integration.test.ts`, mailer mocked): the `FOR NO KEY UPDATE` row
 lock, concurrent issuing, the conditional attempt and single-use updates under concurrency, rollback and cascade delete.
@@ -258,9 +286,13 @@ resend, replaced codes, single consumption. Most force an interleaving and confi
 aborted), so the old defect is real. No lock-wait timeout appeared with up to eight queued requests; the margin against
 Prisma's default transaction timeouts was not measured, and heavier contention is untested.
 
-**Brevo live check:** the user set it up and received a real code email (2026-12-08). Render is not configured or checked.
+**Brevo real delivery (verified, user-tested 2026-12-08):** with `MAIL_PROVIDER=brevo` on the local backend, the user
+requested a reset and received the real password-reset code email through Brevo. This is the only live Brevo check;
+agents made no Brevo call. All automated tests above (DB-free, HTTP, PostgreSQL and concurrency) **mock the mailer**
+and do not prove delivery. Not recorded: inbox versus spam placement, and a send to a recipient other than the
+developer. Render is not configured or checked.
 
-**Brevo (documented limits; only a send and receipt have been observed):** 300 emails per day on the free tier, and the account may need
+**Brevo (documented limits; one real send and receipt observed):** 300 emails per day on the free tier, and the account may need
 approval. Confirm a single Gmail sender can be verified without a domain. An unauthenticated free-mail sender fails
 DMARC alignment and may be rewritten or land in spam; never use a `p=reject` sender (Yahoo, AOL). A domain with SPF,
 DKIM and DMARC fixes this later by env change only. Sign-up never verifies email ownership, so a mistyped email
@@ -453,7 +485,22 @@ npx prisma validate | generate        # migrate/deploy only with explicit approv
 ```
 
 Mobile clients must reach the API at `http://<LAN-IP>:3000` (`EXPO_PUBLIC_API_URL`), not
-`localhost`.
+`localhost`. On the Android emulator, `adb reverse tcp:3000 tcp:3000` with
+`EXPO_PUBLIC_API_URL=http://127.0.0.1:3000` also works.
+
+**Hosted API (Render) from the Expo app:**
+- `src/lib/api.ts` reads `process.env.EXPO_PUBLIC_API_URL` (trimmed, trailing `/` removed). Expo
+  inlines `EXPO_PUBLIC_*` values into the JS bundle **at build time**, so a built APK keeps the URL
+  it was built with; changing it means a new build.
+- EAS cloud builds do **not** use the developer's local `.env`: it is gitignored and not uploaded.
+  The value must come from the EAS environment for that profile (EAS environment variables or the
+  profile's `env` in `eas.json`).
+- The QA build's EAS environment must set `EXPO_PUBLIC_API_URL` to the Render service's **HTTPS**
+  root URL (no path, no trailing slash needed). Never put backend secrets in `EXPO_PUBLIC_*`
+  variables: they are readable in the app bundle.
+- Native clients send no `Origin`, so CORS does not block the app; `CORS_ALLOWED_ORIGINS` only
+  matters for browsers.
+- Status of the Render QA deployment and EAS QA build: `CURRENT_STATUS.md` §3.
 
 ## 11. Conventions
 
@@ -553,6 +600,7 @@ Dated records. Current state is in the root `CURRENT_STATUS.md`.
 | 2026-12-08 | Password reset phase 1 and its migration (`6bd199d`) | DB-free 2,247/2,247; `test:db` 72/72 in 5 files on `fixit-test`, one run; none against development |
 | 2026-12-08 | Password reset phase 2: verify endpoint, reset/resend deadlock fix, concurrency tests (uncommitted at this date) | DB-free 2,288/2,288; `test:db` 91/91 in 6 files on `fixit-test` (§5.1) |
 | 2026-12-08 | Forgot Password app screens (uncommitted at this date) | Vitest 186/186, `tsc`, lint, Android export; user-reported device test of all cases |
+| 2026-12-09 | Auth concurrency hardening: change-password lock, re-read and code invalidation; login and refresh `FOR SHARE` (uncommitted) | focused 16/16; DB-free 2,304/2,304; build passed; `test:db` 116/116 in 7 files on `fixit-test` (§5.1) |
 
 ### 14.2 Diagnosis session deletion (2026-12-07)
 

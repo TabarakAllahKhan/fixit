@@ -251,7 +251,7 @@ decision, not a repeat of the same confirmation challenge.
   non-hazard verdict. A purchase-only request for a restricted component gets
   a professional-only reply; asking for one does not itself set a technician
   verdict. Hazard rules are unchanged. Later phases are in
-  `CURRENT_STATUS.md` §6; review limits in `fixit-backend/CONTEXT.md` §14.4.
+  `CURRENT_STATUS.md` §9 and §10; review limits in `fixit-backend/CONTEXT.md` §14.4.
 - Phase B (accepted 2026-12-07): Gemini's prompt and the parts
   tool description state the same rules: serve a parts request instead of
   repeating troubleshooting, ask for a missing model, never present a suspected
@@ -333,12 +333,13 @@ decision, not a repeat of the same confirmation challenge.
 | 3.4 | Diagnosis session deletion: authenticated `DELETE /diagnosis/:id` removes only the selected session and its conversation; the saved appliance and all other sessions stay. Frontend delete flow with confirmation (Penpot first) | Penpot `Delete — 01`–`12` approved 2026-12-07. Backend and frontend committed `0b9e9ad`, `281fa1c`; DB-free checks pass; not device-tested. The `test:db` suite passed 72/72 on `fixit-test` (2026-12-08; not run against development), but has no test of session deletion. Details in `fixit-backend/CONTEXT.md` §14.2 |
 | — | Forgot Password: emailed 6-digit reset code (§2) | **Backend and app implemented and user-tested on a device.** Sub-steps below |
 | — | ↳ 1. Backend: request and reset endpoints, mail service, migration `20261208070401_add_password_reset_code` | Done, committed `6bd199d`; migration applied to `fixit-test` and `fixit-development-preserved` |
-| — | ↳ 2. Backend: `POST /auth/verify-reset-code`, reset/resend deadlock fix, PostgreSQL concurrency tests | Implemented and verified 2026-12-08 (DB-free 2,288/2,288; `test:db` 91/91 on `fixit-test`); commit state in `CURRENT_STATUS.md` |
+| — | ↳ 2. Backend: `POST /auth/verify-reset-code`, reset/resend deadlock fix, PostgreSQL concurrency tests | Implemented and verified 2026-12-08 (DB-free 2,288/2,288; `test:db` 91/91 on `fixit-test`); committed `7654bc6` (not yet pushed) |
 | — | ↳ 3. Penpot design: `Auth` page, `Forgot — 01`–`05` | Approved 2026-12-08 |
-| — | ↳ 4. App: API calls, form hook, screens, "Forgot password?" link, device test | Implemented 2026-12-08; Vitest, typecheck, lint and Android export pass. User-reported 2026-12-08: all cases work on a physical device (`CURRENT_STATUS.md` §3); iOS not mentioned |
-| — | ↳ Before production: change-password invalidates unused codes, auth revocation races, Render env and proxy review, email deliverability | Not started (a real email was received, user-reported 2026-12-08); each needs approval (`fixit-backend/CONTEXT.md` §5.1) |
+| — | ↳ 4. App: API calls, form hook, screens, "Forgot password?" link, device test | Implemented 2026-12-08, committed `7654bc6` (not yet pushed); Vitest, typecheck, lint and Android export pass. Console-mode reset flow user-tested on a physical Android device (`CURRENT_STATUS.md` §4); iOS not tested |
+| — | ↳ 5. Backend: auth concurrency hardening: change-password invalidates unused reset codes and re-reads the hash under the user lock; login and refresh take `FOR SHARE` on the user row | Implemented and verified 2026-12-09, **uncommitted** (DB-free 2,304/2,304, build passed, Opus review without blockers; `test:db` 116/116 in 7 files on `fixit-test`, none against development; `fixit-backend/CONTEXT.md` §5.1) |
+| — | ↳ Before production: Render env and `trust proxy` review, email deliverability | Not started. Real Brevo delivery verified (user-tested 2026-12-08); spam placement and a send to another recipient not recorded; each needs approval (`fixit-backend/CONTEXT.md` §5.1) |
 | 4 | Backend contract freeze, local HTTP verification, final backend checkpoint | Planned |
-| — | Release readiness: physical-device (Android + iOS) testing, iOS icon, auth/UI tests, `expo-doctor`, dependency advisories | Planned (no phase number assigned yet) |
+| — | Release readiness: Render QA deployment (Neon `fixit-development-preserved`), standalone EAS QA APK, physical-device (Android + iOS) testing, iOS icon, auth/UI tests, dependency advisories | In progress (no phase number assigned yet). `expo-doctor` 20/20 and an Android device check passed after Expo SDK 58.1.2 (`2986a61`, 2026-12-09). Render QA and the EAS QA APK are pending (`CURRENT_STATUS.md` §3) |
 
 Current progress, checkpoint state and known limitations: `CURRENT_STATUS.md`.
 
