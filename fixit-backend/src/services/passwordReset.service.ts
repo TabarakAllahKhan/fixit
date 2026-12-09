@@ -166,7 +166,10 @@ async function applyReset(input: ResetPasswordInput, secret: string): Promise<vo
   const passwordHash = await hashPassword(input.newPassword);
 
   // Same shape as changePassword: the password and the session revocation
-  // succeed together. Claiming the code is the single-use gate.
+  // succeed together. Claiming the code is the single-use gate. The hash above
+  // was computed outside this transaction, so a password change in between is
+  // caught only because changePassword uses up every unused code under this same
+  // user lock: that makes the claim below fail instead of overwriting the change.
   await prisma.$transaction(async (tx) => {
     // Same lock order as issueCode (user row, then code rows), so a reset and a
     // resend for one account cannot deadlock.

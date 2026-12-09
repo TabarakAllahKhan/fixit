@@ -2,7 +2,8 @@
 // Most cases force one interleaving: a real transaction is paused part-way and
 // PostgreSQL is asked whether the other request is waiting on a lock. The
 // "fired together" cases leave the order to chance.
-import { PrismaPg } from '@prisma/adapter-pg';
+// The interleaving helpers live in ./concurrency-helpers.ts, shared with the auth
+// concurrency tests.
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -32,8 +33,19 @@ vi.mock('../../src/services/password.service.js', async (importOriginal) => {
 import { app } from '../../src/app.js';
 import { env } from '../../src/config/env.js';
 import { prisma } from '../../src/config/prisma.js';
-import { PrismaClient } from '../../src/generated/prisma/client.js';
 import { verifyPassword } from '../../src/services/password.service.js';
+import {
+  assertTestDatabaseSentinel,
+  disconnectObserver,
+  gate,
+  interceptNextTransaction,
+  observer,
+  outcomeOf,
+  pauseAfterLock,
+  releaseAllGatesAndSettle,
+  track,
+  waitForLockWaiters,
+} from './concurrency-helpers.js';
 import { createTestUser, deleteTestUsers, disconnectTestPrisma, type TestUser } from './helpers.js';
 
 const SECRET = 'db-test-only-reset-secret-at-least-32-characters';
@@ -41,25 +53,11 @@ const NEW_PASSWORD = 'DbTest-new-password-2';
 const originalEnv = { ...env };
 const createdUserIds: string[] = [];
 
-// A second client holds locks and watches pg_stat_activity, so doing that never
-// takes a connection from the application's pool. DATABASE_URL has already
-// passed the fixit-test guard in setup-db-env.ts.
-const observer = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL!, max: 3 }),
-});
-
 // Anything the server logs during a test: a 500, or a resend whose transaction
 // failed (it still answers 200).
 let logged: string[] = [];
-let gates: Array<() => void> = [];
-let started: Array<Promise<unknown>> = [];
 
-beforeAll(async () => {
-  const [sentinel] = await observer.$queryRaw<Array<{ count: number }>>`
-    SELECT count(*)::int AS count FROM "_fixit_test_sentinel" WHERE marker = 'fixit-test-phase4a'
-  `;
-  if (sentinel?.count !== 1) throw new Error('Refusing to write: fixit-test sentinel not found');
-});
+beforeAll(assertTestDatabaseSentinel);
 
 beforeEach(async () => {
   Object.assign(env, originalEnv, {
@@ -85,9 +83,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  // A failed assertion must not leave a transaction paused.
-  for (const release of gates.splice(0)) release();
-  await Promise.allSettled(started.splice(0));
+  await releaseAllGatesAndSettle();
   hashing.pause = undefined;
   vi.restoreAllMocks();
   Object.assign(env, originalEnv);
@@ -95,7 +91,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  await disconnectTestPrisma(observer);
+  await disconnectObserver();
   await disconnectTestPrisma();
 });
 
@@ -104,8 +100,7 @@ afterAll(async () => {
 // supertest sends only when subscribed to; `then` starts the request now.
 function post(path: string, body: object) {
   const response = request(app).post(`/auth/${path}`).send(body).then((result) => result);
-  started.push(response);
-  return response;
+  return track(response);
 }
 
 const verify = (user: TestUser, code: string) => post('verify-reset-code', { email: user.email, code });
@@ -114,8 +109,7 @@ const reset = (user: TestUser, code: string, newPassword = NEW_PASSWORD) =>
 const resend = (user: TestUser) => post('forgot-password', { email: user.email });
 
 type Reply = Awaited<ReturnType<typeof post>>;
-const outcome = (reply: Reply) =>
-  reply.status === 200 ? '200' : `${reply.status} ${(reply.body as { error?: { code?: string } }).error?.code}`;
+const outcome = (reply: Reply) => outcomeOf(reply);
 const INVALID = '400 INVALID_RESET_CODE';
 
 // --- fixtures and state -------------------------------------------------------
@@ -171,15 +165,6 @@ const RESET_DONE = { changed: true, activeTokens: 0 };
 
 // --- interleaving -------------------------------------------------------------
 
-function gate() {
-  let release!: () => void;
-  let arrive!: () => void;
-  const released = new Promise<void>((resolve) => (release = resolve));
-  const reached = new Promise<void>((resolve) => (arrive = resolve));
-  gates.push(release);
-  return { reached, released, arrive, release };
-}
-
 // Holds the next `count` resets between their code check and final transaction.
 function holdResets(count = 1) {
   const held = gate();
@@ -190,62 +175,6 @@ function holdResets(count = 1) {
     return held.released;
   };
   return held;
-}
-
-// Runs the next interactive transaction for real, optionally pausing before one
-// of its statements, or skipping its raw lock statement. Records what PostgreSQL
-// rejects inside it.
-function interceptNextTransaction(options: { pauseBefore?: string; skipRawQueries?: boolean }) {
-  const held = gate();
-  const errors: string[] = [];
-  const realTransaction = prisma.$transaction.bind(prisma) as (
-    callback: (tx: object) => Promise<unknown>,
-  ) => Promise<unknown>;
-
-  const wrap = (name: string, call: (...args: unknown[]) => unknown) => async (...args: unknown[]) => {
-    if (name === '$queryRaw' && options.skipRawQueries) return [];
-    if (name === options.pauseBefore) {
-      held.arrive();
-      await held.released;
-    }
-    try {
-      return await call(...args);
-    } catch (error) {
-      const { name: kind, code, message } = error as { name: string; code?: string; message: string };
-      errors.push(`${kind} ${code ?? ''}${/deadlock|40P01/i.test(message) ? ' deadlock' : ''}`);
-      throw error;
-    }
-  };
-
-  const proxy = (target: object, prefix: string): object =>
-    new Proxy(target, {
-      get(object, property) {
-        const value = Reflect.get(object, property) as unknown;
-        const name = `${prefix}${String(property)}`;
-        if (typeof value === 'function') return wrap(name, value.bind(object));
-        return value && typeof value === 'object' ? proxy(value, `${name}.`) : value;
-      },
-    });
-
-  vi.spyOn(prisma, '$transaction').mockImplementationOnce(((callback: (tx: object) => Promise<unknown>) =>
-    realTransaction((tx) => callback(proxy(tx, '')))) as never);
-
-  return { reached: held.reached, release: held.release, errors };
-}
-
-// Asks PostgreSQL which statements are waiting on a lock, until `count` match.
-async function waitForLockWaiters(fragments: string[], count = 1): Promise<void> {
-  await vi.waitFor(
-    async () => {
-      const rows = await observer.$queryRaw<Array<{ query: string }>>`
-        SELECT query FROM pg_stat_activity
-        WHERE datname = current_database() AND wait_event_type = 'Lock'
-      `;
-      const matching = rows.filter((row) => fragments.every((fragment) => row.query.includes(fragment)));
-      expect(matching.length).toBeGreaterThanOrEqual(count);
-    },
-    { timeout: 4_000, interval: 50 },
-  );
 }
 
 // Holds one code row from outside the application until `release` is called.
@@ -259,7 +188,7 @@ async function holdCodeRow(codeId: string) {
     },
     { timeout: 15_000 },
   );
-  started.push(done);
+  track(done);
   await held.reached;
   return { release: held.release, done };
 }
@@ -397,34 +326,6 @@ describe('3. verification racing reset', () => {
     expect(logged).toEqual([]);
   });
 });
-
-// Pauses the next transaction immediately after its raw lock statement returns.
-function pauseAfterLock() {
-  const held = gate();
-  const realTransaction = prisma.$transaction.bind(prisma) as (
-    callback: (tx: object) => Promise<unknown>,
-  ) => Promise<unknown>;
-
-  vi.spyOn(prisma, '$transaction').mockImplementationOnce(((callback: (tx: object) => Promise<unknown>) =>
-    realTransaction((tx) =>
-      callback(
-        new Proxy(tx, {
-          get(client, property) {
-            const value = Reflect.get(client, property) as unknown;
-            if (property !== '$queryRaw') return value;
-            return async (...args: unknown[]) => {
-              const result = await (value as (...input: unknown[]) => Promise<unknown>).apply(client, args);
-              held.arrive();
-              await held.released;
-              return result;
-            };
-          },
-        }),
-      ),
-    )) as never);
-
-  return held;
-}
 
 describe('4. verification racing resend', () => {
   it.each([

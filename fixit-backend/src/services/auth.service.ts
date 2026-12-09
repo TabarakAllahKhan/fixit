@@ -180,13 +180,29 @@ export async function login(input: LoginInput): Promise<AuthResult> {
   const refreshToken = generateRefreshToken();
   const tokenFamilyId = generateTokenFamilyId();
 
-  await prisma.refreshToken.create({
-    data: {
-      userId: user.id,
-      familyId: tokenFamilyId,
-      tokenHash: hashRefreshToken(refreshToken),
-      expiresAt: getRefreshTokenExpiry(),
-    },
+  // bcrypt ran above, outside any transaction. A password change or reset can
+  // commit while it ran, and its token revocation would then miss the token
+  // created here. FOR SHARE waits for an in-flight change (which holds FOR NO KEY
+  // UPDATE) and blocks a new one until this commits; concurrent logins do not
+  // block each other. Under READ COMMITTED the re-read below sees the committed
+  // hash. Lock order: user row first, then refresh tokens.
+  await prisma.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<Array<{ passwordHash: string }>>`
+      SELECT "passwordHash" FROM "User" WHERE "id" = ${user.id}::uuid FOR SHARE
+    `;
+
+    if (locked.length !== 1 || locked[0]!.passwordHash !== user.passwordHash) {
+      throw new HttpError(401, 'INVALID_CREDENTIALS', 'Email/username or password is incorrect');
+    }
+
+    await tx.refreshToken.create({
+      data: {
+        userId: user.id,
+        familyId: tokenFamilyId,
+        tokenHash: hashRefreshToken(refreshToken),
+        expiresAt: getRefreshTokenExpiry(),
+      },
+    });
   });
 
   return {
@@ -240,6 +256,13 @@ export async function refresh(rawRefreshToken: string): Promise<AuthTokens> {
   // flip revokedAt from NULL to a timestamp and create the successor. A loser
   // waits for the winner's row lock, then gets count 0.
   const rotated = await prisma.$transaction(async (tx) => {
+    // Password change and reset hold FOR NO KEY UPDATE on the user row while they
+    // revoke every token. Taking FOR SHARE first makes rotation and revocation
+    // strictly ordered: either the revocation commits first and the update below
+    // matches nothing, or this commits first and the revocation sees the successor.
+    // Concurrent rotations share the lock. Lock order: user row, then tokens.
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${stored.userId}::uuid FOR SHARE`;
+
     const revoked = await tx.refreshToken.updateMany({
       where: {
         id: stored.id,
@@ -315,9 +338,26 @@ export async function changePassword(userId: string, input: ChangePasswordInput)
 
   const newPasswordHash = await hashPassword(input.newPassword);
 
-  // Password update and refresh-token revocation must succeed together. Every
-  // active session is revoked so the new password must be used to log in again.
+  // Password update, reset-code invalidation and refresh-token revocation must
+  // succeed together. Every active session is revoked so the new password must be
+  // used to log in again.
   await prisma.$transaction(async (tx) => {
+    // Lock order is user row first, then dependent rows (as in passwordReset.service).
+    // bcrypt ran outside this transaction, so the hash verified above may be stale:
+    // read it again under the lock and refuse to overwrite a password that changed
+    // since, otherwise two changes (or a reset) could silently overwrite each other.
+    const locked = await tx.$queryRaw<Array<{ passwordHash: string }>>`
+      SELECT "passwordHash" FROM "User" WHERE "id" = ${userId}::uuid FOR NO KEY UPDATE
+    `;
+
+    if (locked.length !== 1) {
+      throw new HttpError(401, 'UNAUTHORIZED', 'Account no longer exists');
+    }
+
+    if (locked[0]!.passwordHash !== user.passwordHash) {
+      throw new HttpError(401, 'INVALID_CREDENTIALS', 'Current password is incorrect');
+    }
+
     const updated = await tx.user.updateMany({
       where: { id: userId },
       data: { passwordHash: newPasswordHash },
@@ -326,6 +366,12 @@ export async function changePassword(userId: string, input: ChangePasswordInput)
     if (updated.count !== 1) {
       throw new HttpError(401, 'UNAUTHORIZED', 'Account no longer exists');
     }
+
+    // A code requested before this change must not reset the password afterwards.
+    await tx.passwordResetCode.updateMany({
+      where: { userId, usedAt: null },
+      data: { usedAt: new Date() },
+    });
 
     await tx.refreshToken.updateMany({
       where: {
