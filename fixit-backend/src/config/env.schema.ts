@@ -45,6 +45,21 @@ export const envSchema = z
     RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(60_000),
     RATE_LIMIT_AUTH_MAX: z.coerce.number().int().min(1).max(1_000).default(30),
     RATE_LIMIT_MESSAGE_MAX: z.coerce.number().int().min(1).max(1_000).default(60),
+    // Number of trusted reverse-proxy hops in front of the app (Express
+    // `trust proxy`). 0 (default) trusts no proxy headers. Set it only to a hop
+    // count verified for the host platform: too high lets clients spoof their
+    // IP and evade rate limits, too low groups every client under the proxy IP.
+    // Only plain digits are accepted (no "true", "1.5", "-1", "1e1", "").
+    TRUST_PROXY_HOPS: z.preprocess(
+      (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+      z
+        .string()
+        .trim()
+        .regex(/^\d+$/, 'must be a non-negative integer')
+        .transform(Number)
+        .pipe(z.number().int().min(0).max(5, 'must be at most 5'))
+        .optional(),
+    ).transform((value) => value ?? 0),
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
     // Signing key for short-lived access tokens. Use a random value of at least
     // 32 characters; changing it invalidates every issued access token.

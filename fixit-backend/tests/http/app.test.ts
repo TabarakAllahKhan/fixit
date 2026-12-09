@@ -8,6 +8,25 @@ import { resetRateLimits } from '../../src/middleware/rateLimit.js';
 beforeEach(() => resetRateLimits());
 afterEach(() => resetRateLimits());
 
+describe('trust proxy setting', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it('is 0 (no proxy trusted) by default', () => {
+    expect(app.get('trust proxy')).toBe(0);
+  });
+
+  it('receives the validated TRUST_PROXY_HOPS value', async () => {
+    vi.resetModules();
+    vi.stubEnv('TRUST_PROXY_HOPS', '2');
+    const { app: configured } = await import('../../src/app.js');
+
+    expect(configured.get('trust proxy')).toBe(2);
+  });
+});
+
 describe('HTTP app smoke tests', () => {
   it('returns the standard error envelope for an unknown route', async () => {
     const response = await request(app).get('/definitely-not-a-route');

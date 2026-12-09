@@ -230,7 +230,7 @@ backend owns the whole code lifecycle (`services/passwordReset.service.ts`).
 user's reset for up to an hour. A reset that fails after spending the fifth attempt (for example a 500) leaves the code
 locked, so a new one is needed. Concurrency limits of the tests are below.
 
-**Auth concurrency hardening (implemented and verified 2026-12-09; uncommitted).** Every path that touches a user's
+**Auth concurrency hardening (implemented and verified 2026-12-09; committed and pushed in `21e38db`).** Every path that touches a user's
 password or tokens locks the user row first and the dependent rows after, under READ COMMITTED (a test asserts the
 isolation level, because the lock-then-re-read design relies on it):
 - `changePassword` takes `FOR NO KEY UPDATE` on the user row and re-reads the hash. The bcrypt check runs outside the
@@ -249,9 +249,15 @@ isolation level, because the lock-then-re-read design relies on it):
 - Not changed: access tokens stay valid up to `ACCESS_TOKEN_TTL_SECONDS` (accepted earlier).
 
 **Before production (none implemented; each needs approval):**
-1. **Render trust proxy:** the app sets no `trust proxy`, so behind the proxy all clients likely share each IP bucket
-   (5 forgot-password requests per minute in total). Verify Render's hop count, then configure; trusting too many hops
-   lets clients spoof their IP. Unverified.
+1. **Render trust proxy hop count:** `TRUST_PROXY_HOPS` is implemented (below) but defaults to 0, so behind Render's
+   proxy all clients likely share one IP bucket (5 forgot-password requests per minute in total). Render's real hop
+   count is **unverified**: establish it from observed behaviour, never guess. Trusting too many hops lets clients
+   spoof their IP and evade rate limits.
+
+**Trusted proxy (`TRUST_PROXY_HOPS`).** Optional; unset or blank means `0` (no proxy headers trusted). Digits only,
+0–5; anything else (`-1`, `1.5`, `true`, `1e1`, `6`) fails startup validation naming the variable. `app.ts` passes the
+validated number to `app.set('trust proxy', …)`; `req.ip`, which every rate limiter uses, then honours that many
+`X-Forwarded-For` hops. Rate limiting is unchanged and stays mandatory in production.
 
 **Test evidence (2026-12-08):** DB-free `npm test` 2,288/2,288, `typecheck` and `typecheck:test` passed.
 `npm run test:db` on `fixit-test` 91/91 in 6 files. No database tests were run against development, agents made no
@@ -457,7 +463,7 @@ complete returnable sequence (LG `FE`, `TOP_LOAD`). Not promoted to production.
 | Auth | `JWT_ACCESS_SECRET` (≥32, required), `ACCESS_TOKEN_TTL_SECONDS` 900, `REFRESH_TOKEN_TTL_DAYS` 30 |
 | Password reset | `PASSWORD_RESET_HMAC_SECRET` (≥32; required in production; must differ from `JWT_ACCESS_SECRET`; unset → 503), `PASSWORD_RESET_CODE_TTL_MINUTES` 15, `PASSWORD_RESET_MAX_ATTEMPTS` 5, `PASSWORD_RESET_RESEND_COOLDOWN_SECONDS` 60, `PASSWORD_RESET_MAX_PER_HOUR` 5, `PASSWORD_RESET_MIN_RESPONSE_MS` 1500 |
 | Mail | `MAIL_PROVIDER` none \| console \| brevo (default none; production requires brevo), `MAIL_TIMEOUT_MS` 5000 (1000–10000), `BREVO_API_KEY` and `BREVO_SENDER_EMAIL` (required when brevo), `BREVO_SENDER_NAME` `Fixit` |
-| Rate limits | `RATE_LIMIT_ENABLED` true, `RATE_LIMIT_WINDOW_MS` 60000, `RATE_LIMIT_AUTH_MAX` 30, `RATE_LIMIT_MESSAGE_MAX` 60 |
+| Rate limits | `RATE_LIMIT_ENABLED` true, `RATE_LIMIT_WINDOW_MS` 60000, `RATE_LIMIT_AUTH_MAX` 30, `RATE_LIMIT_MESSAGE_MAX` 60, `TRUST_PROXY_HOPS` 0 (0–5, digits only; verified Render value unknown) |
 | Gemini | `GOOGLE_API_KEY` (required in production), `GEMINI_MODEL` (locked), `GEMINI_TIMEOUT_MS` 30000, `GEMINI_MAX_OUTPUT_TOKENS` 3000, `GEMINI_THINKING_LEVEL` minimal, `GEMINI_MAX_TOOL_ROUNDS` 2, `GEMINI_MAX_TOOL_CALLS` 3, `GEMINI_HISTORY_LIMIT` 12, `SAFETY_FOLLOW_UP_USER_TURNS` 6 (never fewer than 6) |
 | Diagnosis | `FIX_CONFIRMATION_TTL_SECONDS` 600, `ALLOW_UNREVIEWED_KNOWLEDGE` false (startup failure in production) |
 | Optional Groq | `GROQ_API_KEY` (required in production only when a Groq provider is enabled), `GROQ_MODEL` `openai/gpt-oss-20b`, `GROQ_TIMEOUT_MS`, `GROQ_MAX_RETRIES` (other `GROQ_*` bounds are legacy, validated but unused) |
@@ -600,7 +606,7 @@ Dated records. Current state is in the root `CURRENT_STATUS.md`.
 | 2026-12-08 | Password reset phase 1 and its migration (`6bd199d`) | DB-free 2,247/2,247; `test:db` 72/72 in 5 files on `fixit-test`, one run; none against development |
 | 2026-12-08 | Password reset phase 2: verify endpoint, reset/resend deadlock fix, concurrency tests (uncommitted at this date) | DB-free 2,288/2,288; `test:db` 91/91 in 6 files on `fixit-test` (§5.1) |
 | 2026-12-08 | Forgot Password app screens (uncommitted at this date) | Vitest 186/186, `tsc`, lint, Android export; user-reported device test of all cases |
-| 2026-12-09 | Auth concurrency hardening: change-password lock, re-read and code invalidation; login and refresh `FOR SHARE` (uncommitted) | focused 16/16; DB-free 2,304/2,304; build passed; `test:db` 116/116 in 7 files on `fixit-test` (§5.1) |
+| 2026-12-09 | Auth concurrency hardening: change-password lock, re-read and code invalidation; login and refresh `FOR SHARE` (committed `21e38db`) | focused 16/16; DB-free 2,304/2,304; build passed; `test:db` 116/116 in 7 files on `fixit-test` (§5.1) |
 
 ### 14.2 Diagnosis session deletion (2026-12-07)
 

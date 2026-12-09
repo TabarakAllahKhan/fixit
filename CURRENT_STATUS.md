@@ -8,10 +8,10 @@ at the start of every session. Contracts, technical history and lessons are in `
 
 ## 1. Now
 
-- **Forgot Password** (backend + app) is committed in `7654bc6`; **Expo SDK 58.1.2** is committed in `2986a61`. Both
-  are **local and not yet pushed**.
-- **Auth concurrency hardening** (login, refresh, change-password; `CONTEXT.md` §5.1): implemented and verified,
-  **uncommitted**.
+- **Forgot Password** (`7654bc6`), **Expo SDK 58.1.2** (`2986a61`) and **auth concurrency hardening** (`21e38db`;
+  `CONTEXT.md` §5.1) are committed **and pushed**: HEAD `c4c1bda` equals `origin/feat/backend-setup`.
+- **`TRUST_PROXY_HOPS`** (2026-12-09): implemented, DB-free verified, **uncommitted** (§2). Render's real hop count is
+  **unverified**; the default `0` trusts no proxy.
 - Preparing the first **Render QA deployment** and a **standalone EAS QA APK** (Android). **Neither has been done.**
   Blockers and decisions: §3.
 - Most recent features still need device testing (§7).
@@ -19,12 +19,10 @@ at the start of every session. Contracts, technical history and lessons are in `
 ## 2. Git state
 
 - Branch `feat/backend-setup` (upstream `origin/feat/backend-setup`, the only remote branch).
-- HEAD `2986a61`, **2 commits ahead** of upstream (audit 2026-12-09, no fetch):
-  - `7654bc6` feat: add forgot password flow and code verification
-  - `2986a61` chore: upgrade Expo SDK to 58.1.2 (`package.json` and `package-lock.json` only)
-- Last pushed commit: `1a88c5a` (2026-12-08, user-reported). Push only when the user asks.
-- Working tree (uncommitted, nothing staged): `.claude/settings.json` (never committed); the auth concurrency work
-  (`auth.service.ts`, `passwordReset.service.ts`, three test files, `concurrency-helpers.ts`); doc edits.
+- HEAD `c4c1bda`, level with upstream (`git status -sb`, 2026-12-09). All backend commits needed for QA are pushed.
+- Working tree (uncommitted, nothing staged): `.claude/settings.json` (never committed); the trusted-proxy change
+  (`src/app.ts`, `src/config/env.schema.ts`, `.env.example`, `tests/config/env.test.ts`, `tests/http/app.test.ts`);
+  doc edits (`CURRENT_STATUS.md`, `fixit-backend/CONTEXT.md`). Push only when the user asks.
 - `core.autocrlf=true` with no `.gitattributes`: see `CONTEXT.md` §14.6 before relying on a fresh checkout.
 - `fixit-backend/flow-docs/` is local only (includes the three password reset flows, 2026-12-08; after backend changes
   run `node flow-docs/shared/build-source.cjs` from `fixit-backend/`). Obsidian vault `D:\fixit-vault` mirrors this file
@@ -42,7 +40,10 @@ for eventual production. Before deployment:
 **Backend / Render (not done):**
 - Review env vars: with `NODE_ENV=production` the server refuses to start without `PASSWORD_RESET_HMAC_SECRET`,
   `MAIL_PROVIDER=brevo`, the Brevo key and sender, and `GOOGLE_API_KEY` (`CONTEXT.md` §9).
-- Configure `trust proxy` after verifying Render's hop count (`CONTEXT.md` §5.1).
+- `TRUST_PROXY_HOPS` exists (default 0). Set it only after Render's hop count is verified from evidence; if it cannot
+  be, leave it unset and accept that clients share one rate-limit bucket (`CONTEXT.md` §5.1).
+- Planned Render settings: Free Web Service, Singapore, root `fixit-backend`, Node 22 (`NODE_VERSION=22`), health check
+  `/health/live`, no manual `PORT`, optional providers and API docs off, rate limiting on.
 - Build command: `prisma` (needed by `postinstall`) and `typescript` (needed by `build`) are devDependencies, so the
   build must install dev dependencies (e.g. `npm ci --include=dev && npm run build`); `npm run migrate` only with
   approval; start with `npm start`. No `render.yaml` and no Node `engines` pin exist.
@@ -55,8 +56,8 @@ for eventual production. Before deployment:
 - Android package is still the placeholder `com.anonymous.fixit`: decide before distributing a QA build.
 
 **Before production (not done; each needs approval):**
-- Change-password code invalidation and the auth races are implemented and tested but **uncommitted**: commit them
-  before the QA deployment (they need the `PasswordResetCode` table, applied to both databases).
+- Change-password code invalidation and the auth races are pushed (`21e38db`); they need the `PasswordResetCode`
+  table, applied to both databases.
 - Email deliverability follow-up: inbox versus spam placement and a send to a recipient other than the developer are
   not recorded (real Brevo delivery itself is verified, §4).
 
@@ -83,6 +84,7 @@ again later." (user-approved wording; not yet seen on a device). Penpot board `F
 | Check (latest run) | Result |
 | --- | --- |
 | Auth concurrency work (2026-12-09, user-reported): focused service tests, `npm test`, `typecheck`, `typecheck:test`, `build` | 16/16; 2,304/2,304; passed; passed; passed |
+| `TRUST_PROXY_HOPS` (2026-12-09, DB-free, agent-run): `npm test`, `typecheck`, `typecheck:test`, `build` | 2,320/2,320 in 50 files; passed; passed; passed. The backend has no lint script. |
 | Independent Opus review of the auth concurrency work (user-reported) | no critical or blocking issues |
 | Backend `npm run test:db`, focused auth + password-reset concurrency files (2026-12-09, **`fixit-test` only**, run by the user) | 44/44 in 2 files, 287 s |
 | Backend `npm run test:db`, **full suite** (2026-12-09, **`fixit-test` only**, run by an agent, one run) | **116/116 in 7 files**, 0 failed, no skips reported, 458.65 s (7 min 39 s) |
@@ -126,8 +128,9 @@ appliance Details / History and Change password in the parent stack. Signed-out 
 | Home common issue grid | pushed | `96c1cc9` |
 | Diagnosis auto-completion, session deletion, parts search A–C | pushed | `0b9e9ad`, `281fa1c` |
 | Password reset backend phase 1 | pushed | `6bd199d` |
-| Forgot Password phase 2 (backend) and app screens | **local, not pushed**; device-tested (console mode) | `7654bc6` |
-| Expo SDK 58.1.0 → 58.1.2 | **local, not pushed**; device-tested | `2986a61` |
+| Forgot Password phase 2 (backend) and app screens | pushed; device-tested (console mode) | `7654bc6` |
+| Expo SDK 58.1.0 → 58.1.2 | pushed; device-tested | `2986a61` |
+| Auth concurrency hardening | pushed | `21e38db` |
 
 - Optional Groq research and parts are off by default. The development `.env` uses `groq_browser` for parts
   (user-reported); production enablement is a later decision.
@@ -170,12 +173,11 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 
 ## 10. Next action
 
-1. Review and commit the auth concurrency work and these doc updates (explicit paths, with approval), then push
-   `7654bc6` and `2986a61` when the user asks.
+1. Commit the `TRUST_PROXY_HOPS` change and doc updates (explicit paths, with approval) and push, so Render deploys it.
 2. Render QA preparation (§3), each step with approval: read-only migration check of `fixit-development-preserved`,
-   Neon snapshot, env vars and `trust proxy`, build command.
+   Neon snapshot, env vars, service creation, then verify the proxy hop count.
 3. EAS QA APK (§3): APK build type for the QA profile, `EXPO_PUBLIC_API_URL` = Render HTTPS URL, package ID decision.
-4. Before production: Render `trust proxy`, email deliverability (spam placement, another recipient).
+4. Before production: verified Render `TRUST_PROXY_HOPS`, email deliverability (spam placement, another recipient).
 5. Device-test the items in §8; add database tests for the gaps in §5 (running them needs approval).
 6. Pending design: Diagnoses tab page, Appliances list follow-ups, the add-appliance decision.
 

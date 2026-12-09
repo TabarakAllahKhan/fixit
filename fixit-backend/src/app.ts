@@ -13,6 +13,10 @@ import { errorHandler } from "./middleware/errorHandler.js";
 
 export const app = express();
 
+// Trusted proxy hops (0 = none) so req.ip, and the rate limiters keyed on it,
+// use the real client address behind a verified reverse proxy.
+app.set("trust proxy", env.TRUST_PROXY_HOPS);
+
 // Minimal CORS for the Expo client; must precede the routers and preflight handling.
 app.use(corsMiddleware);
 

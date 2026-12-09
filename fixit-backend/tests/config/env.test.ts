@@ -21,6 +21,32 @@ function failingPaths(raw: Record<string, string | undefined>): string[] {
   return result.success ? [] : result.error.issues.map((issue) => issue.path.join('.'));
 }
 
+describe('TRUST_PROXY_HOPS', () => {
+  it('defaults to 0 when unset or blank', () => {
+    for (const raw of [undefined, '', '  ']) {
+      const result = parseEnv({ ...baseEnv, TRUST_PROXY_HOPS: raw });
+      expect(result.success && result.data.TRUST_PROXY_HOPS).toBe(0);
+    }
+  });
+
+  it.each([
+    ['0', 0],
+    ['1', 1],
+    ['5', 5],
+    [' 2 ', 2],
+  ])('accepts %j', (raw, expected) => {
+    const result = parseEnv({ ...baseEnv, TRUST_PROXY_HOPS: raw });
+    expect(result.success && result.data.TRUST_PROXY_HOPS).toBe(expected);
+  });
+
+  it.each(['-1', '1.5', 'true', 'abc', '1e1', '0x1', '+1', '6', '999999999999999999999'])(
+    'rejects %j',
+    (raw) => {
+      expect(failingPaths({ ...baseEnv, TRUST_PROXY_HOPS: raw })).toContain('TRUST_PROXY_HOPS');
+    },
+  );
+});
+
 describe('environment schema', () => {
   it('applies defaults when optional values are absent', () => {
     const result = parseEnv(baseEnv);
