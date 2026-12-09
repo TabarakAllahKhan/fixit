@@ -22,6 +22,8 @@ const fetchMock = vi.fn<typeof fetch>();
 const forgot = (email: string) => request(app).post('/auth/forgot-password').send({ email });
 const reset = (body: Record<string, unknown>) => request(app).post('/auth/reset-password').send(body);
 const validReset = { email: EMAIL, code: '123456', newPassword: 'new-password-1' };
+const verify = (body: Record<string, unknown>) => request(app).post('/auth/verify-reset-code').send(body);
+const validVerify = { email: EMAIL, code: '123456' };
 
 beforeEach(() => {
   resetFakeDb();
@@ -136,6 +138,106 @@ describe('POST /auth/reset-password', () => {
   });
 });
 
+describe('POST /auth/verify-reset-code', () => {
+  const invalid = {
+    success: false,
+    error: { code: 'INVALID_RESET_CODE', message: 'The code is invalid or has expired' },
+  };
+
+  async function emailedCode(): Promise<string> {
+    await forgot(EMAIL);
+    const { textContent } = JSON.parse(String(fetchMock.mock.calls.at(-1)![1]!.body));
+    return /\b(\d{6})\b/.exec(textContent)![1]!;
+  }
+
+  it('verifies the emailed code, returns only a message, and the code still resets', async () => {
+    const code = await emailedCode();
+
+    const verified = await verify({ email: '  PERSON@Example.com ', code });
+
+    expect(verified.status).toBe(200);
+    expect(verified.body).toEqual({ success: true, data: { message: 'Code verified.' } });
+    expect((await reset({ ...validReset, code })).status).toBe(200);
+  });
+
+  it('answers every invalid case identically', async () => {
+    const code = await emailedCode();
+    const wrong = code === '000000' ? '000001' : '000000';
+    const row = db.codes[0]!;
+    const original = { ...row };
+
+    const responses = [
+      await verify({ email: 'nobody@example.com', code }),
+      await verify({ email: EMAIL, code: wrong }),
+    ];
+    // "Replaced" and "used" are both stored as usedAt.
+    for (const change of [{ expiresAt: new Date(0) }, { usedAt: new Date() }, { attempts: 5 }]) {
+      Object.assign(row, original, change);
+      responses.push(await verify({ email: EMAIL, code }));
+    }
+
+    for (const response of responses) {
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual(invalid);
+    }
+  });
+
+  it.each([
+    { email: 'not-an-email' },
+    { email: undefined },
+    { code: '12345' },
+    { code: '1234567' },
+    { code: '12a456' },
+    { code: ' 123456' },
+    { code: 123456 },
+    { code: undefined },
+  ])('validates the body: %o', async (override) => {
+    const response = await verify({ ...validVerify, ...override });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('logs no email, code or query details when the database fails', async () => {
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    prisma.user.findUnique.mockRejectedValue(new Error(`query for ${EMAIL} ${validVerify.code} failed`));
+
+    const response = await verify(validVerify);
+
+    expect(response.status).toBe(500);
+    const output = errorLog.mock.calls.flat().join(' ');
+    expect(output).toContain('Password reset code verification failed: Error');
+    expect(output).not.toContain(EMAIL);
+    expect(output).not.toContain(validVerify.code);
+  });
+
+  it.each([EMAIL, 'nobody@example.com'])(
+    'shares 10 requests per normalised email per hour with reset-password: %s',
+    async (email) => {
+      for (let index = 0; index < 5; index += 1) {
+        expect((await verify({ ...validVerify, email: email.toUpperCase() })).status).toBe(400);
+        expect((await reset({ ...validReset, email })).status).toBe(400);
+      }
+
+      for (const blocked of [await verify({ ...validVerify, email }), await reset({ ...validReset, email })]) {
+        expect(blocked.status).toBe(429);
+        expect(blocked.body.error.code).toBe('RATE_LIMITED');
+      }
+      expect((await verify({ ...validVerify, email: 'someone-else@example.com' })).status).toBe(400);
+    },
+  );
+
+  it('counts against the shared auth limit of 30 per IP', async () => {
+    for (let index = 0; index < 30; index += 1) {
+      expect((await verify({ ...validVerify, email: `user${index}@example.com` })).status).toBe(400);
+    }
+
+    expect((await verify({ ...validVerify, email: 'next@example.com' })).status).toBe(429);
+    expect((await reset({ ...validReset, email: 'next@example.com' })).status).toBe(429);
+  });
+});
+
 describe('password reset rate limits', () => {
   const START = new Date('2026-01-01T00:00:00Z').getTime();
   const MINUTE = 60_000;
@@ -246,7 +348,11 @@ describe('password reset rate limits', () => {
 });
 
 describe('password reset without a secret', () => {
-  it.each(['/auth/forgot-password', '/auth/reset-password'])('returns 503 from %s', async (path) => {
+  it.each([
+    '/auth/forgot-password',
+    '/auth/verify-reset-code',
+    '/auth/reset-password',
+  ])('returns 503 from %s', async (path) => {
     env.PASSWORD_RESET_HMAC_SECRET = undefined;
 
     const response = await request(app).post(path).send(validReset);
@@ -259,7 +365,11 @@ describe('password reset without a secret', () => {
 });
 
 describe('password reset OpenAPI', () => {
-  it.each(['/auth/forgot-password', '/auth/reset-password'] as const)('documents %s as public', (path) => {
+  it.each([
+    '/auth/forgot-password',
+    '/auth/verify-reset-code',
+    '/auth/reset-password',
+  ] as const)('documents %s as public', (path) => {
     const operation = openApiSpec.paths[path].post;
 
     expect(Object.keys(operation.responses).sort()).toEqual(['200', '400', '429', '500', '503']);

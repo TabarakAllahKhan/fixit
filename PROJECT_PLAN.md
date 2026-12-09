@@ -60,8 +60,10 @@ stored in the database, and it appears on Profile, Home and beside the user's ch
 the password signs this device out; other sessions end when their access token expires (up to 15
 minutes).
 
-**Password recovery** *(design approved 2026-12-08; backend only)*: the user receives a 6-digit code by email and
-enters it in the app with a new password. Responses never reveal whether an account exists. Contract and limits:
+**Password recovery** *(approved 2026-12-08; backend and app screens implemented; user-tested on a device)*: the user
+enters their email, receives a 6-digit code, has the app check it, then sets a new password and signs in. Email, code
+and new password are separate steps. Checking the code does not use it up; the reset checks it again. Responses never
+reveal whether an account exists, and no reset signs the user in. Contract, limits and client handling:
 `fixit-backend/CONTEXT.md` §5.1.
 
 ## 3. System architecture
@@ -329,7 +331,12 @@ decision, not a repeat of the same confirmation challenge.
 | — | ↳ Diagnosis chat redesign + voice-to-text dictation (`en-US`, review before Send, never auto-sends; `expo-speech-recognition`, needs a new development build) | Penpot `Diagnosis Chat` page approved 2026-12-03; implemented with the intake keyboard fix, committed `22643eb`; lint/typecheck/tests/Android export pass; intake keyboard fix user-verified on an Android phone, voice and chat layout not yet confirmed |
 | 3.3 | Appliance details + per-appliance diagnosis history (§12) | Plan and Penpot boards approved 2026-12-02. Implemented, committed `9a6bda4` (with Home Rev 3, pushed 2026-12-02): `GET /diagnosis` `applianceId` + `sort=updated`, Details, History, saved-appliance intake, `TECHNICIAN_REQUIRED` chat banner, Delete appliance. DB-free checks pass; emulator not run. The `test:db` suite passed 72/72 on `fixit-test` (2026-12-08; not run against development), but has no test of this phase's `applianceId` filter or `sort=updated` |
 | 3.4 | Diagnosis session deletion: authenticated `DELETE /diagnosis/:id` removes only the selected session and its conversation; the saved appliance and all other sessions stay. Frontend delete flow with confirmation (Penpot first) | Penpot `Delete — 01`–`12` approved 2026-12-07. Backend and frontend committed `0b9e9ad`, `281fa1c`; DB-free checks pass; not device-tested. The `test:db` suite passed 72/72 on `fixit-test` (2026-12-08; not run against development), but has no test of session deletion. Details in `fixit-backend/CONTEXT.md` §14.2 |
-| — | Forgot Password: emailed 6-digit reset code (§2) | Design approved 2026-12-08. Backend and migration `20261208070401_add_password_reset_code` done, **uncommitted**; migration applied to `fixit-test` and `fixit-development-preserved`; password-reset tests in the 72/72 `test:db` run on `fixit-test`, none run against development. Pending: pre-production tasks (`fixit-backend/CONTEXT.md` §5.1), live email check, Penpot design, app screens |
+| — | Forgot Password: emailed 6-digit reset code (§2) | **Backend and app implemented and user-tested on a device.** Sub-steps below |
+| — | ↳ 1. Backend: request and reset endpoints, mail service, migration `20261208070401_add_password_reset_code` | Done, committed `6bd199d`; migration applied to `fixit-test` and `fixit-development-preserved` |
+| — | ↳ 2. Backend: `POST /auth/verify-reset-code`, reset/resend deadlock fix, PostgreSQL concurrency tests | Implemented and verified 2026-12-08 (DB-free 2,288/2,288; `test:db` 91/91 on `fixit-test`); commit state in `CURRENT_STATUS.md` |
+| — | ↳ 3. Penpot design: `Auth` page, `Forgot — 01`–`05` | Approved 2026-12-08 |
+| — | ↳ 4. App: API calls, form hook, screens, "Forgot password?" link, device test | Implemented 2026-12-08; Vitest, typecheck, lint and Android export pass. User-reported 2026-12-08: all cases work on a physical device (`CURRENT_STATUS.md` §3); iOS not mentioned |
+| — | ↳ Before production: change-password invalidates unused codes, auth revocation races, Render env and proxy review, email deliverability | Not started (a real email was received, user-reported 2026-12-08); each needs approval (`fixit-backend/CONTEXT.md` §5.1) |
 | 4 | Backend contract freeze, local HTTP verification, final backend checkpoint | Planned |
 | — | Release readiness: physical-device (Android + iOS) testing, iOS icon, auth/UI tests, `expo-doctor`, dependency advisories | Planned (no phase number assigned yet) |
 

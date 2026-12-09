@@ -11,6 +11,7 @@ import {
   refresh,
   register,
   resetPassword,
+  verifyResetCode,
 } from '../controllers/auth.controller.js';
 import { env } from '../config/env.js';
 import { requireAuth } from '../middleware/auth.middleware.js';
@@ -24,6 +25,7 @@ import {
   refreshTokenSchema,
   registerSchema,
   resetPasswordSchema,
+  verifyResetCodeSchema,
 } from '../validators/auth.validator.js';
 
 export const authRouter = Router();
@@ -49,6 +51,9 @@ function emailRateLimit(name: string, max: number) {
   });
 }
 
+// One budget for both routes that test a code against an email.
+const resetCodeEmailRateLimit = emailRateLimit('pwreset-verify-email', 10);
+
 function requirePasswordResetEnabled(_req: Request, _res: Response, next: NextFunction): void {
   next(env.PASSWORD_RESET_HMAC_SECRET ? undefined : passwordResetUnavailableError());
 }
@@ -67,11 +72,19 @@ authRouter.post(
   forgotPassword,
 );
 authRouter.post(
+  '/verify-reset-code',
+  requirePasswordResetEnabled,
+  authRateLimit,
+  validateBody(verifyResetCodeSchema),
+  resetCodeEmailRateLimit,
+  verifyResetCode,
+);
+authRouter.post(
   '/reset-password',
   requirePasswordResetEnabled,
   authRateLimit,
   validateBody(resetPasswordSchema),
-  emailRateLimit('pwreset-verify-email', 10),
+  resetCodeEmailRateLimit,
   resetPassword,
 );
 authRouter.post(

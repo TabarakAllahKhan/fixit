@@ -307,6 +307,14 @@ export const openApiSpec = {
           email: { type: 'string', format: 'email', maxLength: 254 },
         },
       },
+      VerifyResetCodeRequest: {
+        type: 'object',
+        required: ['email', 'code'],
+        properties: {
+          email: { type: 'string', format: 'email', maxLength: 254 },
+          code: { type: 'string', pattern: '^\\d{6}$', description: 'The 6-digit emailed code.' },
+        },
+      },
       ResetPasswordRequest: {
         type: 'object',
         required: ['email', 'code', 'newPassword'],
@@ -1512,6 +1520,54 @@ export const openApiSpec = {
             },
           },
           '400': { $ref: '#/components/responses/ValidationError' },
+          '429': { $ref: '#/components/responses/RateLimited' },
+          '500': { $ref: '#/components/responses/InternalError' },
+          '503': { $ref: '#/components/responses/PasswordResetUnavailable' },
+        },
+      },
+    },
+    '/auth/verify-reset-code': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Check an emailed reset code without using it',
+        description:
+          'A correct code changes nothing: it stays valid and reset-password checks it again. A wrong code counts against the attempt limit shared with reset-password. The hourly per-email request limit is also shared with reset-password. No tokens are returned.',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/VerifyResetCodeRequest' } },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'The code is currently valid',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['success', 'data'],
+                  properties: {
+                    success: { type: 'boolean', enum: [true] },
+                    data: { $ref: '#/components/schemas/MessageData' },
+                  },
+                },
+                example: { success: true, data: { message: 'Code verified.' } },
+              },
+            },
+          },
+          '400': {
+            description:
+              'VALIDATION_ERROR, or one INVALID_RESET_CODE for an unknown email or a wrong, expired, used, replaced or locked code',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/ApiError' },
+                example: {
+                  success: false,
+                  error: { code: 'INVALID_RESET_CODE', message: 'The code is invalid or has expired' },
+                },
+              },
+            },
+          },
           '429': { $ref: '#/components/responses/RateLimited' },
           '500': { $ref: '#/components/responses/InternalError' },
           '503': { $ref: '#/components/responses/PasswordResetUnavailable' },

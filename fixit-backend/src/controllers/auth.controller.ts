@@ -10,6 +10,7 @@ import type {
   RefreshTokenInput,
   RegisterInput,
   ResetPasswordInput,
+  VerifyResetCodeInput,
 } from '../validators/auth.validator.js';
 
 export async function forgotPassword(
@@ -21,6 +22,20 @@ export async function forgotPassword(
     await passwordResetService.requestPasswordReset(req.body as ForgotPasswordInput);
     // Identical for every email, registered or not.
     sendSuccess(res, { message: 'If an account exists for that email, we sent a code.' });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function verifyResetCode(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    await passwordResetService.verifyResetCode(req.body as VerifyResetCodeInput);
+    // No token or ticket: reset-password checks the code itself.
+    sendSuccess(res, { message: 'Code verified.' });
   } catch (error) {
     next(error);
   }

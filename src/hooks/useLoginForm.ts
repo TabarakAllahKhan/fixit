@@ -34,7 +34,6 @@ export function useLoginForm() {
   const [errors, setErrors] = useState<FieldErrors>(EMPTY_ERRORS);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [recoveryNoticeVisible, setRecoveryNoticeVisible] = useState(false);
 
   function validate(): boolean {
     const nextErrors: FieldErrors = {
@@ -80,10 +79,6 @@ export function useLoginForm() {
     if (formError) setFormError(null);
   }
 
-  function toggleRecoveryNotice() {
-    setRecoveryNoticeVisible((visible) => !visible);
-  }
-
   // Refs are returned apart from render state so the React Compiler does not
   // treat every form value as a ref read.
   return {
@@ -93,11 +88,9 @@ export function useLoginForm() {
     errors,
     formError,
     submitting,
-    recoveryNoticeVisible,
     handleSubmit,
     onIdentifierChange,
     onPasswordChange,
-    toggleRecoveryNotice,
   };
 }
 

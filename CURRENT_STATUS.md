@@ -8,59 +8,71 @@ at the start of every session. Contracts, technical history and lessons are in `
 
 ## 1. Now
 
-- **Forgot Password:** backend, migration and tests are done and **uncommitted** (§3). Awaiting the user's review and
-  commit.
-- Everything else listed below is committed. Most recent features still need device testing (§7).
+- **Forgot Password:** backend and app screens are **implemented and uncommitted** (backend phase 1 is committed). The
+  user reports **all cases tested and working** on a physical device (2026-12-08, §3).
+- Most recent features still need device testing (§7).
 
 ## 2. Git state
 
 - Branch `feat/backend-setup` (upstream `origin/feat/backend-setup`, the only remote branch).
-- HEAD `039e359`, level with the local record of upstream (last push 2026-12-08).
-- **Uncommitted:** the Forgot Password work in `fixit-backend/` (including the untracked migration, services and tests)
-  and these documentation updates. Stage explicit paths only.
+- HEAD `1a88c5a` (pushed 2026-12-08, user-reported).
+- **Uncommitted** (stage explicit paths only; commit only when asked):
+  - `fixit-backend/src/`: `validators/auth.validator.ts`, `services/passwordReset.service.ts`,
+    `controllers/auth.controller.ts`, `routes/auth.routes.ts`, `docs/openapi.ts`
+  - `fixit-backend/tests/`: `services/passwordReset.service.test.ts`, `http/password-reset.routes.test.ts`,
+    `db/password-reset-concurrency.integration.test.ts` (**untracked**)
+  - `src/` changed: `lib/auth-api.ts`, `app/(auth)/_layout.tsx`, `components/auth/AuthFormScreen.tsx`,
+    `hooks/useLoginForm.ts`
+  - `src/` **untracked**: `app/(auth)/forgot-password.tsx`, `components/auth/ForgotPasswordScreen.tsx`,
+    `components/auth/ResetCodeInput.tsx`, `hooks/useForgotPasswordForm.ts` and `.test.ts`,
+    `lib/password-reset.ts` and `.test.ts`
+  - `fixit-backend/CONTEXT.md`, `PROJECT_PLAN.md`, `CURRENT_STATUS.md`
 - `.claude/settings.json` has local changes that are deliberately not committed.
 - `core.autocrlf=true` with no `.gitattributes`: see `CONTEXT.md` §14.6 before relying on a fresh checkout.
-- `fixit-backend/flow-docs/` is local only (brought up to `039e359`; after backend changes run
-  `node flow-docs/shared/build-source.cjs` from `fixit-backend/`). Obsidian vault `D:\fixit-vault` mirrors this file in
-  `Project/`.
+- `fixit-backend/flow-docs/` is local only (includes the three password reset flows, 2026-12-08; after backend changes
+  run `node flow-docs/shared/build-source.cjs` from `fixit-backend/`). Obsidian vault `D:\fixit-vault` mirrors this file
+  in `Project/`.
 
-## 3. Forgot Password (design approved 2026-12-08)
+## 3. Forgot Password
 
-Behaviour, security, limits and open tasks: `CONTEXT.md` §5.1. Env vars: §9 there.
+**Backend:** phase 1 (`6bd199d`): `/auth/forgot-password`, `/auth/reset-password`, mail, migration. Phase 2
+(uncommitted): `/auth/verify-reset-code`, reset/resend deadlock fix, concurrency tests.
 
-**Done (uncommitted):** `PasswordResetCode` model and migration `20261208070401_add_password_reset_code` (applied: §5),
-mail and password-reset services, `/auth/forgot-password` and `/auth/reset-password`, OpenAPI, env schema,
-`.env.example`, DB-free and database tests.
+**App (uncommitted):** Penpot `Auth` page, `Forgot — 01`–`05` (approved, §10). One route, `(auth)/forgot-password`:
+email → code → new password → success → Login. Contract, rules and client behaviour: `CONTEXT.md` §5.1.
 
-**Before production (not done):**
+**Device check (user-reported 2026-12-08, physical device):** "all stuff is working, tested all cases", including code
+delivery by console and by real email, after the resend fix below. Individual results were not listed. iOS was not
+mentioned.
+
+**Resend limit (2026-12-08):** 3 code requests per email per hour, kept by the user; a 429 on Resend is expected after
+two resends. Fixed: a failed resend now keeps the typed code (Vitest 186/186, `tsc`, lint passed; covered by the user's device check). **Resend wording (user-approved 2026-12-08, implemented):** a 429 on Resend now reads "You've requested too many codes.
+Use your last code or try again later." Vitest 186/186, `tsc`, lint passed; this message is not yet seen on a device.
+Penpot updated the same day: new board `Forgot — 02k Resend limit`, and the `Forgot — 05` resend and error notes.
+
+**Before production (not done; each needs approval):**
 - **Change-password must invalidate unused password-reset codes.**
-- **Review Render production environment variables before deploying:** production refuses to start without
-  `PASSWORD_RESET_HMAC_SECRET`, `MAIL_PROVIDER=brevo`, the Brevo key and sender. Render's database was not checked;
-  leave the secret unset on any server whose database lacks the migration.
 - Auth hardening: refresh/revocation and login/revocation races.
-- Verify Render's proxy setup and configure `trust proxy`.
-
-**Not started (each needs separate approval):**
-- Brevo live check: the user verifies the sender and sets env vars locally and on Render; one send to a non-developer.
-- Phase 3: Penpot `Auth — Forgot password` boards; wait for `approved`.
-- Phase 4: `lib/auth-api.ts`, `hooks/useForgotPasswordForm.ts`, `app/(auth)/forgot-password.tsx`, the Login link;
-  device test.
+- **Render:** review env vars (production refuses to start without `PASSWORD_RESET_HMAC_SECRET`, `MAIL_PROVIDER=brevo`,
+  the Brevo key and sender), configure `trust proxy`. Its database was not checked: leave the secret unset on a server
+  whose database lacks the migration.
+- Email deliverability: whether the received mail was in the inbox or spam, and a send to someone other than the
+  developer, are not recorded.
 
 ## 4. Verification
 
 | Check (latest run) | Result |
 | --- | --- |
-| Backend `npm test`, `typecheck`, `typecheck:test` (2026-12-08) | 2,247/2,247, passed |
-| Backend `npm run test:db` (2026-12-08, **`fixit-test` only**) | 72/72 in 5 files, one run |
-| Frontend Vitest, `tsc --noEmit`, `eslint src` (2026-12-08) | 167/167, passed |
-| `npx expo lint` (2026-12-07) | passed |
+| Backend `npm test`, `typecheck`, `typecheck:test` (2026-12-08, with the verify endpoint and deadlock fix) | 2,288/2,288, passed |
+| Backend `npm run test:db` (2026-12-08, **`fixit-test` only**) | 91/91 in 6 files, with the verify endpoint and deadlock fix |
+| Frontend Vitest, `tsc --noEmit`, `npx expo lint`, Android export (2026-12-08, with Forgot Password) | 186/186, passed |
 
 - No database tests were run against development.
 - **No database test covers** session deletion, the `GET /diagnosis` `applianceId` filter or `sort=updated`, or
   `updatedAt` stamping on turn updates.
 - No screen rendering tests; hook tests mock React; auth hooks have no unit tests.
-- **Not run:** any Brevo call, backend `build` on the Forgot Password work, live OCR, iOS, TalkBack.
-
+- Real email delivery was checked by the user (§3); agents made no Brevo call.
+- **Not run:** backend `build` on the Forgot Password work, live OCR, iOS, TalkBack.
 ## 5. Databases
 
 | Database | Migrations | Notes |
@@ -94,7 +106,7 @@ appliance Details / History and Change password in the parent stack. Signed-out 
 - Optional Groq research and parts are off by default. The development `.env` uses `groq_browser` for parts
   (user-reported); production enablement is a later decision.
 - Parts Phase D (a "Find parts" action) is not authorized.
-- Password recovery has no app screen yet (§3).
+- Password recovery: user-tested on a device (§3).
 - Development build: `npx eas-cli@latest build --profile development --platform android`.
 
 ## 7. Device testing still needed
@@ -133,7 +145,7 @@ Android phone since the auth screens.
 
 ## 9. Next action
 
-1. Review and commit the Forgot Password work and documentation.
+1. **Forgot Password (§3):** the user decides when to commit the uncommitted work (§2);
 2. Change-password code invalidation, then the Render environment and proxy review, before any deployment.
 3. Device-test the items in §7.
 4. Add database tests for the gaps in §4 (running them needs approval).
@@ -153,5 +165,8 @@ Android phone since the auth screens.
 | `Home — 06 Common issue grid (proposal)` | 2026-12-04 |
 | `Chat — 06`, `06b`–`06h` | 2026-12-04 |
 | `Delete — 01`–`12` | 2026-12-07 |
+| `Auth` page, `Forgot — 01`–`05` | 2026-12-08 |
+| `Forgot — 02k Resend limit` (message wording; board drawn after the code) | 2026-12-08 |
 
-Live provider approvals do not carry over to a new session.
+Database test, commit and live provider approvals do not carry
+over to a new session.

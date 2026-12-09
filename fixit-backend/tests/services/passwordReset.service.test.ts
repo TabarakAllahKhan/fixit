@@ -15,6 +15,7 @@ import {
   hashResetCode,
   requestPasswordReset,
   resetPassword,
+  verifyResetCode,
 } from '../../src/services/passwordReset.service.js';
 import { hashPassword } from '../../src/services/password.service.js';
 import { db, prisma, resetFakeDb } from '../helpers/fake-reset-db.js';
@@ -358,5 +359,272 @@ describe('resetPassword', () => {
     db.codes[0]!.codeHash = hashResetCode(SECRET, 'user-2', code);
 
     await expect(reset(code)).rejects.toMatchObject(invalidCode);
+  });
+
+  // Issuing locks the user row and then code rows. Reset must use the same order
+  // or the two can deadlock. These check statement order only, on the fake.
+  describe('lock order in the final transaction', () => {
+    let issueLock: unknown[];
+
+    beforeEach(() => {
+      issueLock = prisma.$queryRaw.mock.calls[0]!;
+      prisma.$queryRaw.mockClear();
+      prisma.$transaction.mockClear();
+      prisma.passwordResetCode.updateMany.mockClear();
+    });
+
+    it('locks the user row as issuing does, before the claim, update and revocation', async () => {
+      await reset(code);
+
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(prisma.$queryRaw.mock.calls).toEqual([issueLock]);
+      const [strings, userId] = prisma.$queryRaw.mock.calls[0] as [TemplateStringsArray, string];
+      expect(strings.join('?')).toBe('SELECT "id" FROM "User" WHERE "id" = ?::uuid FOR NO KEY UPDATE');
+      expect(userId).toBe('user-1');
+
+      // Code updates: [0] spends the attempt before the transaction, [1] claims.
+      const order = [
+        prisma.passwordResetCode.updateMany.mock.invocationCallOrder[0]!,
+        prisma.$transaction.mock.invocationCallOrder[0]!,
+        prisma.$queryRaw.mock.invocationCallOrder[0]!,
+        prisma.passwordResetCode.updateMany.mock.invocationCallOrder[1]!,
+        prisma.user.updateMany.mock.invocationCallOrder[0]!,
+        prisma.refreshToken.updateMany.mock.invocationCallOrder[0]!,
+      ];
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+    });
+
+    it('changes nothing in the transaction when the lock fails', async () => {
+      prisma.$queryRaw.mockRejectedValue(
+        Object.assign(new Error(`lock for ${EMAIL} failed`), { code: 'P2034' }),
+      );
+
+      await expect(reset(code)).rejects.toThrow(/^Password reset failed: Error P2034$/);
+
+      expect(prisma.passwordResetCode.updateMany).toHaveBeenCalledTimes(1);
+      expect(prisma.user.updateMany).not.toHaveBeenCalled();
+      expect(prisma.refreshToken.updateMany).not.toHaveBeenCalled();
+      expect(db.users[0]!.passwordHash).toBe('old-hash');
+      // The attempt was spent before the transaction, so it stays spent.
+      expect(db.codes[0]).toMatchObject({ attempts: 1, usedAt: null });
+    });
+
+    it('rejects a code replaced while it waited for the lock', async () => {
+      prisma.$queryRaw.mockImplementationOnce(async () => {
+        db.codes[0]!.usedAt = new Date();
+        return [];
+      });
+
+      await expect(reset(code)).rejects.toMatchObject(invalidCode);
+
+      expect(prisma.user.updateMany).not.toHaveBeenCalled();
+      expect(prisma.refreshToken.updateMany).not.toHaveBeenCalled();
+      expect(db.users[0]!.passwordHash).toBe('old-hash');
+    });
+
+    it('takes no user lock for a wrong code', async () => {
+      await expect(reset(wrongCode(code))).rejects.toMatchObject(invalidCode);
+
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    });
+  });
+});
+
+// The fake runs transactions one at a time, so these cover the service's logic
+// and statement order only. They do not prove PostgreSQL row locking.
+describe('verifyResetCode', () => {
+  let code: string;
+
+  const verify = (value: string, email = EMAIL) => verifyResetCode({ email, code: value });
+  const snapshot = () => db.codes.map((row) => ({ ...row }));
+
+  beforeEach(async () => {
+    await requestPasswordReset({ email: EMAIL });
+    code = sentCode();
+    prisma.passwordResetCode.findFirst.mockClear();
+    prisma.passwordResetCode.updateMany.mockClear();
+    prisma.$queryRaw.mockClear();
+  });
+
+  it('accepts the correct code repeatedly without changing anything', async () => {
+    const before = snapshot();
+
+    await expect(verify(code)).resolves.toBeUndefined();
+    await expect(verify(code)).resolves.toBeUndefined();
+
+    expect(db.codes).toEqual(before);
+    expect(db.codes[0]).toMatchObject({ attempts: 0, usedAt: null });
+    expect(prisma.passwordResetCode.updateMany).not.toHaveBeenCalled();
+    expect(hashPassword).not.toHaveBeenCalled();
+    expect(db.users[0]!.passwordHash).toBe('old-hash');
+    expect(db.tokens.every((token) => token.revokedAt === null)).toBe(true);
+  });
+
+  it('keeps a correct fifth attempt usable by reset-password', async () => {
+    for (let index = 0; index < 4; index += 1) {
+      await expect(verify(wrongCode(code))).rejects.toMatchObject(invalidCode);
+    }
+
+    await expect(verify(code)).resolves.toBeUndefined();
+    expect(db.codes[0]!.attempts).toBe(4);
+
+    await expect(reset(code)).resolves.toBeUndefined();
+    expect(db.users[0]!.passwordHash).toBe('hashed:new-password-1');
+  });
+
+  it('counts a wrong code exactly once, and the count survives the rejection', async () => {
+    const before = snapshot();
+
+    await expect(verify(wrongCode(code))).rejects.toMatchObject(invalidCode);
+
+    expect(db.codes).toEqual([{ ...before[0], attempts: 1 }]);
+    expect(prisma.passwordResetCode.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects the correct code once five attempts are used', async () => {
+    db.codes[0]!.attempts = 5;
+
+    await expect(verify(code)).rejects.toMatchObject(invalidCode);
+    await expect(verify(wrongCode(code))).rejects.toMatchObject(invalidCode);
+
+    expect(db.codes[0]!.attempts).toBe(5);
+    expect(prisma.passwordResetCode.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('shares the attempt counter with reset-password', async () => {
+    for (let index = 0; index < 3; index += 1) {
+      await expect(verify(wrongCode(code))).rejects.toMatchObject(invalidCode);
+    }
+    for (let index = 0; index < 2; index += 1) {
+      await expect(reset(wrongCode(code))).rejects.toMatchObject(invalidCode);
+    }
+
+    await expect(verify(code)).rejects.toMatchObject(invalidCode);
+    await expect(reset(code)).rejects.toMatchObject(invalidCode);
+    expect(db.codes[0]!.attempts).toBe(5);
+  });
+
+  it('stops at five for simultaneous wrong guesses (serialised fake)', async () => {
+    const results = await Promise.allSettled(Array.from({ length: 8 }, () => verify(wrongCode(code))));
+
+    expect(results.every((result) => result.status === 'rejected')).toBe(true);
+    expect(db.codes[0]!.attempts).toBe(5);
+  });
+
+  it('locks the code row inside a transaction, then reads it again before comparing', async () => {
+    prisma.$transaction.mockClear();
+
+    await verify(code);
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    const [strings, id] = prisma.$queryRaw.mock.calls[0] as [TemplateStringsArray, string];
+    expect(strings.join('?')).toContain('FROM "PasswordResetCode"');
+    expect(strings.join('?')).toContain('FOR UPDATE');
+    expect(id).toBe(db.codes[0]!.id);
+
+    const [first, second] = prisma.passwordResetCode.findFirst.mock.invocationCallOrder;
+    const lock = prisma.$queryRaw.mock.invocationCallOrder[0]!;
+    expect(first!).toBeLessThan(lock);
+    expect(lock).toBeLessThan(second!);
+    // The hash is only read once the row is locked.
+    expect(prisma.passwordResetCode.findFirst.mock.calls[0]![0].select).toEqual({ id: true });
+  });
+
+  it.each([
+    ['used or replaced', { usedAt: new Date() }],
+    ['expired', { expiresAt: new Date(0) }],
+    ['locked', { attempts: 5 }],
+  ])('rejects a code that became %s while waiting for the lock', async (_label, change) => {
+    prisma.$queryRaw.mockImplementationOnce(async () => {
+      Object.assign(db.codes[0]!, change);
+      return [];
+    });
+
+    await expect(verify(code)).rejects.toMatchObject(invalidCode);
+    expect(prisma.passwordResetCode.updateMany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['expired', () => void (db.codes[0]!.expiresAt = new Date(Date.now() - 1))],
+    ['used', () => void (db.codes[0]!.usedAt = new Date())],
+  ])('gives an %s code the generic error without counting it', async (_label, arrange) => {
+    arrange();
+
+    await expect(verify(code)).rejects.toMatchObject({
+      ...invalidCode,
+      message: 'The code is invalid or has expired',
+    });
+    expect(db.codes[0]!.attempts).toBe(0);
+  });
+
+  it('rejects a replaced code and accepts its replacement', async () => {
+    age(61_000);
+    await requestPasswordReset({ email: EMAIL });
+    // Two random codes can coincide; fix the new one so the old one must differ.
+    const replacement = wrongCode(code);
+    db.codes[1]!.codeHash = hashResetCode(SECRET, 'user-1', replacement);
+
+    await expect(verify(code)).rejects.toMatchObject(invalidCode);
+    await expect(verify(replacement)).resolves.toBeUndefined();
+  });
+
+  it('gives an unknown email the same error without touching any code', async () => {
+    await expect(verify(code, 'nobody@example.com')).rejects.toMatchObject({
+      ...invalidCode,
+      message: 'The code is invalid or has expired',
+    });
+
+    expect(db.codes[0]!.attempts).toBe(0);
+    expect(prisma.passwordResetCode.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('leaves reset-password to reject a code that expired after verification', async () => {
+    await verify(code);
+    db.codes[0]!.expiresAt = new Date(Date.now() - 1);
+
+    await expect(reset(code)).rejects.toMatchObject(invalidCode);
+    expect(db.users[0]!.passwordHash).toBe('old-hash');
+  });
+
+  it.each([
+    ['success', () => verify(code)],
+    ['a wrong code', () => verify(wrongCode(code))],
+    ['an unknown email', () => verify(code, 'nobody@example.com')],
+  ])('pads %s to the minimum response time', async (_label, attempt) => {
+    env.PASSWORD_RESET_MIN_RESPONSE_MS = 120;
+    const startedAt = Date.now();
+
+    await attempt().catch((error: unknown) => expect(error).toMatchObject(invalidCode));
+
+    // Small allowance for timer granularity.
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(110);
+  });
+
+  it('does not delay an unexpected failure or repeat its details', async () => {
+    env.PASSWORD_RESET_MIN_RESPONSE_MS = 10_000;
+    prisma.$queryRaw.mockRejectedValue(new Error(`lock for ${EMAIL} ${code} failed`));
+    const startedAt = Date.now();
+
+    const error = await verify(code).catch((caught: unknown) => caught);
+
+    expect((error as Error).message).toBe('Password reset code verification failed: Error');
+    expect(Date.now() - startedAt).toBeLessThan(2_000);
+  });
+
+  it('logs nothing for success or rejection', async () => {
+    await verify(code);
+    await expect(verify(wrongCode(code))).rejects.toMatchObject(invalidCode);
+    await expect(verify(code, 'nobody@example.com')).rejects.toMatchObject(invalidCode);
+
+    expect(logged).toEqual([]);
+  });
+
+  it('is unavailable without the secret', async () => {
+    env.PASSWORD_RESET_HMAC_SECRET = undefined;
+    prisma.user.findUnique.mockClear();
+
+    await expect(verify(code)).rejects.toMatchObject({ statusCode: 503, code: 'PASSWORD_RESET_UNAVAILABLE' });
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
   });
 });

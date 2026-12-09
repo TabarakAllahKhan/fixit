@@ -42,6 +42,33 @@ export function logout(refreshToken: string): Promise<{ message: string }> {
   });
 }
 
+// Password reset is public: no access token, and no reply ever signs the user in.
+export function requestPasswordReset(email: string): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>('/auth/forgot-password', {
+    method: 'POST',
+    body: { email },
+  });
+}
+
+/** Checks the code without using it up; `resetPassword` checks it again. */
+export function verifyResetCode(email: string, code: string): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>('/auth/verify-reset-code', {
+    method: 'POST',
+    body: { email, code },
+  });
+}
+
+export function resetPassword(
+  email: string,
+  code: string,
+  newPassword: string,
+): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>('/auth/reset-password', {
+    method: 'POST',
+    body: { email, code, newPassword },
+  });
+}
+
 /** Rotates the opaque refresh token. Concurrent callers share one request. */
 export function refreshTokens(refreshToken: string): Promise<AuthTokens> {
   if (refreshInFlight?.refreshToken === refreshToken) {

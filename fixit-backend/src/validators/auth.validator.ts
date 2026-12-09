@@ -59,6 +59,10 @@ export const resetPasswordSchema = z.object({
   newPassword: passwordSchema,
 });
 
+// Picked from the reset schema so both endpoints normalise and check these alike.
+export const verifyResetCodeSchema = resetPasswordSchema.pick({ email: true, code: true });
+
+export type VerifyResetCodeInput = z.infer<typeof verifyResetCodeSchema>;
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 export type RegisterInput = z.infer<typeof registerSchema>;

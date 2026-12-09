@@ -179,7 +179,12 @@ export function AuthFormScreen({ initialMode }: Props) {
                           layout={layoutTransition}
                         >
                           {mode === 'login' ? (
-                            <LoginFields form={login} passwordRef={loginRefs.passwordRef} compact={compact} />
+                            <LoginFields
+                              form={login}
+                              passwordRef={loginRefs.passwordRef}
+                              compact={compact}
+                              onForgotPassword={() => router.navigate('/forgot-password')}
+                            />
                           ) : (
                             <SignupFields
                               form={signup}
@@ -219,10 +224,12 @@ function LoginFields({
   form,
   passwordRef,
   compact,
+  onForgotPassword,
 }: {
   form: LoginForm;
   passwordRef: LoginFormRefs['passwordRef'];
   compact: boolean;
+  onForgotPassword: () => void;
 }) {
   // Fields + inline error; the CTA lives in the parent so it can stay mounted.
   return (
@@ -262,11 +269,10 @@ function LoginFields({
           />
           <View className="items-end">
             <Pressable
-              onPress={form.toggleRecoveryNotice}
+              onPress={onForgotPassword}
               accessibilityRole="button"
               accessibilityLabel="Forgot password"
-              accessibilityHint="Shows information about password recovery"
-              accessibilityState={{ expanded: form.recoveryNoticeVisible }}
+              accessibilityHint="Opens password reset"
               hitSlop={8}
               style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
               className="min-h-[44px] justify-center"
@@ -274,11 +280,6 @@ function LoginFields({
               <Text className="font-manrope-semibold text-body text-brand">Forgot password?</Text>
             </Pressable>
           </View>
-          {form.recoveryNoticeVisible ? (
-            <Text accessibilityLiveRegion="polite" className="font-manrope-medium text-label text-secondary">
-              {"Password recovery isn't available yet."}
-            </Text>
-          ) : null}
         </View>
       </View>
 

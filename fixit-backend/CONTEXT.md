@@ -89,7 +89,7 @@ fixit-backend/
 | `POST /auth/login` `{ email \| username, password }` | 200 `{ user, tokens }` |
 | `POST /auth/refresh` `{ refreshToken }` | rotates within the token family; reuse of a revoked token → 401 `REFRESH_TOKEN_REUSED` and the whole family is revoked |
 | `POST /auth/logout`, `POST /auth/change-password`, `GET /auth/me` | change-password revokes all refresh tokens |
-| `POST /auth/forgot-password` `{ email }`, `POST /auth/reset-password` `{ email, code, newPassword }` | public; §5.1 |
+| `POST /auth/forgot-password` `{ email }`, `POST /auth/verify-reset-code` `{ email, code }`, `POST /auth/reset-password` `{ email, code, newPassword }` | public; §5.1 |
 | `/appliances` CRUD (5 routes) | owner-scoped; foreign/missing id → identical 404; delete (one transaction, row locked `FOR UPDATE`) permanently removes the appliance **and all its sessions and their messages** |
 | `POST /diagnosis` | §6.1 |
 | `GET /diagnosis`, `GET /diagnosis/:id` | owner-scoped, paginated (`page=1`, `limit=20`, max 100). `GET /diagnosis` also takes optional `applianceId` (UUID; ANDed with the token user; a missing or foreign appliance is `404 APPLIANCE_NOT_FOUND`) and `sort=created` (default, `createdAt DESC, id DESC`) or `sort=updated` (`updatedAt DESC, id DESC`, last activity first). Summaries only, no messages |
@@ -108,12 +108,15 @@ Diagnosis error codes: `SESSION_NOT_FOUND`, `SESSION_CLOSED`, `SESSION_CONFLICT`
 `AI_NOT_CONFIGURED`, `AI_RATE_LIMITED`, `AI_TIMEOUT`, `AI_PROVIDER_UNAVAILABLE`,
 `AI_PROVIDER_REJECTED`, `AI_INVALID_RESPONSE`.
 
-### 5.1 Password reset (implemented 2026-12-08)
+### 5.1 Password reset (backend and app screens implemented 2026-12-08)
+
+Phase 1 is `/forgot-password` and `/reset-password` (`6bd199d`). Phase 2 is `/verify-reset-code`, the lock-order fix
+and the concurrency tests. Git state: `CURRENT_STATUS.md`.
 
 Migration `20261208070401_add_password_reset_code` is applied to `fixit-test` and `fixit-development-preserved` (§8).
 **Review Render's production environment variables before deploying** (§9; production refuses to start without the
 secret and Brevo settings). Do not set `PASSWORD_RESET_HMAC_SECRET` on a server whose database lacks the migration:
-`/reset-password` would answer 500 for registered emails and 400 for others. The app has no screen for this yet.
+`/verify-reset-code` and `/reset-password` would answer 500 for registered emails and 400 for others. The app then shows its "not available" message.
 
 **Design (approved 2026-12-08):** a 6-digit emailed code entered in the app; Brevo transactional HTTPS API
 (`services/mail.service.ts`, because Render's free tier blocks outbound SMTP); no custom domain or deep links; the
@@ -121,23 +124,66 @@ backend owns the whole code lifecycle (`services/passwordReset.service.ts`).
 
 **Contracts:**
 - `POST /auth/forgot-password` → always `200 { message: "If an account exists for that email, we sent a code." }`.
+- `POST /auth/verify-reset-code` `{ email, code }` (same email normalisation and code rule as reset-password) →
+  `200 { message: "Code verified." }` with no token or ticket, or the same `400 INVALID_RESET_CODE` (also for a
+  replaced code).
 - `POST /auth/reset-password` (`code` is `/^\d{6}$/`, `newPassword` uses `passwordSchema`) → `200 { message:
   "Password reset. Please sign in." }` with no tokens, or one `400 INVALID_RESET_CODE` for an unknown email or a
   wrong, expired, used or locked code.
-- Both → `503 PASSWORD_RESET_UNAVAILABLE` when `PASSWORD_RESET_HMAC_SECRET` is unset; `429 RATE_LIMITED`.
+- All three → `503 PASSWORD_RESET_UNAVAILABLE` when `PASSWORD_RESET_HMAC_SECRET` is unset; `429 RATE_LIMITED`.
 
-**Rules:**
+**Client integration (what the app must handle):**
+- Flow: email → `/forgot-password` → code → `/verify-reset-code` → new password → `/reset-password` (sends `email`
+  and `code` again, so the app keeps both in memory only; never persist or log them) → sign in.
+- Input rules: email is trimmed and lower-cased by the server (≤254); `code` is a string of exactly six digits, keeping
+  leading zeros; `newPassword` is 8–72 characters. A bad body is `400 VALIDATION_ERROR`, message `<field>: <reason>`,
+  and spends no code attempt.
+- `INVALID_RESET_CODE` (message `The code is invalid or has expired`) never says which case applies: wrong, expired
+  (15 min), used, replaced by a resend, locked after five attempts, or unknown email. There is no attempts-remaining
+  value. Offer both re-entry and a new code, also on the password step.
+- Success replies carry only `data.message`. No token is issued; nothing signs the user in.
+- Resend: forgot-password answers the same 200 even when the 60 s cooldown or hourly cap sends nothing, so the app
+  runs its own 60 s timer. Per email per hour it allows **3** requests (the first send and two resends), then `429`.
+- Verify and reset share **10** requests per email per hour; a normal run uses two. `429 RATE_LIMITED` can also come
+  from the per-IP limits, and its window can be up to an hour. A `Retry-After` header is sent, but `src/lib/api.ts`
+  does not expose headers.
+- Only the newest code is checked, so typing an older code uses one of the new code's five attempts.
+- Replies are padded to at least 1.5 s: show a pending state and block double submits.
+- `503 PASSWORD_RESET_UNAVAILABLE` means the server has no reset secret.
+- Local runs need `PASSWORD_RESET_HMAC_SECRET`; `MAIL_PROVIDER=console` with `NODE_ENV=development` prints the code in
+  the server log. The user sets these (agents never read or edit `.env`). A local run writes to the development
+  database, so use a throwaway account.
+
+**App implementation** (2026-12-08; Penpot `Auth` page, `Forgot — 01`–`05`):
+- Route `app/(auth)/forgot-password.tsx` (no params) → `components/auth/ForgotPasswordScreen.tsx`; steps email → code
+  → password → done. Reached from "Forgot password?" in `AuthFormScreen` (the old "not available yet" notice and its
+  `useLoginForm` state are gone).
+- `hooks/useForgotPasswordForm.ts` holds email, code and passwords in memory only; one request at a time; replies the
+  user has moved away from are dropped. A code already verified is not re-checked after going back.
+  `INVALID_RESET_CODE` returns to the code step; `PASSWORD_RESET_UNAVAILABLE` returns to the email step.
+- `lib/password-reset.ts`: code sanitising, password rules, error copy. `lib/auth-api.ts`: `requestPasswordReset`,
+  `verifyResetCode`, `resetPassword`.
+- `components/auth/ResetCodeInput.tsx`: six drawn boxes over one nearly invisible input (paste and one-time-code
+  autofill hints).
+- Back goes one step; it is blocked while the reset request runs. Success offers a button to Login, with no sign-in.
+- A failed resend keeps the typed code (the previous code is still valid); a successful one clears it. A 429 on resend
+  has its own message ("You've requested too many codes. Use your last code or try again later.").
+- The confirmation password is checked in the app only. The app runs a 60 s resend countdown.
+- Tests: `lib/password-reset.test.ts`, `hooks/useForgotPasswordForm.test.ts` (React mocked; no screen rendering tests).
+**Rules and security decisions:**
 - Stored: `HMAC-SHA256(PASSWORD_RESET_HMAC_SECRET, "${userId}:${code}")` only. Code from `crypto.randomInt`,
   zero-padded; compared with `timingSafeEqual`.
+- Verify issues no ticket on purpose: reset-password is the only thing that changes anything and checks the code
+  itself. Both routes share one attempt counter and one email budget, so verify adds no extra guesses.
 
 **Rate limits** (in order; each is in addition to the ones before):
 
-| Layer | `/forgot-password` | `/reset-password` |
+| Layer | `/forgot-password` | `/verify-reset-code` and `/reset-password` |
 | --- | --- | --- |
 | Shared `auth` bucket per IP (`RATE_LIMIT_AUTH_MAX` 30 / `RATE_LIMIT_WINDOW_MS` 60 s) | yes | yes |
 | `pwreset-ip` per IP | **5 / `RATE_LIMIT_WINDOW_MS`** (60 s) | none (user decision) |
-| Per normalised email, fixed **1 hour** | `pwreset-email` **3** | `pwreset-verify-email` **10** |
-| Database, per account | **60 s** cooldown; **5** codes per **rolling** hour | **5** attempts per code |
+| Per normalised email, fixed **1 hour** | `pwreset-email` **3** | `pwreset-verify-email` **10**, one budget for both |
+| Database, per account | **60 s** cooldown; **5** codes per **rolling** hour | **5** attempts per code, one counter for both |
 
 - Limiter rejections are `429 RATE_LIMITED`, identical for registered and unknown emails. Database blocks return the
   generic 200 with no send. A missing secret answers 503 before any limiter counts.
@@ -154,12 +200,23 @@ backend owns the whole code lifecycle (`services/passwordReset.service.ts`).
   gets the generic 200 with no send. The app must show its own resend timer.
 - Delivery is awaited with `MAIL_TIMEOUT_MS`, never retried, and a failure keeps the generic 200. Every
   forgot-password reply is padded to `PASSWORD_RESET_MIN_RESPONSE_MS`.
-- `/reset-password` pads its success and `INVALID_RESET_CODE` replies to the same floor (added at the user's request
-  after the Phase 1 review). Unexpected 500s and middleware replies (400 validation, 429, 503) are not padded.
-- Attempts are consumed **before** comparison with a conditional `updateMany` (`usedAt` null, unexpired,
+- `/verify-reset-code` and `/reset-password` pad their success and `INVALID_RESET_CODE` replies to the same floor (added to reset-password at the
+  user's request after the Phase 1 review). Unexpected 500s and middleware replies (400 validation, 429, 503) are not padded.
+- **Verify (non-consuming):** one transaction finds the newest unused, unexpired code, locks that row
+  (`FOR UPDATE`), reads it again with `attempts < MAX`, then compares. A wrong code adds one attempt and the
+  transaction **commits** before the error is thrown; a correct code writes nothing. So a correct fifth try (four
+  counted) leaves the counter at 4 and reset-password can still use it.
+- Verify only reports the state at that moment. Reset-password checks the code again, and it spends an attempt even
+  on a correct code.
+- Reset-password: attempts are consumed **before** comparison with a conditional `updateMany` (`usedAt` null, unexpired,
   `attempts < MAX`).
-- Success: password hashed, then one transaction claims the code (single-use gate), updates the hash and revokes all
-  unrevoked refresh tokens.
+- Success: password hashed, then one transaction locks the user row (`FOR NO KEY UPDATE`), claims the code (single-use
+  gate), updates the hash and revokes all unrevoked refresh tokens.
+- **Lock order: user row, then code rows** (issuing and reset). **Deadlock fixed 2026-12-08:** since `6bd199d` the
+  reset transaction claimed the code before touching the user row, the reverse of issuing, so a reset overlapping a
+  resend could deadlock (reset: 500 with the attempt spent; resend: 200 with no code sent). Found by reading the code,
+  later reproduced on `fixit-test` (below). A reset that now waits behind a resend finds its code superseded →
+  `INVALID_RESET_CODE`. Verify locks only a code row and must not take the user lock after it.
 - Structured log events (one JSON line each): `password_reset_mail_failed` (`reason`: error name or Brevo status) and
   `password_reset_code_issued` (`console` provider in development only; Brevo sends do not emit it). A failure to
   store the code logs `Password reset email not sent: <error name and Prisma code>`.
@@ -170,7 +227,8 @@ backend owns the whole code lifecycle (`services/passwordReset.service.ts`).
 
 **Known limits:** a Brevo call (or any work) slower than the response floor can reveal that an account exists
 (accepted for delivery); someone who knows an email can use up its hourly request or verify budget and block that
-user's reset for up to an hour.
+user's reset for up to an hour. A reset that fails after spending the fifth attempt (for example a 500) leaves the code
+locked, so a new one is needed. Concurrency limits of the tests are below.
 
 **Before production (none implemented; each needs approval):**
 1. **Change-password must invalidate unused codes.** Today an unused code stays valid until it expires. Add, inside
@@ -184,14 +242,25 @@ user's reset for up to an hour.
    (5 forgot-password requests per minute in total). Verify Render's hop count, then configure; trusting too many hops
    lets clients spoof their IP. Unverified.
 
+**Test evidence (2026-12-08):** DB-free `npm test` 2,288/2,288, `typecheck` and `typecheck:test` passed.
+`npm run test:db` on `fixit-test` 91/91 in 6 files. No database tests were run against development, agents made no
+Brevo call and `build` was not run on this work. App: Vitest 186/186, `tsc`, `expo lint` and Android export passed.
+**Device (user-reported, physical device, 2026-12-08):** all cases tested and working, including console and real-email
+codes; individual results were not listed and iOS was not mentioned.
+
 **Real PostgreSQL tests** (`tests/db/password-reset.integration.test.ts`, mailer mocked): the `FOR NO KEY UPDATE` row
 lock, concurrent issuing, the conditional attempt and single-use updates under concurrency, rollback and cascade delete.
-They passed on `fixit-test` on 2026-12-08 (whole suite 72/72 in 5 files, one run). No database tests were run against
-development.
 
-**Pending approval:** Brevo live verification (sender, env vars, one real send).
+**Concurrency tests** (`tests/db/password-reset-concurrency.integration.test.ts`, 19 tests through the HTTP routes,
+mailer mocked, rate limiter off) passed on `fixit-test` (alone, then in the full suite): five-attempt limit under parallel guesses, verify then reset, verify racing reset and resend, reset racing
+resend, replaced codes, single consumption. Most force an interleaving and confirm the lock wait in
+`pg_stat_activity`. A control case that skips reset's user lock (test-only wrapper) **deadlocks** (`P2034`, reset
+aborted), so the old defect is real. No lock-wait timeout appeared with up to eight queued requests; the margin against
+Prisma's default transaction timeouts was not measured, and heavier contention is untested.
 
-**Brevo (documented, unverified in the real account):** 300 emails per day on the free tier, and the account may need
+**Brevo live check:** the user set it up and received a real code email (2026-12-08). Render is not configured or checked.
+
+**Brevo (documented limits; only a send and receipt have been observed):** 300 emails per day on the free tier, and the account may need
 approval. Confirm a single Gmail sender can be verified without a domain. An unauthenticated free-mail sender fails
 DMARC alignment and may be rewritten or land in spam; never use a `p=reject` sender (Yahoo, AOL). A domain with SPF,
 DKIM and DMARC fixes this later by env change only. Sign-up never verifies email ownership, so a mistyped email
@@ -462,7 +531,7 @@ Mobile clients must reach the API at `http://<LAN-IP>:3000` (`EXPO_PUBLIC_API_UR
 5. Gemini fallback live activation unverified; `groq_browser` research externally unverified
    (parts: live and device checks, §12); production knowledge promotion not done.
 6. Operational: in-memory per-process rate limits and OCR concurrency cap; no SSE; no email verification or lockout;
-   password reset has pre-production tasks and no live send or app screen (§5.1); malformed JSON answers
+   password reset has pre-production tasks (§5.1); malformed JSON answers
    500 rather than 400 (only its type is logged); `sharp` not yet run on Linux; Tesseract language data fetched from
    jsDelivr on first use; seed host allowlist names an old Neon project.
 7. Database tests do not cover `DELETE /diagnosis/:id`, the `GET /diagnosis` `applianceId` filter or `sort=updated`,
@@ -481,7 +550,9 @@ Dated records. Current state is in the root `CURRENT_STATUS.md`.
 | 2026-12-02 | `GET /diagnosis` `applianceId` and `sort` (`9a6bda4`) | DB-free checks |
 | 2026-12-03 | Diagnosis chat redesign and voice (`22643eb`, which also added the `flow-docs/` ignore and `app.json` entries) | DB-free checks; Android export |
 | 2026-12-07 | Auto-completion, session deletion, parts search (`0b9e9ad`, `281fa1c`, committed 2026-12-08) | DB-free (2,178/2,178 backend); Android export; live and Android checks for parts |
-| 2026-12-08 | Password reset and its migration (uncommitted at this date) | DB-free 2,247/2,247; `test:db` 72/72 in 5 files on `fixit-test`, one run; none against development |
+| 2026-12-08 | Password reset phase 1 and its migration (`6bd199d`) | DB-free 2,247/2,247; `test:db` 72/72 in 5 files on `fixit-test`, one run; none against development |
+| 2026-12-08 | Password reset phase 2: verify endpoint, reset/resend deadlock fix, concurrency tests (uncommitted at this date) | DB-free 2,288/2,288; `test:db` 91/91 in 6 files on `fixit-test` (§5.1) |
+| 2026-12-08 | Forgot Password app screens (uncommitted at this date) | Vitest 186/186, `tsc`, lint, Android export; user-reported device test of all cases |
 
 ### 14.2 Diagnosis session deletion (2026-12-07)
 
@@ -538,6 +609,10 @@ capacity is the leading, unconfirmed explanation. Candidate future reliability w
   Approved plan with the original numbers:
   `C:\Users\Sonic\.claude\plans\read-the-codebase-and-logical-honey-of-b776c97b-ea6c-463c-8846-c6370b8e6f3c.md`
 - `tests/setup-env.ts` stops the DB-free test process reading `.env`.
+- Compare lock order across **all** transactions on the same rows: a fake database that serialises transactions
+  cannot show a deadlock. To prove one on PostgreSQL, pause a real transaction, confirm the other waits in
+  `pg_stat_activity`, and keep a control case showing the interleaving fails without the fix. A supertest request is
+  only sent once subscribed to (`.then`).
 - `prisma.config.ts` loads `.env` and uses `DIRECT_URL`, so Prisma CLI commands run from this folder that connect
   will use that database. Verify the host before a migration. The development and retired hosts are in the deny list of
   `tests/db/setup-db-env.ts`; the `ep-winter-credit…` entry is `fixit-development-preserved`.

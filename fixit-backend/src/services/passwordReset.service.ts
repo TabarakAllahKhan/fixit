@@ -2,7 +2,11 @@ import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { env } from '../config/env.js';
 import { prisma } from '../config/prisma.js';
-import type { ForgotPasswordInput, ResetPasswordInput } from '../validators/auth.validator.js';
+import type {
+  ForgotPasswordInput,
+  ResetPasswordInput,
+  VerifyResetCodeInput,
+} from '../validators/auth.validator.js';
 import { HttpError } from '../utils/httpError.js';
 import { logPasswordResetEvent, MailDeliveryError, sendPasswordResetCode } from './mail.service.js';
 import { hashPassword } from './password.service.js';
@@ -162,8 +166,12 @@ async function applyReset(input: ResetPasswordInput, secret: string): Promise<vo
   const passwordHash = await hashPassword(input.newPassword);
 
   // Same shape as changePassword: the password and the session revocation
-  // succeed together. Claiming the code first is the single-use gate.
+  // succeed together. Claiming the code is the single-use gate.
   await prisma.$transaction(async (tx) => {
+    // Same lock order as issueCode (user row, then code rows), so a reset and a
+    // resend for one account cannot deadlock.
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.id}::uuid FOR NO KEY UPDATE`;
+
     const claimed = await tx.passwordResetCode.updateMany({
       where: { id: stored.id, usedAt: null, expiresAt: { gt: new Date() } },
       data: { usedAt: new Date() },
@@ -183,20 +191,72 @@ async function applyReset(input: ResetPasswordInput, secret: string): Promise<vo
   });
 }
 
-export async function resetPassword(input: ResetPasswordInput): Promise<void> {
+// Checks a code without using it up: a correct code changes nothing, and
+// reset-password checks it again. Only a wrong guess is counted.
+async function checkCode(input: VerifyResetCodeInput, secret: string): Promise<void> {
+  const user = await prisma.user.findUnique({ where: { email: input.email }, select: { id: true } });
+  if (!user) throw invalidResetCodeError();
+
+  const matched = await prisma.$transaction(async (tx) => {
+    const latest = await tx.passwordResetCode.findFirst({
+      where: { userId: user.id, usedAt: null, expiresAt: { gt: new Date() } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { id: true },
+    });
+    if (!latest) return false;
+
+    // Holds the row until commit, so the attempt check, comparison and increment
+    // cannot be raced by another guess, a reset or a replacement code.
+    await tx.$queryRaw`SELECT "id" FROM "PasswordResetCode" WHERE "id" = ${latest.id}::uuid FOR UPDATE`;
+
+    // Read again: the row may have changed while this waited for the lock.
+    const stored = await tx.passwordResetCode.findFirst({
+      where: {
+        id: latest.id,
+        usedAt: null,
+        expiresAt: { gt: new Date() },
+        attempts: { lt: env.PASSWORD_RESET_MAX_ATTEMPTS },
+      },
+      select: { codeHash: true },
+    });
+    if (!stored) return false;
+
+    if (hashesMatch(stored.codeHash, hashResetCode(secret, user.id, input.code))) return true;
+
+    await tx.passwordResetCode.updateMany({
+      where: { id: latest.id },
+      data: { attempts: { increment: 1 } },
+    });
+    // Returned, not thrown: throwing here would roll the increment back.
+    return false;
+  });
+
+  if (!matched) throw invalidResetCodeError();
+}
+
+// Pads success and expected failures to the response floor. Unexpected failures
+// surface at once, stripped of anything that could quote query arguments.
+async function runPadded(failureLabel: string, work: (secret: string) => Promise<void>): Promise<void> {
   const secret = requireSecret();
   const startedAt = Date.now();
 
   try {
-    await applyReset(input, secret);
+    await work(secret);
   } catch (error) {
-    // Unexpected failures surface at once; only the normal outcomes are padded.
     if (!(error instanceof HttpError)) {
-      throw new Error(`Password reset failed: ${describeError(error)}`);
+      throw new Error(`${failureLabel}: ${describeError(error)}`);
     }
     await padResponse(startedAt);
     throw error;
   }
 
   await padResponse(startedAt);
+}
+
+export async function verifyResetCode(input: VerifyResetCodeInput): Promise<void> {
+  await runPadded('Password reset code verification failed', (secret) => checkCode(input, secret));
+}
+
+export async function resetPassword(input: ResetPasswordInput): Promise<void> {
+  await runPadded('Password reset failed', (secret) => applyReset(input, secret));
 }
