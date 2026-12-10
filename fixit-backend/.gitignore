@@ -5,3 +5,4 @@ src/generated/
 !.env.test.example
 sequence-diagrams/
 flow-docs/
+eng.traineddata
