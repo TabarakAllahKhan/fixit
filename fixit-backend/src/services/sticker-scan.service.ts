@@ -1,11 +1,12 @@
 import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import sharp from 'sharp';
+import sharp, { type Sharp } from 'sharp';
 import Tesseract from 'tesseract.js';
 import type { StickerScanData } from '../types/ocr.dto.js';
 import { HttpError } from '../utils/httpError.js';
 import { extractStickerData, type OcrPass, type OcrWord } from './sticker-extraction.js';
+import { hasReadableWord, lacksLocatingWords, MAX_CROP_LONG_EDGE, planCrop, type ImageSize } from './sticker-roi.js';
 
 // Model-sticker OCR (brand + model number). Local only: the photo is never
 // sent to an external provider and never persisted.
@@ -14,12 +15,28 @@ export interface StickerVariant {
   /** Single-channel PNG. */
   png: Buffer;
   binarized: boolean;
+  width: number;
+  height: number;
+}
+
+/** The words of the first full-frame pass and the size of the image it read. */
+export interface StickerLocator extends ImageSize {
+  words: OcrWord[];
 }
 
 export interface PreparedStickerImage {
+  /** Full-frame variants. The first one is also the first locator. */
   variants: StickerVariant[];
   /** Long edge of the original (orientation-corrected) photo, in pixels. */
   originalLongEdge: number;
+  /**
+   * Higher-resolution variants of the region holding the printed text, or null
+   * when the full frame should be read. Reads the photo again only if a crop is
+   * worthwhile.
+   */
+  refine?: (locator: StickerLocator, budget: { deadline: number }) => Promise<StickerVariant[] | null>;
+  /** Stops refinement, resolves once it no longer touches the photo file, and gives up the crop slot. */
+  release?: () => Promise<void>;
 }
 
 /** Engine boundary, so another OCR engine can be added without changing the endpoint. */
@@ -58,6 +75,15 @@ const LAYOUTS = [
   { layout: 'auto', psm: Tesseract.PSM.AUTO },
 ] as const;
 
+// ---- High-resolution crop ----------------------------------------------------
+// For distant photos: the sticker region (sticker-roi.ts) is re-read from a
+// larger decode. "Plain" crop variants are enhanced but never thresholded.
+const CROP_OUTPUT_SHARES = [0.8, 1] as const;
+const CLAHE_TILE = 64;
+const SHARPEN_SIGMA = 1;
+/** Crop passes after which a crop that read no word at all is abandoned. */
+const CROP_PROBE_PASSES = 2;
+
 // ---- Time and CPU limits ----------------------------------------------------
 /** Hard deadline for OCR of one photo. Running work is killed when it passes. */
 export const STICKER_OCR_DEADLINE_MS = 10_000;
@@ -68,12 +94,79 @@ export const IMAGE_UNREADABLE_MESSAGE = 'image: The file could not be read as an
 export const IMAGE_TOO_LARGE_MESSAGE = `image: The image is too large. Use a photo of at most ${MAX_IMAGE_PIXELS / 1_000_000} megapixels`;
 export const OCR_BUSY_MESSAGE = 'Sticker scanning is busy right now. Please try again in a moment, or enter the details manually.';
 
+const openPhoto = (filePath: string) => sharp(filePath, { limitInputPixels: MAX_IMAGE_PIXELS, failOn: 'error' });
+
+/** Decodes the photo upright, in one opaque grey channel, no larger than `longEdge`. */
+function decodeGrey(filePath: string, longEdge: number) {
+  return (
+    openPhoto(filePath)
+      .rotate() // apply EXIF orientation; output carries no metadata
+      .resize({ width: longEdge, height: longEdge, fit: 'inside', withoutEnlargement: true })
+      // Drop transparency onto white so OCR sees one opaque grey channel.
+      .flatten({ background: '#ffffff' })
+      .grayscale()
+      .toColourspace('b-w')
+  );
+}
+
+async function toVariant(image: Sharp, binarized: boolean): Promise<StickerVariant> {
+  const { data, info } = await image.png().toBuffer({ resolveWithObject: true });
+  return { png: data, binarized, width: info.width, height: info.height };
+}
+
+// Cropping is the memory peak (two at once exceeded 512 MB when measured), so
+// only one scan per process may crop. Others never wait: they read the full frame.
+let cropSlotTaken = false;
+
+/**
+ * Crop variants (80% and 100% of the planned size, each plain and binarised), or
+ * null when no crop is worthwhile, `claimSlot` refuses, or `stopped` becomes
+ * true between steps. `oriented` is the photo's upright size from its header.
+ */
+async function cropSticker(
+  filePath: string,
+  oriented: ImageSize,
+  locator: StickerLocator,
+  stopped: () => boolean,
+  claimSlot: () => boolean,
+): Promise<StickerVariant[] | null> {
+  // Decide from the header size first, so a close-up is never decoded again.
+  const shrink = Math.min(1, MAX_CROP_LONG_EDGE / Math.max(oriented.width, oriented.height));
+  const expected = { width: Math.round(oriented.width * shrink), height: Math.round(oriented.height * shrink) };
+  if (stopped() || !planCrop(locator.words, locator, expected) || !claimSlot()) return null;
+
+  // The only read of the file; everything after it works on these pixels.
+  const { data, info } = await decodeGrey(filePath, MAX_CROP_LONG_EDGE).raw().toBuffer({ resolveWithObject: true });
+  const plan = planCrop(locator.words, locator, info);
+  if (!plan) return null;
+  const { left, top, width, height } = plan;
+
+  const variants: StickerVariant[] = [];
+  for (const share of CROP_OUTPUT_SHARES) {
+    if (stopped()) return null;
+    const target = Math.round(plan.outputLongEdge * share);
+    const plain = await toVariant(
+      sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } })
+        .extract({ left, top, width, height })
+        .resize({ width: target, height: target, fit: 'inside', kernel: 'lanczos3' })
+        .clahe({ width: CLAHE_TILE, height: CLAHE_TILE })
+        .sharpen({ sigma: SHARPEN_SIGMA })
+        .normalise()
+        .toColourspace('b-w'),
+      false,
+    );
+    if (stopped()) return null;
+    // A separate step, so thresholding sees the enhanced pixels.
+    variants.push(plain, await toVariant(sharp(plain.png).threshold(BINARY_THRESHOLD).toColourspace('b-w'), true));
+  }
+  return stopped() ? null : variants;
+}
+
 /** Decodes, orients and preprocesses the upload. Throws a 400 for undecodable or oversized images. */
 export async function prepareStickerImage(filePath: string): Promise<PreparedStickerImage> {
-  const open = () => sharp(filePath, { limitInputPixels: MAX_IMAGE_PIXELS, failOn: 'error' });
-
   let width: number;
   let height: number;
+  let sideways: boolean;
   try {
     // Header only, no pixel decode, so the pixel limit is checked below with a
     // specific message; decoding (open()) still enforces limitInputPixels.
@@ -82,6 +175,7 @@ export async function prepareStickerImage(filePath: string): Promise<PreparedSti
     // EXIF orientations 5-8 swap the sides; the limits below are symmetric.
     width = meta.width;
     height = meta.height;
+    sideways = (meta.orientation ?? 1) >= 5;
   } catch {
     throw new HttpError(400, 'VALIDATION_ERROR', IMAGE_UNREADABLE_MESSAGE);
   }
@@ -91,15 +185,7 @@ export async function prepareStickerImage(filePath: string): Promise<PreparedSti
 
   let working: Buffer;
   try {
-    working = await open()
-      .rotate() // apply EXIF orientation; output carries no metadata
-      .resize({ width: WORKING_LONG_EDGE, height: WORKING_LONG_EDGE, fit: 'inside', withoutEnlargement: true })
-      // Drop transparency onto white so OCR sees one opaque grey channel.
-      .flatten({ background: '#ffffff' })
-      .grayscale()
-      .toColourspace('b-w')
-      .png()
-      .toBuffer();
+    working = await decodeGrey(filePath, WORKING_LONG_EDGE).png().toBuffer();
   } catch {
     throw new HttpError(400, 'VALIDATION_ERROR', IMAGE_UNREADABLE_MESSAGE);
   }
@@ -111,10 +197,48 @@ export async function prepareStickerImage(filePath: string): Promise<PreparedSti
         .resize({ width: target, height: target, fit: 'inside', kernel: 'lanczos3' })
         .normalise()
         .toColourspace('b-w');
-    variants.push({ png: await base().png().toBuffer(), binarized: false });
-    variants.push({ png: await base().threshold(BINARY_THRESHOLD).png().toBuffer(), binarized: true });
+    variants.push(await toVariant(base(), false));
+    variants.push(await toVariant(base().threshold(BINARY_THRESHOLD), true));
   }
-  return { variants, originalLongEdge: Math.max(width, height) };
+
+  const oriented = sideways ? { width: height, height: width } : { width, height };
+  let released = false;
+  let refining: Promise<unknown> = Promise.resolve();
+  let holdsCropSlot = false;
+  const claimCropSlot = () => {
+    if (cropSlotTaken) return false;
+    cropSlotTaken = holdsCropSlot = true;
+    return true;
+  };
+  const freeCropSlot = () => {
+    if (holdsCropSlot) cropSlotTaken = holdsCropSlot = false;
+  };
+  return {
+    variants,
+    originalLongEdge: Math.max(width, height),
+    refine(locator, { deadline }) {
+      const stopped = () => released || Date.now() >= deadline;
+      // With variants to read, the slot is kept until release(): they stay in
+      // memory while OCR runs. Without them it is freed at once.
+      const work = cropSticker(filePath, oriented, locator, stopped, claimCropSlot).then(
+        (crop) => {
+          if (!crop) freeCropSlot();
+          return crop;
+        },
+        (error: unknown) => {
+          freeCropSlot();
+          throw error;
+        },
+      );
+      refining = work.catch(() => undefined);
+      return work;
+    },
+    async release() {
+      released = true;
+      await refining;
+      freeCropSlot();
+    },
+  };
 }
 
 function wordsFromBlocks(blocks: unknown): OcrWord[] {
@@ -148,10 +272,37 @@ function wordsFromBlocks(blocks: unknown): OcrWord[] {
 const TESSDATA_CACHE_DIR = join(tmpdir(), 'fixit-ocr-tessdata');
 const TIMED_OUT = Symbol('timed out');
 
+/** One OCR run per variant and layout, in order. */
+const passPlan = (variants: StickerVariant[]) => variants.flatMap((variant) => LAYOUTS.map((profile) => ({ variant, ...profile })));
+
+const longEdge = ({ width, height }: ImageSize) => Math.max(width, height);
+
+/** Crop variants for the words read in `locator`; null if there are none or refinement fails. */
+async function tryRefine(
+  image: PreparedStickerImage,
+  locator: StickerVariant,
+  words: OcrWord[],
+  deadline: number,
+): Promise<StickerVariant[] | null> {
+  if (!image.refine || Date.now() >= deadline) return null;
+  const { width, height } = locator;
+  try {
+    return await image.refine({ words, width, height }, { deadline });
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Local Tesseract engine. One worker per request. Every await races the
  * deadline; when it passes, the worker thread is terminated, which stops a
  * recognition already in progress and releases its CPU.
+ *
+ * The first full-frame pass locates the text; if it finds too few words, the
+ * larger plain full-frame pass is run early as a second locator. If a crop is
+ * worthwhile, the result is made of crop passes only; otherwise, or if the
+ * first crop passes read nothing, of full-frame passes only. The two are never
+ * mixed.
  */
 export const tesseractStickerEngine: StickerOcrEngine = {
   async readPasses(image, { deadline }) {
@@ -179,24 +330,77 @@ export const tesseractStickerEngine: StickerOcrEngine = {
       }
       worker = created;
 
+      const active = worker;
+      const runPass = async ({ variant, layout, psm }: ReturnType<typeof passPlan>[number]): Promise<OcrPass | typeof TIMED_OUT> => {
+        // Already-settled work can beat the timer in a race; check the clock too.
+        if (Date.now() >= deadline) return TIMED_OUT;
+        if ((await race(active.setParameters({ tessedit_pageseg_mode: psm }))) === TIMED_OUT) return TIMED_OUT;
+        const result = await race(active.recognize(variant.png, {}, { blocks: true }));
+        if (result === TIMED_OUT) return TIMED_OUT;
+        const data = result.data;
+        return {
+          text: typeof data?.text === 'string' ? data.text : '',
+          words: wordsFromBlocks(data?.blocks),
+          profile: { layout, binarized: variant.binarized },
+        };
+      };
+
       // Layouts alternate per variant so a run cut short by the deadline still
       // mixes pipelines (each pass's profile is recorded either way).
-      for (const variant of image.variants) {
-        for (const { layout, psm } of LAYOUTS) {
-          // Already-settled work can beat the timer in a race; check the clock too.
-          if (Date.now() >= deadline) return passes;
-          if ((await race(worker.setParameters({ tessedit_pageseg_mode: psm }))) === TIMED_OUT) return passes;
-          const result = await race(worker.recognize(variant.png, {}, { blocks: true }));
-          if (result === TIMED_OUT) return passes;
-          const data = result.data;
-          passes.push({
-            text: typeof data?.text === 'string' ? data.text : '',
-            words: wordsFromBlocks(data?.blocks),
-            profile: { layout, binarized: variant.binarized },
-          });
-        }
+      const [first, ...rest] = passPlan(image.variants);
+      if (!first) return passes;
+      const locator = await runPass(first);
+      if (locator === TIMED_OUT) return passes;
+      passes.push(locator);
+
+      let crop = await race(tryRefine(image, first.variant, locator.words, deadline));
+      if (crop === TIMED_OUT) return passes;
+
+      // Distant text can be too small to locate. The larger plain pass is part
+      // of the full frame anyway, so running it early costs nothing extra there.
+      const retryJob =
+        image.refine && !crop?.length && lacksLocatingWords(locator.words)
+          ? rest.find((job) => job.layout === 'sparse' && !job.variant.binarized && longEdge(job.variant) > longEdge(first.variant))
+          : undefined;
+      let retried: OcrPass | undefined;
+      if (retryJob) {
+        const pass = await runPass(retryJob);
+        if (pass === TIMED_OUT) return passes;
+        retried = pass;
+        crop = await race(tryRefine(image, retryJob.variant, pass.words, deadline));
+        if (crop === TIMED_OUT) return [...passes, retried];
       }
-      return passes;
+
+      if (crop?.length) {
+        const cropPasses: OcrPass[] = [];
+        let abandoned = false;
+        try {
+          for (const job of passPlan(crop)) {
+            const pass = await runPass(job);
+            if (pass === TIMED_OUT) return cropPasses;
+            cropPasses.push(pass);
+            abandoned = cropPasses.length === CROP_PROBE_PASSES && !cropPasses.some((p) => hasReadableWord(p.words));
+            if (abandoned) break;
+          }
+        } catch {
+          abandoned = true;
+        }
+        if (!abandoned) return cropPasses;
+      }
+
+      for (const job of rest) {
+        // The retry pass was already read; it keeps its planned position.
+        if (job === retryJob && retried) {
+          passes.push(retried);
+          retried = undefined;
+          continue;
+        }
+        const pass = await runPass(job);
+        if (pass === TIMED_OUT) break;
+        passes.push(pass);
+      }
+      // Still unplaced only if the deadline cut the loop before its position.
+      return retried ? [...passes, retried] : passes;
     } finally {
       clearTimeout(timer);
       if (worker) await worker.terminate().catch(() => undefined);
@@ -229,8 +433,13 @@ export async function scanSticker(
   try {
     const image = await prepareStickerImage(filePath);
     const deadline = Date.now() + (options.deadlineMs ?? STICKER_OCR_DEADLINE_MS);
-    const passes = await engine.readPasses(image, { deadline });
-    return extractStickerData(passes, { lowResolution: image.originalLongEdge < LOW_RESOLUTION_LONG_EDGE });
+    try {
+      const passes = await engine.readPasses(image, { deadline });
+      return extractStickerData(passes, { lowResolution: image.originalLongEdge < LOW_RESOLUTION_LONG_EDGE });
+    } finally {
+      // The caller deletes the upload once this settles.
+      await image.release?.();
+    }
   } finally {
     activeScans -= 1;
   }

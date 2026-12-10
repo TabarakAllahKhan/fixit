@@ -107,6 +107,47 @@ describe('modelReadingsFromPass', () => {
   it('does not take a value from far below the label', () => {
     expect(modelReadingsFromPass(pass([['MODEL'], ['For'], ['ABC1234']]))).toEqual([]);
   });
+
+  it('reads the value after "MODEL NAME" and "ModelName"', () => {
+    expect(modelReadingsFromPass(pass([['MODEL', 'NAME', V]]))).toEqual([V]);
+    expect(modelReadingsFromPass(pass([['Model', 'Name', ':', V]]))).toEqual([V]);
+    expect(modelReadingsFromPass(pass([['ModelName', V]]))).toEqual([V]);
+    expect(modelReadingsFromPass(pass([['ModelName:'], [V]]))).toEqual([V]);
+  });
+
+  it.each([
+    ['MODEL:RT21', 'RT21'],
+    ['Model.No:WW90', 'WW90'],
+    ['TYPE#AB1234', 'AB1234'],
+    ['MODEL:AB12.5', 'AB12.5'],
+    ['Model.Name:WW90', 'WW90'],
+    ['MODEL.:#KDF4521AS', 'KDF4521AS'],
+    [`M/N:${V}`, V],
+  ])('splits the glued token %s after its longest label prefix', (token, value) => {
+    expect(modelReadingsFromPass(pass([[token]]))).toEqual([value]);
+  });
+
+  it('never splits a token that has no separator', () => {
+    for (const token of ['MODELRT21', 'MODELNOWW90', 'TYPEAB1234', 'MODEL-RT21', 'MODEL/RT21']) {
+      expect(modelReadingsFromPass(pass([[token]]))).toEqual([]);
+    }
+  });
+
+  it('never reads a glued serial or part number as the model', () => {
+    for (const token of ['S/N:0EG24GDB500248', 'P/N#DA97-12345A', 'SerialNo.X123456', 'MODEL.SERNO.X123456', 'MODEL:S/N:X123456']) {
+      expect(modelReadingsFromPass(pass([[token]]))).toEqual([]);
+    }
+  });
+
+  it('ignores a glued token whose value is empty, invalid or not after a model label', () => {
+    for (const token of ['MODEL:', 'Model.No:', 'MODEL:A1', 'MODEL:SAMSUNG', 'MODEL:1234567', 'MODEL:RT21(M6)', 'VOLTS:AB1234']) {
+      expect(modelReadingsFromPass(pass([[token]]))).toEqual([]);
+    }
+  });
+
+  it('counts a value read both glued and next to a label once per pass', () => {
+    expect(modelReadingsFromPass(pass([[`MODEL:${V}`], ['MODEL', V]]))).toEqual([V]);
+  });
 });
 
 describe('brandReadingsFromPass', () => {
@@ -226,6 +267,25 @@ describe('extractStickerData', () => {
       brand: { value: 'Samsung', status: 'DETECTED', candidates: ['Samsung'] },
       modelNumber: { value: V, status: 'DETECTED', candidates: [V] },
       message: null,
+    });
+  });
+
+  it('gives glued readings no extra weight: 3 supporting passes of 8 stay UNCERTAIN', () => {
+    const three = PROFILES.map((profile, i) => pass(i < 3 ? [[`MODEL:${V}`]] : [['~~']], '', profile));
+    expect(extractStickerData(three, { lowResolution: false }).modelNumber).toEqual({
+      value: null,
+      status: 'UNCERTAIN',
+      candidates: [V],
+    });
+  });
+
+  it('stays UNCERTAIN when a glued reading conflicts with the others', () => {
+    const mixed = everyProfile(sticker);
+    mixed[7] = pass([['MODEL:RT21M62155G/AA']], '', PROFILES[7]);
+    expect(extractStickerData(mixed, { lowResolution: false }).modelNumber).toEqual({
+      value: null,
+      status: 'UNCERTAIN',
+      candidates: [V, 'RT21M62155G/AA'],
     });
   });
 

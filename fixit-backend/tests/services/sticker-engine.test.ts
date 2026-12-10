@@ -1,5 +1,9 @@
 // Deadline behaviour of the Tesseract sticker engine. tesseract.js is MOCKED
 // so recognitions can hang on purpose; no real OCR runs here.
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import sharp from 'sharp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const { createWorker } = vi.hoisted(() => ({ createWorker: vi.fn() }));
@@ -7,13 +11,17 @@ vi.mock('tesseract.js', () => ({
   default: { createWorker, OEM: { LSTM_ONLY: 1 }, PSM: { SPARSE_TEXT: '11', AUTO: '3' } },
 }));
 
-import { tesseractStickerEngine, type PreparedStickerImage } from '../../src/services/sticker-scan.service.js';
+import {
+  prepareStickerImage,
+  tesseractStickerEngine,
+  type PreparedStickerImage,
+  type StickerVariant,
+} from '../../src/services/sticker-scan.service.js';
+
+const variant = (name: string, binarized: boolean): StickerVariant => ({ png: Buffer.from(name), binarized, width: 1000, height: 750 });
 
 const image: PreparedStickerImage = {
-  variants: [
-    { png: Buffer.from('a'), binarized: false },
-    { png: Buffer.from('b'), binarized: true },
-  ],
+  variants: [variant('a', false), variant('b', true)],
   originalLongEdge: 500,
 };
 
@@ -104,5 +112,215 @@ describe('tesseractStickerEngine deadline', () => {
     const passes = await tesseractStickerEngine.readPasses(image, { deadline });
     expect(passes.length).toBeLessThan(4);
     expect(worker.terminate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('tesseractStickerEngine high-resolution refinement', () => {
+  const crop = [variant('c', false), variant('d', true)];
+  const FULL_FRAME = ['a sparse', 'a auto', 'b sparse', 'b auto'];
+  const CROP_ONLY = ['c sparse', 'c auto', 'd sparse', 'd auto'];
+
+  /** A worker whose pass text names the image and layout it read. `wordFor` gives the one word of that pass. */
+  function namingWorker(wordFor: (image: string, call: number) => string | null = () => 'AB1234') {
+    let psm = '';
+    const read: string[] = [];
+    const worker = {
+      setParameters: vi.fn(async (params: { tessedit_pageseg_mode: string }) => {
+        psm = params.tessedit_pageseg_mode;
+      }),
+      recognize: vi.fn(async (png: Buffer) => {
+        const name = `${png.toString()} ${psm === '11' ? 'sparse' : 'auto'}`;
+        read.push(name);
+        const text = wordFor(png.toString(), read.length);
+        const words = text === null ? [] : [{ text, confidence: 5, bbox: { x0: 1, y0: 2, x1: 30, y1: 12 } }];
+        return { data: { text: name, blocks: [{ paragraphs: [{ lines: [{ words }] }] }] } };
+      }),
+      terminate: vi.fn().mockResolvedValue(undefined),
+    };
+    createWorker.mockResolvedValue(worker);
+    return { worker, read };
+  }
+
+  const run = async (refine: PreparedStickerImage['refine'], deadlineMs = 5_000) =>
+    (await tesseractStickerEngine.readPasses({ ...image, refine }, { deadline: Date.now() + deadlineMs })).map((p) => p.text);
+
+  it('gives the first full-frame pass to refine as the locator, with the size it read', async () => {
+    namingWorker();
+    const refine = vi.fn().mockResolvedValue(null);
+    const deadline = Date.now() + 5_000;
+    await tesseractStickerEngine.readPasses({ ...image, refine }, { deadline });
+    expect(refine).toHaveBeenCalledTimes(1);
+    expect(refine).toHaveBeenCalledWith(
+      { words: [{ text: 'AB1234', confidence: 5, bbox: { x0: 1, y0: 2, x1: 30, y1: 12 } }], width: 1000, height: 750 },
+      { deadline },
+    );
+  });
+
+  it.each<[string, PreparedStickerImage['refine']]>([
+    ['returns null', () => Promise.resolve(null)],
+    ['returns no variants', () => Promise.resolve([])],
+    ['rejects', () => Promise.reject(new Error('decode failed'))],
+    [
+      'throws',
+      () => {
+        throw new Error('decode failed');
+      },
+    ],
+  ])('reads the full frame, reading the locator once, when refine %s', async (_, refine) => {
+    const { read } = namingWorker();
+    expect(await run(refine)).toEqual(FULL_FRAME);
+    expect(read).toEqual(FULL_FRAME);
+  });
+
+  it('returns crop passes only, without the locator, when the crop succeeds', async () => {
+    const { read, worker } = namingWorker();
+    expect(await run(() => Promise.resolve(crop))).toEqual(CROP_ONLY);
+    expect(read).toEqual(['a sparse', ...CROP_ONLY]);
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['no word', null],
+    ['only single characters', 'A'],
+  ])('abandons a crop whose first two passes read %s, and restores the locator pass', async (_, cropWord) => {
+    const { read } = namingWorker((name) => (name === 'c' || name === 'd' ? cropWord : 'AB1234'));
+    // The locator is first and is not read again; no crop pass is returned.
+    expect(await run(() => Promise.resolve(crop))).toEqual(FULL_FRAME);
+    expect(read).toEqual(['a sparse', 'c sparse', 'c auto', 'a auto', 'b sparse', 'b auto']);
+  });
+
+  it.each([2, 3])('keeps the crop when one of its first two passes reads a word (call %i)', async (readableCall) => {
+    // Call 1 is the locator, calls 2 and 3 are the first two crop passes.
+    namingWorker((_, call) => (call === readableCall ? 'AB' : null));
+    expect(await run(() => Promise.resolve(crop))).toEqual(CROP_ONLY);
+  });
+
+  it('falls back to the full frame when a crop pass fails', async () => {
+    namingWorker((name) => {
+      if (name === 'd') throw new Error('bad crop');
+      return 'AB1234';
+    });
+    expect(await run(() => Promise.resolve(crop))).toEqual(FULL_FRAME);
+  });
+
+  it('returns only the locator at the deadline when refine hangs, and terminates the worker', async () => {
+    const { worker } = namingWorker();
+    const started = Date.now();
+    expect(await run(() => new Promise(() => undefined), 100)).toEqual(['a sparse']);
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not surface a refine rejection that arrives after the deadline', async () => {
+    const { read } = namingWorker();
+    let rejectLate: (error: Error) => void = () => undefined;
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      await run(() => new Promise((_, reject) => { rejectLate = reject; }), 50);
+      rejectLate(new Error('late'));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unhandled).not.toHaveBeenCalled();
+      expect(read).toEqual(['a sparse']);
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
+
+  it.each([
+    [2, []],
+    [4, ['c sparse', 'c auto']],
+  ])('returns only completed crop passes when recognition %i hangs past the deadline', async (hangingCall, expected) => {
+    const { worker } = namingWorker();
+    const recognize = worker.recognize.getMockImplementation()!;
+    let calls = 0;
+    worker.recognize.mockImplementation((png: Buffer) => (++calls === hangingCall ? new Promise(() => undefined) : recognize(png)));
+    expect(await run(() => Promise.resolve(crop), 100)).toEqual(expected);
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  describe('second locator when the first finds too few words', () => {
+    const large = (name: string, binarized: boolean): StickerVariant => ({ ...variant(name, binarized), width: 1400, height: 1050 });
+    const sized: PreparedStickerImage = { ...image, variants: [...image.variants, large('e', false), large('f', true)] };
+    const ALL = [...FULL_FRAME, 'e sparse', 'e auto', 'f sparse', 'f auto'];
+    // The naming worker's words have low confidence, so none of them qualifies.
+    const read2 = async (refine: PreparedStickerImage['refine'], deadlineMs = 5_000) =>
+      (await tesseractStickerEngine.readPasses({ ...sized, refine }, { deadline: Date.now() + deadlineMs })).map((p) => p.text);
+    /** No crop from the first locator, `second` from the retry. */
+    const onRetry = (second: () => Promise<StickerVariant[] | null>) => vi.fn().mockResolvedValueOnce(null).mockImplementationOnce(second);
+
+    it('crops from the larger plain pass, giving refine the size that pass read', async () => {
+      const { read } = namingWorker();
+      const refine = onRetry(() => Promise.resolve(crop));
+      expect(await read2(refine)).toEqual(CROP_ONLY);
+      expect(read).toEqual(['a sparse', 'e sparse', ...CROP_ONLY]);
+      expect(refine).toHaveBeenCalledTimes(2);
+      expect(refine.mock.calls[1][0]).toMatchObject({ width: 1400, height: 1050 });
+    });
+
+    it('reads every full-frame pass once, in the planned order, when there is still no crop', async () => {
+      const { read } = namingWorker();
+      expect(await read2(vi.fn().mockResolvedValue(null))).toEqual(ALL);
+      expect(read).toHaveLength(ALL.length);
+      expect(new Set(read)).toEqual(new Set(ALL));
+    });
+
+    it('restores the full frame without re-reading when the retry crop reads nothing', async () => {
+      const { read } = namingWorker((name) => (name === 'c' || name === 'd' ? null : 'AB1234'));
+      expect(await read2(onRetry(() => Promise.resolve(crop)))).toEqual(ALL);
+      expect(read.filter((name) => name === 'e sparse')).toHaveLength(1);
+    });
+
+    it('does not retry when the first locator found enough words', async () => {
+      const words = Array.from({ length: 3 }, () => ({ text: 'AB1234', confidence: 90, bbox: { x0: 1, y0: 2, x1: 30, y1: 12 } }));
+      const worker = fakeWorker(() => Promise.resolve({ data: { text: '', blocks: [{ paragraphs: [{ lines: [{ words }] }] }] } }));
+      createWorker.mockResolvedValue(worker);
+      const refine = vi.fn().mockResolvedValue(null);
+      await read2(refine);
+      expect(refine).toHaveBeenCalledTimes(1);
+      expect(worker.recognize).toHaveBeenCalledTimes(ALL.length);
+    });
+
+    it('keeps the retry pass when the deadline cuts the passes before its position', async () => {
+      const { worker } = namingWorker();
+      const recognize = worker.recognize.getMockImplementation()!;
+      let calls = 0;
+      // Call 1 is the locator, call 2 the retry; call 3 hangs.
+      worker.recognize.mockImplementation((png: Buffer) => (++calls === 3 ? new Promise(() => undefined) : recognize(png)));
+      expect(await read2(vi.fn().mockResolvedValue(null), 100)).toEqual(['a sparse', 'e sparse']);
+      expect(worker.terminate).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns both locator passes at the deadline when the retry refine hangs', async () => {
+      const { worker } = namingWorker();
+      expect(await read2(onRetry(() => new Promise(() => undefined)), 100)).toEqual(['a sparse', 'e sparse']);
+      expect(worker.terminate).toHaveBeenCalledTimes(1);
+    });
+  });
+});
+
+describe('two scans that both want to crop (real sharp)', () => {
+  it('crops one and gives the other its normal full-frame passes', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'fixit-sticker-slot-'));
+    const file = join(dir, 'distant.jpg');
+    await sharp({ create: { width: 4000, height: 3000, channels: 3, background: '#ffffff' } }).jpeg().toFile(file);
+    // Every pass reads three small words, so both scans plan the same crop.
+    const words = [0, 20, 40].map((dy) => ({ text: 'AB12', confidence: 90, bbox: { x0: 650, y0: 150 + dy, x1: 750, y1: 160 + dy } }));
+    createWorker.mockImplementation(async () =>
+      fakeWorker(async () => ({ data: { text: '', blocks: [{ paragraphs: [{ lines: [{ words }] }] }] } })),
+    );
+    const images = [await prepareStickerImage(file), await prepareStickerImage(file)];
+    const refined = images.map((prepared) => vi.spyOn(prepared, 'refine'));
+    try {
+      const budget = { deadline: Date.now() + 10_000 };
+      const results = await Promise.all(images.map((prepared) => tesseractStickerEngine.readPasses(prepared, budget)));
+      const crops = await Promise.all(refined.map((spy) => spy.mock.results[0].value as Promise<StickerVariant[] | null>));
+      expect(crops.filter(Boolean)).toHaveLength(1);
+      // Both finish with a complete set of eight passes.
+      expect(results.map((passes) => passes.length)).toEqual([8, 8]);
+    } finally {
+      await Promise.all(images.map((prepared) => prepared.release!()));
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

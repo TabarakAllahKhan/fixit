@@ -407,6 +407,64 @@ No frontend caller yet.
 - Real fixture results (`tests/ocr-real/fixtures`, images git-ignored): Samsung → brand
   DETECTED `Samsung`, model UNCERTAIN with `RT21M6215SG/AA` first; blur/noise → NOT_FOUND +
   retake message. Accuracy is measured on one real photo only.
+- Timing baseline (2026-12-10, local, `85fac41`): the close-up takes about 4.2 s for 8 passes; the noise fixture hits
+  the 10 s deadline after 2 passes.
+- **Preprocessing:** the upload is decoded once to a greyscale working image (≤1400 px long edge, never enlarged,
+  transparency flattened onto white). From it come four variants in this order: 1000 px plain, 1000 px binarised
+  (threshold 110), 1400 px plain, 1400 px binarised (Lanczos3, normalised; small photos are enlarged here). Each is
+  read with PSM 11, then PSM 3.
+- **Worker and deadline:** one Tesseract worker per request. The 10 s deadline starts after preprocessing; every await
+  races it, the worker is terminated on exit (also one that starts late), and completed passes are still used.
+- **File lifecycle:** the controller unlinks the upload as soon as `scanSticker` settles, so nothing may read the file
+  after that. The concurrency slot is held for the whole call.
+- **EXIF and coordinates:** orientation is applied when decoding (`rotate()`). The header dimensions used for the size
+  limits and `originalLongEdge` are pre-rotation, which is safe only because both are orientation-independent. Word
+  boxes are in the coordinates of the rotated variant that pass read; anything mapping them back to the source must
+  use the rotated dimensions, with separate X and Y factors.
+- **Model parsing:** the value is the token right of a model label on the same row (skipping up to 3 filler words) or
+  directly below it; a serial or part label stops the read. A model token is 4–30 characters with both letters and
+  digits.
+- **Confidence safeguards:** passes of one photo are correlated, so any conflicting full reading forces `UNCERTAIN`; a
+  shorter reading contained in a more frequent one is treated as truncation and still counts against the share;
+  a field failing `safeField` validation becomes `NOT_FOUND`; fewer passes can never make `DETECTED` easier.
+  Photos under 800 px only add an advisory hint.
+- **Distant photos (plan and results in `PROJECT_PLAN.md` §13):** the parser also reads `MODEL NAME`,
+  `ModelName` and glued `MODEL:X`. The first pass is the *locator*; if its words are small enough,
+  `sticker-roi.ts` plans a crop, the upload is decoded again (≤2400 px) and 4 crop variants × 2 layouts replace the
+  full-frame passes. Pipelines are never mixed; a crop that reads no word in its first two passes is abandoned and the
+  locator pass restored. `scanSticker` waits for refinement to stop touching the file before it settles.
+  If the 1000 px locator has fewer than 3 qualifying words, the 1400 px plain sparse pass runs early as a second
+  locator; with no crop it is reused in its normal position, so that path costs no extra pass.
+- **Step 3 findings (2026-12-10, internet-sourced, derived and synthetic images only; no camera photo validated):**
+  - Cropping is not reliably better: of five cropping cases, one improved, two got worse, two did not change.
+  - The 5th–95th percentile position trim dropped the outermost word on each side once there were more than 20 words,
+    which cut the model row from a real sticker. **It is removed (2026-12-10, uncommitted); only the height filter
+    (>3× median) remains. Do not reintroduce a rank-based position trim.** That image now reads the correct model as
+    `DETECTED`; the other 30 evaluation images gave the same outcome as before. The larger crop makes it about 15–25%
+    slower (one of 10 runs hit the deadline, still `DETECTED`), and one pass adds a wrong `UNCERTAIN` brand `GE`.
+    With no position filter, a stray high-confidence word far from the sticker now widens the crop (not seen to cause
+    harm in this set).
+  - Three to five junk words are enough to trigger a bad crop; a minimum of 6 avoided both harmful cases seen.
+  - A crop edge can truncate a model number and make several passes agree on the truncated value. Only the
+    plain-and-binarised requirement stopped one such `DETECTED`. Agreement between passes does not protect against an
+    error that every pass shares.
+  - Very distant text fails because of size, not preprocessing or page mode.
+  - On small internet images the limiting factors are OCR reading the label and value together, and the brand list
+    (no TCL, Kenwood or Dawlance), more than resolution. Models with parentheses or spaces cannot be parsed.
+- **One crop at a time:** refinement is the memory peak (two cropping scans reached ~600 MB). A process-wide slot in
+  `sticker-scan.service.ts` is claimed without waiting, only once a crop is worthwhile and before the photo is decoded
+  again. A refused scan reads the full frame (so it can get a weaker result than it would alone). The slot is freed at
+  once if refinement yields nothing or throws, otherwise by `release()`, because the crop buffers live through OCR.
+  Any caller of `refine` must call `release()`. Local server peak with two scans: 470–489 MB RSS on Windows; Linux /
+  Render unmeasured.
+- **Running the server without `.env`:** `dotenv/config` reads `.env` from the working directory only, so starting
+  `src/server.ts` from another directory with dummy env values (unreachable `DATABASE_URL`) exercises OCR over HTTP
+  with no database.
+- **Measuring lesson:** on this laptop sustained OCR on battery throttles the CPU about 3×, enough to hit the 10 s
+  deadline; pause between runs and check pass counts. A script calling `Tesseract.createWorker` without `cachePath`
+  writes `eng.traineddata` into the working directory.
+- Decisions that outlast that work (2026-12-10): stay on local Tesseract with an unchanged API; Tesseract confidence
+  never establishes that a value is correct; better recall must not relax the DETECTED rule.
 - Client upload note: in Expo SDK 58 the global `fetch` on iOS/Android is `expo/fetch`, which
   rejects React Native `{ uri, name, type }` FormData parts before sending; the app appends an
   `expo-file-system` `File` (or a `bytes()` part) instead. curl/HTTP clients are unaffected.

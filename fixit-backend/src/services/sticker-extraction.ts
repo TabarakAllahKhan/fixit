@@ -64,7 +64,7 @@ const MODEL_MIN_LENGTH = 4;
 const MODEL_MAX_LENGTH = 30;
 const MAX_FILLER_WORDS = 3;
 
-function labelKey(raw: string): string {
+export function labelKey(raw: string): string {
   return raw
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
@@ -73,9 +73,9 @@ function labelKey(raw: string): string {
 }
 
 // Words that introduce a model identifier (English/French/German/Spanish/Italian forms).
-const MODEL_LABELS = new Set([
+export const MODEL_LABELS: ReadonlySet<string> = new Set([
   'MODEL', 'MODELE', 'MODELL', 'MODELO', 'MODELLO', 'MOD', 'MODELNO', 'MODELNR', 'MODELNUMBER',
-  'MODELCODE', 'MODNO', 'MODNR', 'M/N', 'TYPE', 'TYP', 'TIPO',
+  'MODELCODE', 'MODELNAME', 'MODNO', 'MODNR', 'M/N', 'TYPE', 'TYP', 'TIPO',
 ]);
 // Words that introduce a different identifier; never read as the model.
 const OTHER_ID_LABELS = new Set([
@@ -83,7 +83,9 @@ const OTHER_ID_LABELS = new Set([
   'P/N', 'PN', 'PART', 'PARTNO', 'ENR', 'E-NR', 'FD', 'PNC', 'IMEI', 'BARCODE',
 ]);
 // Label continuations and punctuation that may sit between a label and its value.
-const FILLER_WORDS = new Set(['CODE', 'NO', 'NR', 'NUMBER', 'NUM', 'DE', 'DU', 'DEL', 'N', 'NO.', '']);
+const FILLER_WORDS = new Set(['CODE', 'NAME', 'NO', 'NR', 'NUMBER', 'NUM', 'DE', 'DU', 'DEL', 'N', 'NO.', '']);
+// Punctuation that can glue a label to its value in one OCR token ("MODEL:AB123").
+const GLUE_SEPARATORS = /[:.#]+/g;
 
 const isModelLabel = (word: OcrWord) => MODEL_LABELS.has(labelKey(word.text));
 const isOtherIdLabel = (word: OcrWord) => OTHER_ID_LABELS.has(labelKey(word.text));
@@ -130,12 +132,33 @@ function valueAfter(sequence: OcrWord[]): string | null {
   return null;
 }
 
-/** Distinct model readings in one pass: values to the right of, or directly below, a model label. */
+/**
+ * The value of a token that holds both a model label and its value. The label is
+ * the LONGEST known prefix ending at a separator, so "Model.No:WW90" splits
+ * after "Model.No". A token without a separator is never split.
+ */
+function gluedValue(text: string): string | null {
+  let rest: string | null = null;
+  for (const separator of text.matchAll(GLUE_SEPARATORS)) {
+    if (MODEL_LABELS.has(labelKey(text.slice(0, separator.index)))) {
+      rest = text.slice(separator.index + separator[0].length);
+    }
+  }
+  if (rest === null) return null;
+  // "MODEL.SERNO.X123" carries a serial number, not a model.
+  const [head] = rest.split(GLUE_SEPARATORS);
+  if (OTHER_ID_LABELS.has(labelKey(head))) return null;
+  return normalizeModelToken(rest);
+}
+
+/** Distinct model readings in one pass: values glued to, to the right of, or directly below a model label. */
 export function modelReadingsFromPass(pass: OcrPass): string[] {
   const readings = new Set<string>();
   const words = pass.words.filter((word) => word.text.trim() !== '');
 
   for (const label of words) {
+    const glued = gluedValue(label.text);
+    if (glued) readings.add(glued);
     if (!isModelLabel(label)) continue;
     const h = height(label.bbox);
 

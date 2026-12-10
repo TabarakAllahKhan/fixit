@@ -4,25 +4,38 @@ Snapshot of where the project is **now**. Read `CLAUDE.md` (rules), `PROJECT_PLA
 at the start of every session. Contracts, technical history and lessons are in `fixit-backend/CONTEXT.md` (history:
 §14). Replace stale content rather than appending. Do not trust this file blindly: check `git status`.
 
-**Last updated:** 2026-12-09.
+**Last updated:** 2026-12-10.
 
 ## 1. Now
 
-- **Forgot Password** (`7654bc6`), **Expo SDK 58.1.2** (`2986a61`) and **auth concurrency hardening** (`21e38db`;
-  `CONTEXT.md` §5.1) are committed **and pushed**: HEAD `c4c1bda` equals `origin/feat/backend-setup`.
-- **`TRUST_PROXY_HOPS`** (2026-12-09): implemented, DB-free verified, **uncommitted** (§2). Render's real hop count is
-  **unverified**; the default `0` trusts no proxy.
-- Preparing the first **Render QA deployment** and a **standalone EAS QA APK** (Android). **Neither has been done.**
-  Blockers and decisions: §3.
-- Most recent features still need device testing (§7).
+- **Sticker OCR for distant photos: finished and validated locally, awaiting approval to close** (details below).
+- **Forgot Password** (`7654bc6`), **Expo SDK 58.1.2** (`2986a61`), **auth concurrency hardening** (`21e38db`) and
+  **`TRUST_PROXY_HOPS`** (`85fac41`) are committed and pushed. Render's real proxy hop count is **unverified**; the
+  default `0` trusts no proxy.
+- Render QA deployment and a standalone EAS QA APK are not recorded as done (§3). Recent features need device testing
+  (§8).
+
+### Sticker OCR (all uncommitted)
+
+- Done: label parsing, high-resolution crop, percentile trim removal, 1400 px locator retry, and **one crop at a
+  time** (a concurrent scan reads the full frame instead of waiting).
+- Validated 2026-12-10, including `POST /ocr/sticker` on a local server (`PROJECT_PLAN.md` §13.9).
+- **Outstanding before deploying:** real phone-camera photos (none tested); memory and speed on Linux / Render (local
+  two-scan peak 470–489 MB against a 512 MB limit).
+- **Known limits, not in this phase:** `KDC-1` truncation, `synth-wide` brand loss, wrong `UNCERTAIN` brand `GE` on
+  `kenwood-kec`, brand list, parser limits.
+
+No DB, live providers, `.env`, staging or commits.
 
 ## 2. Git state
 
 - Branch `feat/backend-setup` (upstream `origin/feat/backend-setup`, the only remote branch).
-- HEAD `c4c1bda`, level with upstream (`git status -sb`, 2026-12-09). All backend commits needed for QA are pushed.
-- Working tree (uncommitted, nothing staged): `.claude/settings.json` (never committed); the trusted-proxy change
-  (`src/app.ts`, `src/config/env.schema.ts`, `.env.example`, `tests/config/env.test.ts`, `tests/http/app.test.ts`);
-  doc edits (`CURRENT_STATUS.md`, `fixit-backend/CONTEXT.md`). Push only when the user asks.
+- HEAD `85fac41`, level with upstream (`git status -sb`, 2026-12-10).
+- Working tree (uncommitted, nothing staged): `sticker-extraction.ts`, `sticker-scan.service.ts`, new
+  `sticker-roi.ts` and their tests (all the sticker OCR work, in `fixit-backend/`); `fixit-backend/.gitignore` (adds
+  `eng.traineddata` and `-`; not made by an agent); `.claude/settings.json` (never committed); `eas.json` (adds
+  `android.buildType: "apk"` to `preview`, plus a leading blank line; not made by the OCR task); doc edits
+  (`CURRENT_STATUS.md`, `PROJECT_PLAN.md`, `fixit-backend/CONTEXT.md`). Push only when the user asks.
 - `core.autocrlf=true` with no `.gitattributes`: see `CONTEXT.md` §14.6 before relying on a fresh checkout.
 - `fixit-backend/flow-docs/` is local only (includes the three password reset flows, 2026-12-08; after backend changes
   run `node flow-docs/shared/build-source.cjs` from `fixit-backend/`). Obsidian vault `D:\fixit-vault` mirrors this file
@@ -52,41 +65,32 @@ for eventual production. Before deployment:
 **App / EAS (not done):**
 - The QA EAS environment must set `EXPO_PUBLIC_API_URL` to the Render **HTTPS** URL. EAS does not use the local
   gitignored `.env` (`CONTEXT.md` §10).
-- The `preview` profile has no `android.buildType: "apk"`, so it would produce an AAB; only `development` builds an APK.
+- `android.buildType: "apk"` is on the `preview` profile locally, **uncommitted** (§2).
 - Android package is still the placeholder `com.anonymous.fixit`: decide before distributing a QA build.
 
-**Before production (not done; each needs approval):**
-- Change-password code invalidation and the auth races are pushed (`21e38db`); they need the `PasswordResetCode`
-  table, applied to both databases.
-- Email deliverability follow-up: inbox versus spam placement and a send to a recipient other than the developer are
-  not recorded (real Brevo delivery itself is verified, §4).
+**Before production (needs approval):** email deliverability (inbox versus spam, a recipient other than the developer).
+The auth hardening (`21e38db`) needs the `PasswordResetCode` table, which both databases have.
 
 ## 4. Forgot Password
 
-**Backend:** phase 1 (`6bd199d`): `/auth/forgot-password`, `/auth/reset-password`, mail, migration. Phase 2
-(`7654bc6`): `/auth/verify-reset-code`, reset/resend deadlock fix, concurrency tests.
-
-**App (`7654bc6`):** Penpot `Auth` page, `Forgot — 01`–`05` (approved, §10). One route, `(auth)/forgot-password`:
-email → code → new password → success → Login. Contract, rules and client behaviour: `CONTEXT.md` §5.1.
-
-**Device check (console mode):** the reset flow with `MAIL_PROVIDER=console` was tested successfully on a physical
-Android device (user-reported 2026-12-08). iOS was not tested.
-
-**Brevo delivery: verified** (user-tested 2026-12-08): a real password-reset email was received through Brevo.
-Automated tests mock the mailer and do not cover delivery.
-
-**Resend limit:** 3 code requests per email per hour, kept by the user; a 429 on Resend is expected after two resends.
-A failed resend keeps the typed code. A 429 on Resend reads "You've requested too many codes. Use your last code or try
-again later." (user-approved wording; not yet seen on a device). Penpot board `Forgot — 02k Resend limit`.
+Done: backend (`6bd199d`, `7654bc6`) and app (`7654bc6`, route `(auth)/forgot-password`, Penpot boards in §11).
+Contract, rules, client behaviour and the auth concurrency review and tests: `CONTEXT.md` §5.1.
+- User-tested 2026-12-08: the flow on a physical Android device (`MAIL_PROVIDER=console`) and real Brevo delivery.
+  iOS not tested; automated tests mock the mailer.
+- Resend limit: 3 code requests per email per hour (kept by the user). The 429 message on Resend (board
+  `Forgot — 02k`) is not yet seen on a device.
 
 ## 5. Verification
 
 | Check (latest run) | Result |
 | --- | --- |
+| Sticker OCR close-out (2026-12-10, agent-run, uncommitted): sticker/OCR tests incl. ROI, `npm test`, `typecheck`, `typecheck:test`, `build`, `test:ocr-real`, local HTTP and concurrency run | 149/149; 2,401/2,401; passed; passed; passed; 3/3; as expected, no temp files left |
+| Sticker OCR trim removal (2026-12-10, agent-run, uncommitted): sticker/OCR tests incl. ROI, `npm test`, `typecheck`, `typecheck:test`, `build`, `test:ocr-real`, 186 comparison scans plus memory and latency runs. No HTTP-level run | 136/136; 2,388/2,388; passed; passed; passed; 3/3; no wrong `DETECTED` |
+| Sticker OCR Step 3 (2026-12-10, agent-run): sticker/OCR tests, `npm test`, `typecheck`, `typecheck:test`, `build`, `test:ocr-real`, 166 evaluation scans | 135/135; 2,387/2,387; passed; passed; passed; 3/3 same as baseline; no wrong `DETECTED` |
+| Sticker OCR Step 2B (2026-12-10, agent-run, uncommitted): `npm test`, `typecheck`, `typecheck:test`, `build`, `test:ocr-real`, timing and memory (`PROJECT_PLAN.md` §13.9) | 2,387/2,387; passed; passed; passed; 3/3, results same as baseline; close-up median +0.4% |
+| Sticker OCR baseline (2026-12-10, agent-run, `85fac41`): sticker/OCR tests, `npm test`, `typecheck`, `typecheck:test`, `test:ocr-real` (details: `PROJECT_PLAN.md` §13.3) | 68/68; 2,320/2,320; passed; passed; 3/3 |
 | Auth concurrency work (2026-12-09, user-reported): focused service tests, `npm test`, `typecheck`, `typecheck:test`, `build` | 16/16; 2,304/2,304; passed; passed; passed |
 | `TRUST_PROXY_HOPS` (2026-12-09, DB-free, agent-run): `npm test`, `typecheck`, `typecheck:test`, `build` | 2,320/2,320 in 50 files; passed; passed; passed. The backend has no lint script. |
-| Independent Opus review of the auth concurrency work (user-reported) | no critical or blocking issues |
-| Backend `npm run test:db`, focused auth + password-reset concurrency files (2026-12-09, **`fixit-test` only**, run by the user) | 44/44 in 2 files, 287 s |
 | Backend `npm run test:db`, **full suite** (2026-12-09, **`fixit-test` only**, run by an agent, one run) | **116/116 in 7 files**, 0 failed, no skips reported, 458.65 s (7 min 39 s) |
 | Frontend after Expo SDK 58.1.2 (2026-12-09, user-reported): `expo-doctor`, `tsc --noEmit`, `npx expo lint`, Vitest, Android export | 20/20, passed, passed, 186/186, passed |
 | Physical Android device after Expo SDK 58.1.2 (2026-12-09, user-reported) | app launched without errors; tested features worked |
@@ -96,7 +100,7 @@ again later." (user-approved wording; not yet seen on a device). Penpot board `F
   `updatedAt` stamping on turn updates.
 - No screen rendering tests; hook tests mock React; auth hooks have no unit tests.
 - Real Brevo delivery was verified by the user on 2026-12-08 (§4); agents made no Brevo call.
-- **Not run:** backend `build` on the Forgot Password work, live OCR, iOS, TalkBack, any Render or EAS QA build.
+- **Not run:** backend `build` on the Forgot Password work, OCR on a device, iOS, TalkBack, any Render or EAS QA build.
 
 ## 6. Databases
 
@@ -105,9 +109,9 @@ again later." (user-approved wording; not yet seen on a device). Penpot board `F
 | `fixit-test` | 8 applied, 0 pending | isolated DB-test target (guard allowlist) |
 | `fixit-development-preserved` | 8 applied, 0 pending | development; designated for **Render QA** and eventual production |
 
-- `20261208070401_add_password_reset_code` was applied to both on 2026-12-08.
-- The development apply was verified (new table; existing structure and row counts unchanged), but **no pre-migration
-  Neon snapshot was taken**. No drift check or seed was run.
+- `20261208070401_add_password_reset_code` was applied to both on 2026-12-08. The development apply was verified (new
+  table; existing structure and row counts unchanged), but **no pre-migration Neon snapshot was taken**. No drift check
+  or seed was run.
 - Throwaway accounts in development: `ocrcheck_…` (2 test diagnoses), `p31v…` (empty).
 - No migrations, seeds, `test:db` or destructive SQL on development without approval (explain, inspect, back up, ask).
 
@@ -116,25 +120,16 @@ again later." (user-approved wording; not yet seen on a device). Penpot board `F
 **App:** tabs Home, Appliances, Diagnoses, Profile behind the floating dock; scan, intake, chat, new appliance,
 appliance Details / History and Change password in the parent stack. Signed-out users go to `/welcome`.
 
-| Area | State | Commit |
-| --- | --- | --- |
-| General intake, sticker OCR, chat that starts with `/initial-reply` | pushed; Android emulator | `5a12e03` |
-| Appliance delete with full history | pushed; `test:db`, emulator | `0f6d864` |
-| Welcome, Login, Signup | pushed; phone-tested 2026-12-01 | `9f9a19e` |
-| Logo V2 rev 5 "Visor Appliance" with eye blink (`AuthLogoAnimation`) | pushed | `58af8f7` |
-| Appliance Details and History, Home Rev 3 | pushed | `9a6bda4` |
-| Profile, Change password, device-only photo, dock refinements | pushed | `14c0153` |
-| Diagnosis Chat redesign, voice dictation, intake keyboard fix, EAS | pushed | `22643eb` |
-| Home common issue grid | pushed | `96c1cc9` |
-| Diagnosis auto-completion, session deletion, parts search A–C | pushed | `0b9e9ad`, `281fa1c` |
-| Password reset backend phase 1 | pushed | `6bd199d` |
-| Forgot Password phase 2 (backend) and app screens | pushed; device-tested (console mode) | `7654bc6` |
-| Expo SDK 58.1.0 → 58.1.2 | pushed; device-tested | `2986a61` |
-| Auth concurrency hardening | pushed | `21e38db` |
+All pushed:
+- Intake, sticker OCR, chat via `/initial-reply` (`5a12e03`, emulator); appliance delete (`0f6d864`, `test:db`).
+- Welcome, Login, Signup (`9f9a19e`, phone-tested 2026-12-01); logo V2 rev 5 with blink (`58af8f7`).
+- Appliance Details / History, Home Rev 3 (`9a6bda4`); Profile, Change password, device photo, dock (`14c0153`).
+- Chat redesign, voice, intake keyboard fix, EAS (`22643eb`); Home common issue grid (`96c1cc9`).
+- Auto-completion, session deletion, parts search A–C (`0b9e9ad`, `281fa1c`).
+- Password reset (`6bd199d`, `7654bc6`); Expo SDK 58.1.2 (`2986a61`, device-tested); auth hardening (`21e38db`).
 
 - Optional Groq research and parts are off by default. The development `.env` uses `groq_browser` for parts
-  (user-reported); production enablement is a later decision.
-- Parts Phase D (a "Find parts" action) is not authorized.
+  (user-reported); production enablement is a later decision. Parts Phase D ("Find parts" action) is not authorized.
 - Development build: `npx eas-cli@latest build --profile development --platform android`.
 
 ## 8. Device testing still needed
@@ -146,10 +141,10 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
   Home / appliance / history labels.
 - Session deletion: every `⋮` entry point, menu position (Android edge-to-edge, near the dock), cancel / Back, offline
   retry, chat delete (also while replying), toast.
-- Chat layout and voice dictation; Home common issue grid.
+- Chat layout and voice dictation; Home common issue grid; Appliance Details / History, Home Rev 3, dock, empty state
+  (needs an account with no saved appliances).
 - Profile: both sheets (3-button navigation, bottom padding fix), swipe to dismiss, photo picker, account switching,
   Home and chat avatars, Change password on a throwaway account.
-- Appliance Details / History, Home Rev 3, dock, empty state (needs an account with no saved appliances).
 
 ## 9. Open issues and decisions
 
@@ -157,15 +152,14 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 - **Session deletion** (review: "Approved with concerns"): delete-versus-appliance-delete deadlock risk and related
   items, unfixed and unproven (`CONTEXT.md` §14.2). Do not fix without approval.
 - **Safety gate** may be over-cautious (kettle cut-out, fridge frost escalated).
-- **Auto-completion** wording limits (`CONTEXT.md` §14.3).
-- **Parts search** limits and untested cases (`CONTEXT.md` §14.4).
-- **Gemini 503s** seen intermittently on 2026-12-07 (`CONTEXT.md` §14.5).
+- **Auto-completion** wording limits, **parts search** limits and intermittent **Gemini 503s** (`CONTEXT.md` §14.3–14.5).
 - **Chat:** no research citations or NEEDS_PART / TECHNICIAN_REQUIRED "complete" action; Back returns to the previous
   stack screen.
 - **FormMessage contrast:** `error` text on `error-soft` is below AA outside the chat (which uses `ChatErrorNotice` with
   `error-strong`).
 - **iOS:** still uses the template `assets/expo.icon`.
-- **OCR:** accuracy measured on one real photo; real camera sticker photos, iOS HEIC and long conversations untested.
+- **OCR:** evaluated on internet-sourced images only; real camera sticker photos, iOS HEIC and long conversations
+  untested.
 - **Design follow-ups:** Home Rev 3 boards show the old dock; no chat-avatar board; `Profile — 03 … b` password hint
   differs from the app; the mic listening pulse is not listed among the approved loops in `CLAUDE.md` §4.
 - **Tooling:** `expo-doctor` 20/20 (2026-12-09); `npm install` reported 3 moderate advisories (not re-checked after the
@@ -173,11 +167,13 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 
 ## 10. Next action
 
-1. Commit the `TRUST_PROXY_HOPS` change and doc updates (explicit paths, with approval) and push, so Render deploys it.
+1. **Sticker OCR:** approve closing the phase, then commit (with approval). Test real phone photos and measure memory
+   on Render when it exists.
 2. Render QA preparation (§3), each step with approval: read-only migration check of `fixit-development-preserved`,
    Neon snapshot, env vars, service creation, then verify the proxy hop count.
-3. EAS QA APK (§3): APK build type for the QA profile, `EXPO_PUBLIC_API_URL` = Render HTTPS URL, package ID decision.
-4. Before production: verified Render `TRUST_PROXY_HOPS`, email deliverability (spam placement, another recipient).
+3. EAS QA APK (§3): commit the `eas.json` APK change (with approval), `EXPO_PUBLIC_API_URL` = Render HTTPS URL, package
+   ID decision.
+4. Before production: verified Render `TRUST_PROXY_HOPS`, email deliverability (§3).
 5. Device-test the items in §8; add database tests for the gaps in §5 (running them needs approval).
 6. Pending design: Diagnoses tab page, Appliances list follow-ups, the add-appliance decision.
 
@@ -198,5 +194,4 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 | `Auth` page, `Forgot — 01`–`05` | 2026-12-08 |
 | `Forgot — 02k Resend limit` (message wording; board drawn after the code) | 2026-12-08 |
 
-Database test, commit and live provider approvals do not carry
-over to a new session.
+Database test, commit and live provider approvals do not carry over to a new session.
