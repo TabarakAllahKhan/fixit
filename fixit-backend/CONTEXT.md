@@ -426,6 +426,7 @@ No frontend caller yet.
   directly below it; a serial or part label stops the read. A model token is 4–30 characters with both letters and
   digits, and is not a specification: electrical ratings and measurements (`220-240V`, `18000BTU/H`, `10.5KG/30KG`,
   `7.6A`; amperes only with a decimal point, since `AB1234A` is a normal model), refrigerants (`R410A`) and `IP24`.
+  Toll-free numbers spelled with letters (`1-800-SAMSUNG`) are rejected too; both separators are required.
   A model written as several capital words (`MONO 30 SL-I`) is joined and only ever suggested.
 - **Brands:** a literal match against the known-brand list. An unknown brand is suggested (never `DETECTED`) only from
   a whole line `Brand: Name`.
@@ -438,6 +439,13 @@ No frontend caller yet.
   `sticker-roi.ts` plans a crop, the upload is decoded again (≤2400 px) and 4 crop variants × 2 layouts replace the
   full-frame passes. Pipelines are never mixed; a crop that reads no word in its first two passes is abandoned and the
   locator pass restored. `scanSticker` waits for refinement to stop touching the file before it settles.
+- **Lazy crop variants:** `refine` decodes the photo once and returns 4 builders; each variant is made only just before
+  its two passes (the binarised one reuses the plain one of the same size). No variant is built after the deadline, after
+  `release()`, or for an abandoned crop; `release()` waits for a build in progress, and a failed build frees the crop
+  slot. Complete scans read the same images in the same order as the earlier eager version.
+- **Locator-only results:** if the deadline passes before any crop pass completes, the locator pass (or both locator
+  passes) is returned instead of nothing. One or two passes are below the 4 that `DETECTED` needs, so every reading is
+  `UNCERTAIN`. Once any crop pass has completed, only crop passes are returned.
   If the 1000 px locator has fewer than 3 qualifying words, the 1400 px plain sparse pass runs early as a second
   locator; with no crop it is reused in its normal position, so that path costs no extra pass.
 - **Table-label fallback** (`sticker-table.ts` + `sticker-extraction.ts`): runs only when normal OCR read no model,
@@ -468,6 +476,16 @@ No frontend caller yet.
 - **Phone QA (2026-12-11, user-reported, initial and not comprehensive):** TCL stickers were inconsistent (some scans
   read brand and model, some only the brand). Of three Dawlance scans, one read brand and model correctly, one only the
   brand and one nothing.
+- **Final validation (2026-12-11, local):** 77 images made from only 7 real stickers (Samsung, TCL ×3, Dawlance,
+  Kenwood ×2; all but Samsung are air conditioners) and 2 unreadable images. Complete scans: brand read on 52 of 73
+  readable images, the right model offered first on 11 and anywhere on 14; 18 offered only wrong model suggestions;
+  wrong brand suggestions on 3; **no wrong `DETECTED`**. The lazy-crop change was identical to `927e0c2` on 77 / 77; the
+  toll-free rejection changed one result (removed `1-800-SAMSUNG`). Representative of little beyond these labels.
+- **Render (measured on the old deploy `927e0c2`, 2026-12-11):** the Free instance is limited to 0.15 CPU and 512 MB. A
+  local scan needs about 1.6 CPU-seconds for the first pass and 5.6 for a whole scan (medians). On Render the 9
+  fixtures (app-style JPEG, sequential) all returned 200 in 12.4–14.5 s (avg 13.6 s), i.e. at the 10 s deadline: 3
+  correct (incl. 2 unreadable), 1 partial, 5 not found, 0 wrong, nothing `DETECTED`; peak memory about 250 MB. The pending
+  change has not been measured on Render.
 - **Why results vary:** brand and model are extracted independently. A brand only has to match the known-brand list (or
   a `Brand: Name` line), while a model must be read character for character, tied to a model label and pass the
   specification checks. So a scan can return both, only the brand (usually the model or its label was not read well
@@ -505,8 +523,8 @@ No frontend caller yet.
   `sticker-scan.service.ts` is claimed without waiting, only once a crop is worthwhile and before the photo is decoded
   again. A refused scan reads the full frame (so it can get a weaker result than it would alone). The slot is freed at
   once if refinement yields nothing or throws, otherwise by `release()`, because the crop buffers live through OCR.
-  Any caller of `refine` must call `release()`. Local server peak with two scans: 470–489 MB RSS on Windows; Linux /
-  Render unmeasured.
+  Any caller of `refine` must call `release()`. Local server peak with two scans: 470–489 MB RSS on Windows; Render peaked at about 250 MB with sequential scans
+  (2026-12-11).
 - **Running the server without `.env`:** `dotenv/config` reads `.env` from the working directory only, so starting
   `src/server.ts` from another directory with dummy env values (unreachable `DATABASE_URL`) exercises OCR over HTTP
   with no database.

@@ -11,15 +11,19 @@ vi.mock('tesseract.js', () => ({
   default: { createWorker, OEM: { LSTM_ONLY: 1 }, PSM: { SPARSE_TEXT: '11', AUTO: '3' } },
 }));
 
+import { extractStickerData } from '../../src/services/sticker-extraction.js';
 import {
   prepareStickerImage,
   TABLE_FALLBACK_MIN_MS,
   tesseractStickerEngine,
+  type LazyStickerVariant,
   type PreparedStickerImage,
   type StickerVariant,
 } from '../../src/services/sticker-scan.service.js';
 
 const variant = (name: string, binarized: boolean): StickerVariant => ({ png: Buffer.from(name), binarized, width: 1000, height: 750 });
+
+const lazy = (value: StickerVariant): LazyStickerVariant => () => Promise.resolve(value);
 
 const image: PreparedStickerImage = {
   variants: [variant('a', false), variant('b', true)],
@@ -117,7 +121,7 @@ describe('tesseractStickerEngine deadline', () => {
 });
 
 describe('tesseractStickerEngine high-resolution refinement', () => {
-  const crop = [variant('c', false), variant('d', true)];
+  const crop = [lazy(variant('c', false)), lazy(variant('d', true))];
   const FULL_FRAME = ['a sparse', 'a auto', 'b sparse', 'b auto'];
   const CROP_ONLY = ['c sparse', 'c auto', 'd sparse', 'd auto'];
 
@@ -228,10 +232,13 @@ describe('tesseractStickerEngine high-resolution refinement', () => {
     }
   });
 
+  // Call 1 is the locator; with no crop pass completed it is the whole result.
   it.each([
-    [2, []],
+    [2, ['a sparse']],
+    [3, ['c sparse']],
     [4, ['c sparse', 'c auto']],
-  ])('returns only completed crop passes when recognition %i hangs past the deadline', async (hangingCall, expected) => {
+    [5, ['c sparse', 'c auto', 'd sparse']],
+  ])('returns completed passes of one kind only when recognition %i hangs past the deadline', async (hangingCall, expected) => {
     const { worker } = namingWorker();
     const recognize = worker.recognize.getMockImplementation()!;
     let calls = 0;
@@ -248,7 +255,7 @@ describe('tesseractStickerEngine high-resolution refinement', () => {
     const read2 = async (refine: PreparedStickerImage['refine'], deadlineMs = 5_000) =>
       (await tesseractStickerEngine.readPasses({ ...sized, refine }, { deadline: Date.now() + deadlineMs })).map((p) => p.text);
     /** No crop from the first locator, `second` from the retry. */
-    const onRetry = (second: () => Promise<StickerVariant[] | null>) => vi.fn().mockResolvedValueOnce(null).mockImplementationOnce(second);
+    const onRetry = (second: () => Promise<LazyStickerVariant[] | null>) => vi.fn().mockResolvedValueOnce(null).mockImplementationOnce(second);
 
     it('crops from the larger plain pass, giving refine the size that pass read', async () => {
       const { read } = namingWorker();
@@ -289,6 +296,17 @@ describe('tesseractStickerEngine high-resolution refinement', () => {
       // Call 1 is the locator, call 2 the retry; call 3 hangs.
       worker.recognize.mockImplementation((png: Buffer) => (++calls === 3 ? new Promise(() => undefined) : recognize(png)));
       expect(await read2(vi.fn().mockResolvedValue(null), 100)).toEqual(['a sparse', 'e sparse']);
+      expect(worker.terminate).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns both locator passes, in order, when the first crop pass after the retry hangs', async () => {
+      const { worker, read } = namingWorker();
+      const recognize = worker.recognize.getMockImplementation()!;
+      let calls = 0;
+      // Calls 1 and 2 are the locators; call 3 is the first crop pass.
+      worker.recognize.mockImplementation((png: Buffer) => (++calls === 3 ? new Promise(() => undefined) : recognize(png)));
+      expect(await read2(onRetry(() => Promise.resolve(crop)), 100)).toEqual(['a sparse', 'e sparse']);
+      expect(read).toEqual(['a sparse', 'e sparse']);
       expect(worker.terminate).toHaveBeenCalledTimes(1);
     });
 
@@ -455,7 +473,7 @@ describe('two scans that both want to crop (real sharp)', () => {
     try {
       const budget = { deadline: Date.now() + 10_000 };
       const results = await Promise.all(images.map((prepared) => tesseractStickerEngine.readPasses(prepared, budget)));
-      const crops = await Promise.all(refined.map((spy) => spy.mock.results[0].value as Promise<StickerVariant[] | null>));
+      const crops = await Promise.all(refined.map((spy) => spy.mock.results[0].value as Promise<LazyStickerVariant[] | null>));
       expect(crops.filter(Boolean)).toHaveLength(1);
       // Both finish with a complete set of eight passes.
       expect(results.map((passes) => passes.length)).toEqual([8, 8]);
@@ -463,5 +481,175 @@ describe('two scans that both want to crop (real sharp)', () => {
       await Promise.all(images.map((prepared) => prepared.release!()));
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('tesseractStickerEngine lazy crop variants', () => {
+  /** A worker and crop builders that log, in order, every variant built and every image read. */
+  function logged(options: { wordOnCrop?: string | null; onRead?: (name: string) => void } = {}) {
+    const { wordOnCrop = 'AB1234', onRead } = options;
+    const events: string[] = [];
+    let psm = '';
+    const worker = {
+      setParameters: vi.fn(async (params: { tessedit_pageseg_mode: string }) => {
+        psm = params.tessedit_pageseg_mode;
+      }),
+      recognize: vi.fn(async (png: Buffer) => {
+        const name = `${png.toString()} ${psm === '11' ? 'sparse' : 'auto'}`;
+        events.push(`read ${name}`);
+        onRead?.(name);
+        const text = png.toString() === 'a' ? 'AB1234' : wordOnCrop;
+        const words = text === null ? [] : [{ text, confidence: 5, bbox: { x0: 1, y0: 2, x1: 30, y1: 12 } }];
+        return { data: { text: name, blocks: [{ paragraphs: [{ lines: [{ words }] }] }] } };
+      }),
+      terminate: vi.fn().mockResolvedValue(undefined),
+    };
+    createWorker.mockResolvedValue(worker);
+    const builder = (name: string, binarized: boolean) =>
+      vi.fn<LazyStickerVariant>(async () => {
+        events.push(`build ${name}`);
+        return variant(name, binarized);
+      });
+    return { worker, events, builders: [builder('c', false), builder('d', true), builder('e', false), builder('f', true)] };
+  }
+
+  const read = async (crop: LazyStickerVariant[], deadline = Date.now() + 10_000) =>
+    (await tesseractStickerEngine.readPasses({ ...image, refine: () => Promise.resolve(crop) }, { deadline })).map((p) => p.text);
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** A clock that moves only when told to. */
+  function frozenClock() {
+    let now = 1_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    return { deadline: now + 10_000, expire: () => (now += 20_000) };
+  }
+
+  it('builds each variant once, in order, immediately before its two passes', async () => {
+    const { events, builders } = logged();
+    await read(builders);
+    expect(events).toEqual([
+      'read a sparse',
+      ...['c', 'd', 'e', 'f'].flatMap((name) => [`build ${name}`, `read ${name} sparse`, `read ${name} auto`]),
+    ]);
+    for (const build of builders) expect(build).toHaveBeenCalledTimes(1);
+  });
+
+  it('builds no further variant for a crop that is abandoned', async () => {
+    const { builders } = logged({ wordOnCrop: null });
+    expect(await read(builders)).toEqual(['a sparse', 'a auto', 'b sparse', 'b auto']);
+    expect(builders.map((build) => build.mock.calls.length)).toEqual([1, 0, 0, 0]);
+  });
+
+  it.each([
+    ['c sparse', ['c sparse'], [1, 0, 0, 0]],
+    ['c auto', ['c sparse', 'c auto'], [1, 0, 0, 0]],
+    ['d auto', ['c sparse', 'c auto', 'd sparse', 'd auto'], [1, 1, 0, 0]],
+  ])('builds nothing more once the deadline passes during pass %s', async (last, expected, built) => {
+    const clock = frozenClock();
+    const { builders, worker } = logged({ onRead: (name) => name === last && clock.expire() });
+    expect(await read(builders, clock.deadline)).toEqual(expected);
+    expect(builders.map((build) => build.mock.calls.length)).toEqual(built);
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it('builds no variant when the deadline passes during the locator pass', async () => {
+    const clock = frozenClock();
+    const { builders } = logged({ onRead: clock.expire });
+    expect(await read(builders, clock.deadline)).toEqual(['a sparse']);
+    for (const build of builders) expect(build).not.toHaveBeenCalled();
+  });
+
+  it('returns the locator when the deadline passes while the first variant is built', async () => {
+    const clock = frozenClock();
+    const { builders, worker } = logged();
+    builders[0].mockImplementation(async () => {
+      clock.expire();
+      return variant('c', false);
+    });
+    expect(await read(builders, clock.deadline)).toEqual(['a sparse']);
+    expect(worker.recognize).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[string, LazyStickerVariant]>([
+    ['returns null', () => Promise.resolve(null)],
+    ['never finishes', () => new Promise(() => undefined)],
+  ])('returns the locator, and terminates the worker, when building the first variant %s', async (_, first) => {
+    const { builders, worker } = logged();
+    expect(await read([first, ...builders.slice(1)], Date.now() + 100)).toEqual(['a sparse']);
+    expect(worker.recognize).toHaveBeenCalledTimes(1);
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the completed crop passes when a later variant is null', async () => {
+    const { builders } = logged();
+    expect(await read([builders[0], () => Promise.resolve(null)])).toEqual(['c sparse', 'c auto']);
+  });
+
+  it.each<[string, LazyStickerVariant]>([
+    ['rejects', () => Promise.reject(new Error('sharp failed'))],
+    [
+      'throws',
+      () => {
+        throw new Error('sharp failed');
+      },
+    ],
+  ])('falls back to the full frame when building a later variant %s', async (_, broken) => {
+    const { builders, worker } = logged();
+    expect(await read([builders[0], broken])).toEqual(['a sparse', 'a auto', 'b sparse', 'b auto']);
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('locator-only results are never confirmed', () => {
+  const box = (x0: number, x1: number) => ({ x0, y0: 0, x1, y1: 20 });
+  const sticker = {
+    data: {
+      text: 'GE\nModel AB1234',
+      blocks: [
+        {
+          paragraphs: [
+            {
+              lines: [
+                {
+                  words: [
+                    { text: 'Model', confidence: 10, bbox: box(0, 50) },
+                    { text: 'AB1234', confidence: 10, bbox: box(60, 120) },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  };
+  const large = (name: string): StickerVariant => ({ ...variant(name, false), width: 1400, height: 1050 });
+
+  /** Every locator pass reads "GE" and a model; the first crop pass never finishes. */
+  async function interrupted(locators: 1 | 2) {
+    let calls = 0;
+    createWorker.mockResolvedValue(fakeWorker(() => (++calls <= locators ? Promise.resolve(sticker) : new Promise(() => undefined))));
+    const cropped = [lazy(variant('c', false))];
+    const refine = vi.fn().mockResolvedValue(cropped);
+    if (locators === 2) refine.mockResolvedValueOnce(null);
+    const removeTableLines = vi.fn();
+    const passes = await tesseractStickerEngine.readPasses(
+      { ...image, variants: [...image.variants, large('e')], refine, removeTableLines },
+      { deadline: Date.now() + 100 },
+    );
+    expect(removeTableLines).not.toHaveBeenCalled();
+    return passes;
+  }
+
+  it.each([1, 2] as const)('offers the readings of %i locator pass(es) as suggestions only', async (locators) => {
+    const passes = await interrupted(locators);
+    expect(passes).toHaveLength(locators);
+    const result = extractStickerData(passes, { lowResolution: false });
+    expect(result.brand).toEqual({ value: null, status: 'UNCERTAIN', candidates: ['GE'] });
+    expect(result.modelNumber).toEqual({ value: null, status: 'UNCERTAIN', candidates: ['AB1234'] });
+    expect(result.message).not.toBeNull();
   });
 });

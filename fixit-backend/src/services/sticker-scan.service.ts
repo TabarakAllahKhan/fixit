@@ -21,6 +21,9 @@ export interface StickerVariant {
   height: number;
 }
 
+/** Builds one crop variant, only when it is about to be read; null once the scan has stopped. */
+export type LazyStickerVariant = () => Promise<StickerVariant | null>;
+
 /** The words of the first full-frame pass and the size of the image it read. */
 export interface StickerLocator extends ImageSize {
   words: OcrWord[];
@@ -32,11 +35,11 @@ export interface PreparedStickerImage {
   /** Long edge of the original (orientation-corrected) photo, in pixels. */
   originalLongEdge: number;
   /**
-   * Higher-resolution variants of the region holding the printed text, or null
-   * when the full frame should be read. Reads the photo again only if a crop is
-   * worthwhile.
+   * Higher-resolution variants of the region holding the printed text, in reading
+   * order, or null when the full frame should be read. Reads the photo again only
+   * if a crop is worthwhile.
    */
-  refine?: (locator: StickerLocator, budget: { deadline: number }) => Promise<StickerVariant[] | null>;
+  refine?: (locator: StickerLocator, budget: { deadline: number }) => Promise<LazyStickerVariant[] | null>;
   /**
    * The largest full frame with its table lines removed, or null when it has no
    * table, the crop slot is taken by another scan, or the deadline passes.
@@ -138,7 +141,8 @@ let cropSlotTaken = false;
 /**
  * Crop variants (80% and 100% of the planned size, each plain and binarised), or
  * null when no crop is worthwhile, `claimSlot` refuses, or `stopped` becomes
- * true between steps. `oriented` is the photo's upright size from its header.
+ * true. The photo is decoded here; each variant is built only when asked for.
+ * `oriented` is the photo's upright size from its header.
  */
 async function cropSticker(
   filePath: string,
@@ -146,7 +150,7 @@ async function cropSticker(
   locator: StickerLocator,
   stopped: () => boolean,
   claimSlot: () => boolean,
-): Promise<StickerVariant[] | null> {
+): Promise<LazyStickerVariant[] | null> {
   // Decide from the header size first, so a close-up is never decoded again.
   const shrink = Math.min(1, MAX_CROP_LONG_EDGE / Math.max(oriented.width, oriented.height));
   const expected = { width: Math.round(oriented.width * shrink), height: Math.round(oriented.height * shrink) };
@@ -155,28 +159,31 @@ async function cropSticker(
   // The only read of the file; everything after it works on these pixels.
   const { data, info } = await decodeGrey(filePath, MAX_CROP_LONG_EDGE).raw().toBuffer({ resolveWithObject: true });
   const plan = planCrop(locator.words, locator, info);
-  if (!plan) return null;
+  if (!plan || stopped()) return null;
   const { left, top, width, height } = plan;
 
-  const variants: StickerVariant[] = [];
-  for (const share of CROP_OUTPUT_SHARES) {
-    if (stopped()) return null;
+  return CROP_OUTPUT_SHARES.flatMap((share): LazyStickerVariant[] => {
     const target = Math.round(plan.outputLongEdge * share);
-    const plain = await toVariant(
-      sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } })
-        .extract({ left, top, width, height })
-        .resize({ width: target, height: target, fit: 'inside', kernel: 'lanczos3' })
-        .clahe({ width: CLAHE_TILE, height: CLAHE_TILE })
-        .sharpen({ sigma: SHARPEN_SIGMA })
-        .normalise()
-        .toColourspace('b-w'),
-      false,
-    );
-    if (stopped()) return null;
+    let built: Promise<StickerVariant> | undefined;
+    // Built once: the binarised variant of the same size is made from it.
+    const plain = () =>
+      (built ??= toVariant(
+        sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } })
+          .extract({ left, top, width, height })
+          .resize({ width: target, height: target, fit: 'inside', kernel: 'lanczos3' })
+          .clahe({ width: CLAHE_TILE, height: CLAHE_TILE })
+          .sharpen({ sigma: SHARPEN_SIGMA })
+          .normalise()
+          .toColourspace('b-w'),
+        false,
+      ));
     // A separate step, so thresholding sees the enhanced pixels.
-    variants.push(plain, await toVariant(sharp(plain.png).threshold(BINARY_THRESHOLD).toColourspace('b-w'), true));
-  }
-  return stopped() ? null : variants;
+    const binarised = async () => {
+      const { png } = await plain();
+      return stopped() ? null : toVariant(sharp(png).threshold(BINARY_THRESHOLD).toColourspace('b-w'), true);
+    };
+    return [plain, binarised];
+  });
 }
 
 /** Decodes, orients and preprocesses the upload. Throws a 400 for undecodable or oversized images. */
@@ -230,17 +237,37 @@ export async function prepareStickerImage(filePath: string): Promise<PreparedSti
   const freeCropSlot = () => {
     if (holdsCropSlot) cropSlotTaken = holdsCropSlot = false;
   };
+  // release() waits for a variant being built, and starts no new one. A failed
+  // build means the crop is dropped, so its slot is given back at once.
+  const guarded =
+    (build: LazyStickerVariant, stopped: () => boolean): LazyStickerVariant =>
+    () => {
+      if (stopped()) return Promise.resolve(null);
+      const work = build().then(
+        (variant) => (stopped() ? null : variant),
+        (error: unknown) => {
+          freeCropSlot();
+          throw error;
+        },
+      );
+      refining = Promise.all([refining, work.catch(() => undefined)]);
+      return work;
+    };
   return {
     variants,
     originalLongEdge: Math.max(width, height),
     refine(locator, { deadline }) {
       const stopped = () => released || Date.now() >= deadline;
-      // With variants to read, the slot is kept until release(): they stay in
-      // memory while OCR runs. Without them it is freed at once.
+      // With variants to read, the slot is kept until release(): the decoded
+      // photo and the variants stay in memory while OCR runs. Without them it is
+      // freed at once.
       const work = cropSticker(filePath, oriented, locator, stopped, claimCropSlot).then(
         (crop) => {
-          if (!crop) freeCropSlot();
-          return crop;
+          if (!crop) {
+            freeCropSlot();
+            return null;
+          }
+          return crop.map((build) => guarded(build, stopped));
         },
         (error: unknown) => {
           freeCropSlot();
@@ -327,7 +354,7 @@ async function tryRefine(
   locator: StickerVariant,
   words: OcrWord[],
   deadline: number,
-): Promise<StickerVariant[] | null> {
+): Promise<LazyStickerVariant[] | null> {
   if (!image.refine || Date.now() >= deadline) return null;
   const { width, height } = locator;
   try {
@@ -346,8 +373,11 @@ async function tryRefine(
  * larger plain full-frame pass is run early as a second locator. If a crop is
  * worthwhile, the result is made of crop passes only; otherwise, or if the
  * first crop passes read nothing, of full-frame passes only. The two are never
- * mixed. If none of them read a model and enough time is left, up to two passes
- * over the image without its table lines are appended, marked `tableFallback`.
+ * mixed: if the deadline passes before any crop pass completes, the result is
+ * the locator pass or passes alone, too few for a field to be DETECTED. Crop
+ * variants are built one at a time, as they are reached. If none of the passes
+ * read a model and enough time is left, up to two passes over the image without
+ * its table lines are appended, marked `tableFallback`.
  */
 export const tesseractStickerEngine: StickerOcrEngine = {
   async readPasses(image, { deadline, onFallback }) {
@@ -416,16 +446,26 @@ export const tesseractStickerEngine: StickerOcrEngine = {
           crop = await race(tryRefine(image, retryJob.variant, pass.words, deadline));
           if (crop === TIMED_OUT) return [...passes, retried];
         }
+        /** Every locator pass read so far. */
+        const locators = () => (retried ? [...passes, retried] : passes);
 
         if (crop?.length) {
           const cropPasses: OcrPass[] = [];
+          // Cut off before any crop pass: report what the locator read instead.
+          const cutShort = () => (cropPasses.length ? cropPasses : locators());
           let abandoned = false;
           try {
-            for (const job of passPlan(crop)) {
-              const pass = await runPass(job);
-              if (pass === TIMED_OUT) return cropPasses;
-              cropPasses.push(pass);
-              abandoned = cropPasses.length === CROP_PROBE_PASSES && !cropPasses.some((p) => hasReadableWord(p.words));
+            for (const build of crop) {
+              if (Date.now() >= deadline) return cutShort();
+              const variant = await race(build());
+              if (variant === TIMED_OUT || !variant) return cutShort();
+              for (const job of passPlan([variant])) {
+                const pass = await runPass(job);
+                if (pass === TIMED_OUT) return cutShort();
+                cropPasses.push(pass);
+                abandoned = cropPasses.length === CROP_PROBE_PASSES && !cropPasses.some((p) => hasReadableWord(p.words));
+                if (abandoned) break;
+              }
               if (abandoned) break;
             }
           } catch {
@@ -446,7 +486,7 @@ export const tesseractStickerEngine: StickerOcrEngine = {
           passes.push(pass);
         }
         // Still unplaced only if the deadline cut the loop before its position.
-        return retried ? [...passes, retried] : passes;
+        return locators();
       };
 
       /** Best effort: any failure leaves the normal result as it was. */

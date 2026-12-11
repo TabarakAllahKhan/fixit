@@ -81,6 +81,17 @@ describe('normalizeModelToken', () => {
     expect(normalizeModelToken('RT21(M6)')).toBeNull();
     expect(normalizeModelToken('X'.repeat(29) + '12')).toBeNull();
   });
+
+  it.each(['1-800-SAMSUNG', '1.888.GE-CARES', '1-877-4MY-HOME'])(
+    'rejects the toll-free number %s',
+    (value) => {
+      expect(normalizeModelToken(value)).toBeNull();
+    },
+  );
+
+  it.each(['1800-AB', '800-ABC12', '1-900-XY12', 'WM1800-HVA'])('keeps %s, which is not a toll-free number', (value) => {
+    expect(normalizeModelToken(value)).toBe(value);
+  });
 });
 
 describe('modelReadingsFromPass', () => {

@@ -19,8 +19,10 @@ import {
   prepareStickerImage,
   scanSticker,
   STICKER_OCR_DEADLINE_MS,
+  type LazyStickerVariant,
   type PreparedStickerImage,
   type StickerOcrEngine,
+  type StickerVariant,
 } from '../../src/services/sticker-scan.service.js';
 
 let dir: string;
@@ -255,6 +257,13 @@ describe('high-resolution refinement (real sharp)', () => {
 
   const deadline = () => ({ deadline: Date.now() + 10_000 });
 
+  /** Builds every crop variant, one at a time, in reading order. */
+  async function buildAll(crop: LazyStickerVariant[] | null): Promise<StickerVariant[]> {
+    const variants: StickerVariant[] = [];
+    for (const build of crop!) variants.push((await build())!);
+    return variants;
+  }
+
   // A successful crop holds the process-wide crop slot until release().
   const opened: PreparedStickerImage[] = [];
   const prepare = async (file: string) => {
@@ -281,16 +290,16 @@ describe('high-resolution refinement (real sharp)', () => {
     expect(inLocator.x * full.width).toBeCloseTo(at.x + 50, -1);
     expect(inLocator.y * full.height).toBeCloseTo(at.y + 25, -1);
 
-    const crops = await prepared.refine!({ words: locatorWords(at.x, at.y), ...locatorSize }, deadline());
-    expect(crops!.map((c) => c.binarized)).toEqual([false, true, false, true]);
+    const crops = await buildAll(await prepared.refine!({ words: locatorWords(at.x, at.y), ...locatorSize }, deadline()));
+    expect(crops.map((c) => c.binarized)).toEqual([false, true, false, true]);
     // Region (630,130)-(770,220) padded is 336 x 216 px in the 2400 px decode,
     // upscaled by 32 / 24 to a 448 px long edge; the first two are 80% of that.
-    expect(crops!.map((c) => c.width)).toEqual([358, 358, 448, 448]);
-    for (const crop of crops!) {
+    expect(crops.map((c) => c.width)).toEqual([358, 358, 448, 448]);
+    for (const crop of crops) {
       expect(await sharp(crop.png).metadata()).toMatchObject({ width: crop.width, height: crop.height, channels: 1 });
     }
     // The marker (240 x 120 of the 336 x 216 crop) sits in the middle of it.
-    const inCrop = await darkRegion(crops![3].png);
+    const inCrop = await darkRegion(crops[3].png);
     expect(inCrop.x).toBeCloseTo(0.5, 1);
     expect(inCrop.y).toBeCloseTo(0.5, 1);
     expect(inCrop.share).toBeCloseTo((240 * 120) / (336 * 216), 1);
@@ -302,8 +311,8 @@ describe('high-resolution refinement (real sharp)', () => {
     const ramp = Buffer.alloc(4000 * 3000, row); // a left-to-right gradient
     await sharp(ramp, { raw: { width: 4000, height: 3000, channels: 1 } }).jpeg().toFile(file);
     const prepared = await prepare(file);
-    const crops = await prepared.refine!({ words: locatorWords(450, 300), width: 1000, height: 750 }, deadline());
-    for (const crop of crops!) {
+    const crops = await buildAll(await prepared.refine!({ words: locatorWords(450, 300), width: 1000, height: 750 }, deadline()));
+    for (const crop of crops) {
       const levels = new Set(await sharp(crop.png).toColourspace('b-w').raw().toBuffer());
       if (crop.binarized) expect([...levels].every((level) => level === 0 || level === 255)).toBe(true);
       else expect(levels.size).toBeGreaterThan(2);
@@ -361,6 +370,69 @@ describe('high-resolution refinement (real sharp)', () => {
     // The crop slot was given up too.
     const next = await prepare(await photo('after-abandoned.jpg', LANDSCAPE));
     await expect(next.refine!({ words: locatorWords(650, 150), width: 1000, height: 750 }, deadline())).resolves.toHaveLength(4);
+  });
+
+  describe('lazy crop variants', () => {
+    const locator = { words: locatorWords(650, 150), width: 1000, height: 750 };
+
+    it('needs the photo file only until refine resolves', async () => {
+      const file = await photo('lazy-file.jpg', LANDSCAPE);
+      const prepared = await prepare(file);
+      const crop = await prepared.refine!(locator, deadline());
+      await rm(file);
+      expect(await buildAll(crop)).toHaveLength(4);
+    });
+
+    it('builds the same bytes whichever variant is asked for first', async () => {
+      const file = await photo('lazy-order.jpg', LANDSCAPE);
+      const first = await prepare(file);
+      const inOrder = await buildAll(await first.refine!(locator, deadline()));
+      await first.release!();
+      const second = await prepare(file);
+      const crop = (await second.refine!(locator, deadline()))!;
+      for (const i of [3, 1, 2, 0]) expect((await crop[i]())!.png.equals(inOrder[i].png)).toBe(true);
+    });
+
+    it('builds nothing after the deadline or after release', async () => {
+      const prepared = await prepare(await photo('lazy-stopped.jpg', LANDSCAPE));
+      const deadlineAt = Date.now() + 10_000;
+      const crop = (await prepared.refine!(locator, { deadline: deadlineAt }))!;
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(deadlineAt);
+      try {
+        await expect(crop[0]()).resolves.toBeNull();
+      } finally {
+        clock.mockRestore();
+      }
+      await prepared.release!();
+      await expect(crop[0]()).resolves.toBeNull();
+    });
+
+    it('is waited for by release, which then gives up the crop slot', async () => {
+      const file = await photo('lazy-release.jpg', LANDSCAPE);
+      const prepared = await prepare(file);
+      const crop = (await prepared.refine!(locator, deadline()))!;
+      let outcome: unknown = 'pending';
+      void crop[0]().then((value) => (outcome = value));
+      await prepared.release!();
+      expect(outcome).toBeNull();
+      const next = await prepare(file);
+      await expect(next.refine!(locator, deadline())).resolves.toHaveLength(4);
+    });
+
+    it('gives up the crop slot when building a variant fails', async () => {
+      const file = await photo('lazy-failure.jpg', LANDSCAPE);
+      const failing = await prepare(file);
+      const crop = (await failing.refine!(locator, deadline()))!;
+      const broken = vi.spyOn(Object.getPrototypeOf(sharp()) as { toBuffer: () => Promise<unknown> }, 'toBuffer');
+      broken.mockRejectedValueOnce(new Error('sharp failed'));
+      try {
+        await expect(crop[0]()).rejects.toThrow('sharp failed');
+      } finally {
+        broken.mockRestore();
+      }
+      const next = await prepare(file);
+      await expect(next.refine!(locator, deadline())).resolves.toHaveLength(4);
+    });
   });
 
   describe('one crop at a time', () => {

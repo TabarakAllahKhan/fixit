@@ -8,40 +8,33 @@ at the start of every session. Contracts, technical history and lessons are in `
 
 ## 1. Now
 
-- **Sticker OCR is complete and closed: implemented, automated checks passed, initial physical-phone testing done
-  (results below).** No further OCR work is planned. Commit state: §2.
+- **Sticker OCR: local validation passed (2026-12-11); NOT yet closed.** The final change is uncommitted (§2). The old
+  deploy `927e0c2` was measured on Render (§5): 3 / 9 fixtures correct, every scan ~13.6 s. Close OCR only after the
+  same check on the new deploy (§10).
 - **Forgot Password** (`7654bc6`), **Expo SDK 58.1.2** (`2986a61`), **auth concurrency hardening** (`21e38db`) and
   **`TRUST_PROXY_HOPS`** (`85fac41`) are committed and pushed. Render's real proxy hop count is **unverified**; the
   default `0` trusts no proxy.
-- Render QA deployment and a standalone EAS QA APK are not recorded as done (§3). Recent features need device testing
+- A Render service is live (§3). A standalone EAS QA APK is not recorded as done. Recent features need device testing
   (§8).
 
-### Sticker OCR (final state; technical detail: `CONTEXT.md` §7.2)
+### Sticker OCR (technical detail: `CONTEXT.md` §7.2)
 
-- **OCR is not guaranteed to read every sticker.** A scan can return brand and model, the brand only, or nothing,
-  depending on layout, image quality, angle and other conditions. Manual entry is the intentional fallback and is
-  unchanged.
-- **Initial phone QA (2026-12-11, user-reported; not comprehensive):**
-  - TCL: inconsistent. Some scans read brand and model, some only the brand (acceptable: the model can be typed).
-  - Dawlance, three scans: one read brand and model correctly, one only the brand, one recognised nothing.
-- Committed earlier: distant-photo crop and one-crop-at-a-time (`1840791`). Added since: TCL / Dawlance and labelled
-  unknown brands, multi-word models, the table-label fallback and its brand suggestion, and the final step: tilt-corrected
-  label / value pairing, mixed-case model names (only when two fallback passes read them) and rejection of electrical
-  ratings and refrigerants as models. Everything from the fallback is `UNCERTAIN`.
-- Local fixtures: Samsung correct (suggestion first); Kenwood KEC model `DETECTED` correctly, with a wrong `GE` brand
-  suggestion; TCL portable suggests `TAC-12CPA/SL`; Dawlance now suggests `SPRINTER INVERTER 30`; TCL split offers the
-  right model second; **TCL cassette offers three wrong suggestions**; Kenwood KDC reads nothing.
-- The `[ocr-sticker:scan]` diagnostic (`sticker-diagnostics.ts`) is kept for troubleshooting; it is written in
-  development only.
-- Deployment not verified: memory and speed on Linux / Render are unmeasured.
+- Pending change: crop variants are built one at a time; a scan cut off before any crop pass now returns the locator
+  reading (always `UNCERTAIN`) instead of nothing; toll-free numbers (`1-800-SAMSUNG`) are no longer model suggestions.
+- 77-image corpus (7 real stickers plus variations): brand read 52 / 73, right model offered 14 / 73, no wrong
+  `DETECTED`. Model recognition is weak on distant, tilted and sideways photos.
+- Fixtures at the 10 s deadline, app-style upload, cool laptop: Samsung brand and model (suggested); TCL portable
+  brand and model; Kenwood KEC model only; Dawlance brand only; TCL split brand and a wrong model; TCL cassette brand
+  only; Kenwood KDC nothing; both unreadable images nothing.
+- Manual entry is the intentional fallback and is unchanged. The app prefills only `DETECTED` values.
+- Phone QA (2026-12-11, user-reported): TCL and Dawlance scans were inconsistent.
 
 ## 2. Git state
 
 - Branch `feat/backend-setup` (upstream `origin/feat/backend-setup`, the only remote branch).
-- Last commit before the pending OCR work: `4dd5acd` (level with the local upstream ref 2026-12-11; not fetched).
-- Pending the next commit (uncommitted and unstaged at this update): the sticker OCR work in `fixit-backend/` (`sticker-extraction.ts`,
-  `sticker-scan.service.ts`, `manufacturerDomains.ts`, new `sticker-table.ts` and `sticker-diagnostics.ts`, their
-  tests), plus `CURRENT_STATUS.md`, `PROJECT_PLAN.md` and `fixit-backend/CONTEXT.md`. Push only when the user asks.
+- `HEAD` is `927e0c2` (level with the local upstream ref 2026-12-11) and is what Render runs.
+- Uncommitted: `sticker-scan.service.ts`, `sticker-extraction.ts`, three OCR test files, `fixit-backend/CONTEXT.md`
+  and this file. Push only when the user asks. A push auto-deploys to Render.
 - `core.autocrlf=true` with no `.gitattributes`: see `CONTEXT.md` §14.6 before relying on a fresh checkout.
 - `fixit-backend/flow-docs/` is local only (includes the three password reset flows, 2026-12-08; after backend changes
   run `node flow-docs/shared/build-source.cjs` from `fixit-backend/`). Obsidian vault `D:\fixit-vault` mirrors this file
@@ -49,14 +42,16 @@ at the start of every session. Contracts, technical history and lessons are in `
 
 ## 3. Release readiness: Render QA and EAS QA APK
 
-**Status: pending.** No Render service and no standalone EAS QA build exist yet. Each step below needs approval.
+**Render: live.** Service `fixit` (`https://fixit-kmmj.onrender.com`), Free plan, Singapore, 0.15 CPU / 512 MB,
+auto-deploys `feat/backend-setup`; deploy of `927e0c2` live and `/health/live` OK (2026-12-11, cold start 33 s). No
+health check path is configured. Env vars and database state were not inspected. **EAS QA APK: pending.**
 
 **Database (decided):** Render QA uses the existing Neon database `fixit-development-preserved`, which is also intended
 for eventual production. Before deployment:
 - Verify its migration status **read-only** (last recorded: 8 applied, 0 pending, §5; not re-checked).
 - Take a **Neon snapshot before any QA traffic**.
 
-**Backend / Render (not done):**
+**Backend / Render settings (planned list; verify against the live service):**
 - Review env vars: with `NODE_ENV=production` the server refuses to start without `PASSWORD_RESET_HMAC_SECRET`,
   `MAIL_PROVIDER=brevo`, the Brevo key and sender, and `GOOGLE_API_KEY` (`CONTEXT.md` §9).
 - `TRUST_PROXY_HOPS` exists (default 0). Set it only after Render's hop count is verified from evidence; if it cannot
@@ -90,7 +85,7 @@ Contract, rules, client behaviour and the auth concurrency review and tests: `CO
 
 | Check (latest run) | Result |
 | --- | --- |
-| Sticker OCR final (2026-12-11, agent-run): sticker/OCR and brand tests, `npm test`, `typecheck`, `typecheck:test`, `build`, `test:ocr-real`, before/after on 9 fixture images and 31 saved pass sets. No HTTP or device run | 373/373; 2,593/2,593; passed; passed; passed; 3/3; only Dawlance results changed (1 image, 4 pass sets), no new `DETECTED` |
+| Sticker OCR final (2026-12-11, agent-run, local): `npm test`, sticker/OCR tests, `typecheck`, `typecheck:test`, `build`, `test:ocr-real`, 77-image comparison with `927e0c2`. No device run; Render OCR measured on the OLD deploy `927e0c2` only: 9 images, 3 correct / 1 partial / 5 not found / 0 wrong, avg 13.6 s | 2,622/2,622; 368/368; passed; passed; passed; 3/3; 76 identical, 1 better |
 | Earlier sticker OCR runs (2026-12-10 and 11) | `PROJECT_PLAN.md` §13 |
 | Auth concurrency work (2026-12-09, user-reported): focused service tests, `npm test`, `typecheck`, `typecheck:test`, `build` | 16/16; 2,304/2,304; passed; passed; passed |
 | `TRUST_PROXY_HOPS` (2026-12-09, DB-free, agent-run): `npm test`, `typecheck`, `typecheck:test`, `build` | 2,320/2,320 in 50 files; passed; passed; passed. The backend has no lint script. |
@@ -170,8 +165,8 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 
 ## 10. Next action
 
-1. **Sticker OCR:** commit the pending work (§2) with approval. A sticker that does not scan is a documented limitation, not new work.
-   Deployment check, separate from implementation: measure memory and speed on Render when it exists.
+1. **Sticker OCR:** the `927e0c2` Render baseline is done (archived in the Obsidian vault, `OCR/Render Baselines/`). The user
+   commits and pushes, then repeat the 9-image run on the new deploy (needs a new test account) and compare. Then freeze OCR. A sticker that does not scan is a documented limitation, not new work.
 2. Render QA preparation (§3), each step with approval: read-only migration check of `fixit-development-preserved`,
    Neon snapshot, env vars, service creation, then verify the proxy hop count.
 3. EAS QA APK (§3): `EXPO_PUBLIC_API_URL` = Render HTTPS URL, package ID decision.

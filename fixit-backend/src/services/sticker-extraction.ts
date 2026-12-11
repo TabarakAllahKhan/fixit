@@ -105,6 +105,9 @@ const SPECIFICATION = new RegExp(
   String.raw`^(?:${RATING}(?:[-/](?:${RATING}|\d+(?:\.\d+)?))*|R-?(?:22|32|134A|290|404A|407C|410A|600A)(?:/.*)?|IP[X\d]\d)$`,
 );
 
+// Toll-free service numbers spelled with letters ("1-800-SAMSUNG").
+const TOLL_FREE_NUMBER = /^1[-.]8(?:00|33|44|55|66|77|88)[-.]/;
+
 /**
  * The model-number reading of one OCR token, or null when it does not look like
  * a model identifier. Only edge punctuation is trimmed and letters upper-cased;
@@ -118,10 +121,10 @@ export function normalizeModelToken(raw: string): string | null {
   if (token.length < MODEL_MIN_LENGTH || token.length > MODEL_MAX_LENGTH) return null;
   if (!/^[A-Z0-9][A-Z0-9\-/._]*$/.test(token)) return null;
   // Model identifiers mix letters and digits; this also excludes words and
-  // phone numbers.
+  // all-digit phone numbers.
   if (!/[A-Z]/.test(token) || !/[0-9]/.test(token)) return null;
   if (MODEL_LABELS.has(labelKey(token)) || OTHER_ID_LABELS.has(labelKey(token))) return null;
-  if (SPECIFICATION.test(token)) return null;
+  if (SPECIFICATION.test(token) || TOLL_FREE_NUMBER.test(token)) return null;
   return token;
 }
 
