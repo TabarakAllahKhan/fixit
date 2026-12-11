@@ -319,7 +319,7 @@ decision, not a repeat of the same confirmation challenge.
 | 2B | Allowlisted Groq research service | Approved, committed (`2852780`) |
 | 2C + 2D | Research integration, backend safety, outcome gate, evidence guards | Approved, committed (`75ddcb3`) |
 | 2E | Remove appliance category; universal intake; manual diagnosis intake screen | Committed and pushed (`3b99c41`); migrations applied |
-| 3 | Sticker OCR + diagnosis starts as a chat (first AI reply, chat screen) | Committed and pushed (`5a12e03`); verified on an Android emulator; physical-phone test pending |
+| 3 | Sticker OCR + diagnosis starts as a chat (first AI reply, chat screen) | Committed and pushed (`5a12e03`); verified on an Android emulator; initial physical-phone testing of sticker OCR done 2026-12-11 (§13.11) |
 | — | Claude Code workflow: `CLAUDE.md`, Penpot UI/UX skill | Committed and pushed (`ba589e9`) |
 | 3.1 | Home: two-column grids for saved appliances and diagnosis history; confirmed in-place appliance delete that permanently removes the appliance and all its diagnosis sessions and messages in one transaction (`DELETE /appliances/:id`) | Verified 2026-11-30 (unit, `test:db` 59/59, API, Android emulator); approved, PASS WITH WARNINGS; committed and pushed (`0f6d864`) |
 | — | Main UI/UX redesign, Penpot first (`CLAUDE.md`) | **In progress**, see the sub-steps below |
@@ -338,7 +338,8 @@ decision, not a repeat of the same confirmation challenge.
 | — | ↳ 4. App: API calls, form hook, screens, "Forgot password?" link, device test | Implemented 2026-12-08, committed `7654bc6` (pushed); Vitest, typecheck, lint and Android export pass. Console-mode reset flow user-tested on a physical Android device (`CURRENT_STATUS.md` §4); iOS not tested |
 | — | ↳ 5. Backend: auth concurrency hardening: change-password invalidates unused reset codes and re-reads the hash under the user lock; login and refresh take `FOR SHARE` on the user row | Implemented and verified 2026-12-09, committed `21e38db` (pushed) (DB-free 2,304/2,304, build passed, Opus review without blockers; `test:db` 116/116 in 7 files on `fixit-test`, none against development; `fixit-backend/CONTEXT.md` §5.1) |
 | — | ↳ Before production: Render env and `trust proxy` review, email deliverability | Not started. Real Brevo delivery verified (user-tested 2026-12-08); spam placement and a send to another recipient not recorded; each needs approval (`fixit-backend/CONTEXT.md` §5.1) |
-| — | Sticker OCR for distant photos (Tesseract only; no API or app change): model-label parsing, sticker-region crop and high-resolution re-read, same strict DETECTED rule | Approved 2026-12-10. Parser, crop helpers and high-resolution re-read done (uncommitted); Step 3 evaluation run; percentile-trim removal awaiting review. Full plan: §13 |
+| — | Sticker OCR for distant photos (Tesseract only; no API or app change): model-label parsing, sticker-region crop and high-resolution re-read, same strict DETECTED rule | **Implementation complete** (approved 2026-12-10; committed `1840791`): parser, crop helpers, high-resolution re-read, Step 3 evaluation. Closed with the coverage work below. Full plan: §13 |
+| — | Sticker OCR coverage: more brands, multi-word models, table-label fallback, tilt-corrected pairing, specification rejection (Tesseract only; no API or app change) | **Implementation complete and automated checks passed 2026-12-11** (not part of `1840791`). Initial physical-phone QA performed 2026-12-11, with mixed recognition results. Closed: no further OCR work planned. Deployment verification is separate (§13.11) |
 | 4 | Backend contract freeze, local HTTP verification, final backend checkpoint | Planned |
 | — | Release readiness: Render QA deployment (Neon `fixit-development-preserved`), standalone EAS QA APK, physical-device (Android + iOS) testing, iOS icon, auth/UI tests, dependency advisories | In progress (no phase number assigned yet). `expo-doctor` 20/20 and an Android device check passed after Expo SDK 58.1.2 (`2986a61`, 2026-12-09). Render QA and the EAS QA APK are pending (`CURRENT_STATUS.md` §3) |
 
@@ -526,13 +527,13 @@ contradiction or blocker, explain it and ask before changing the approach. Paths
 | Checkpoint | Step | State |
 | --- | --- | --- |
 | A | 0: baseline | **Done** 2026-12-10 |
-| B | 1: parser | **Approved** 2026-12-10, uncommitted |
-| C | 2A: pure ROI helpers | **Approved** 2026-12-10, uncommitted |
-| D | 2B: lazy high-resolution refinement | **Passed** 2026-12-10, uncommitted |
+| B | 1: parser | **Approved** 2026-12-10, committed `1840791` |
+| C | 2A: pure ROI helpers | **Approved** 2026-12-10, committed `1840791` |
+| D | 2B: lazy high-resolution refinement | **Passed** 2026-12-10, committed `1840791` |
 | E | 3: evaluation and controlled experiments (§13.7) | Run 2026-12-10 |
-| F | 3 follow-up 1: remove the percentile position trim (§13.7) | Run and kept by user decision 2026-12-10, uncommitted |
-| — | 1400 px locator retry (§13.9) | Approved and run 2026-12-10, uncommitted |
-| G | One crop at a time, local HTTP validation, documentation close-out (§13.9) | Run 2026-12-10, uncommitted, **awaiting approval to close the phase** |
+| F | 3 follow-up 1: remove the percentile position trim (§13.7) | Run and kept by user decision 2026-12-10, committed `1840791` |
+| — | 1400 px locator retry (§13.9) | Approved and run 2026-12-10, committed `1840791` |
+| G | One crop at a time, local HTTP validation, documentation close-out (§13.9) | Run 2026-12-10, committed `1840791`; phase closed 2026-12-11 (§13.11) |
 | — | Crop-edge truncation, brand list (§13.9) | Not approved; not part of this phase |
 
 Stop at **every** checkpoint, report, and wait for approval.
@@ -789,7 +790,8 @@ Done only if:
 
 ### 13.9 Remaining validation, proposed follow-ups and risks
 
-**Outstanding validation**
+**Outstanding validation** (as of 2026-12-10; later phone testing and closure in §13.11, which also drops the open
+follow-ups below)
 
 - **No original phone-camera photo has been validated.** All new evaluation images are internet-sourced and small
   (under 800 px), so they do not represent device captures, EXIF-oriented uploads or true 1 m / 2 m distances.
@@ -802,7 +804,7 @@ Done only if:
 
 1. ~~Replace the percentile outlier trim.~~ Done, §13.7.
 2. ~~Raise the minimum qualifying words from 3 to 6.~~ Declined 2026-12-10 (thin evidence); stays at 3.
-   - **1400 px locator retry: approved, implemented and run 2026-12-10, uncommitted.** Only when the 1000 px pass has fewer than 3 qualifying words and no
+   - **1400 px locator retry: approved, implemented and run 2026-12-10, committed `1840791`.** Only when the 1000 px pass has fewer than 3 qualifying words and no
      crop, run the 1400 px plain sparse pass (already in the full-frame set, so reuse it) and plan the crop from it.
      No threshold, preprocessing or aggregation change.
    - Feasibility check 2026-12-10 (scratchpad wrapper, source unchanged, one run each): 16 of 31 images qualified and
@@ -816,7 +818,7 @@ Done only if:
 3. Stop a crop edge from truncating a model number (idea, untested: ignore readings whose box touches a crop edge).
 4. Decide whether to add TCL, Kenwood and Dawlance to the known-brand list (`manufacturerDomains.ts`, shared with
    research; outside this task's scope).
-5. ~~Allow only one cropping scan at a time.~~ **Done 2026-12-10** (approved, uncommitted). A scan that finds the slot
+5. ~~Allow only one cropping scan at a time.~~ **Done 2026-12-10** (approved, committed `1840791`). A scan that finds the slot
    taken reads the full frame without waiting; the 2-scan limit and all OCR rules are unchanged.
 
 **Checkpoint G results (2026-12-10, Windows laptop on battery):** `npm test` 2,401/2,401, both typechecks, build and
@@ -847,3 +849,19 @@ real OCR 3/3 passed. Against a local server (`POST /ocr/sticker`, `.env` not loa
 Work on the existing branch. Inspect the code before assuming the spec matches it. Do not claim success from mocks or
 unit tests alone. Give concise Slack-style progress updates without emojis. Report exact commands and real outcomes,
 and say what was not run.
+
+### 13.11 Coverage work and closure (2026-12-11)
+
+After §13.1–13.9 the user extended the scope to table-style labels and brand coverage, which supersedes the "not
+approved" notes there about the brand list and the parser limits (parentheses, multi-word models, merged label cells).
+The final step, requested as the last OCR improvement phase, added tilt-corrected label / value pairing, mixed-case
+model names and specification rejection.
+
+- **Implementation: complete.** `npm test` 2,593/2,593, both typechecks, build and real OCR 3/3 passed. Not part of `1840791`.
+- **Initial physical-device QA: performed** (2026-12-11, user-reported). Recognition varied: TCL scans read brand and
+  model or only the brand; Dawlance scans gave both, only the brand, or nothing (`CURRENT_STATUS.md` §1).
+- Accepted limitations and the design: `fixit-backend/CONTEXT.md` §7.2. Manual entry is the intentional fallback.
+- No further OCR improvement phase is planned.
+
+**Remaining verification (not implementation work):** the initial phone testing was not comprehensive, and nothing is
+verified on a deployment. Memory and speed on the real instance (§13.9) still need measuring.

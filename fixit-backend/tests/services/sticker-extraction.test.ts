@@ -165,6 +165,159 @@ describe('brandReadingsFromPass', () => {
   });
 });
 
+/** One pass with explicitly placed words: [text, x0, x1, y0, y1]. */
+function placed(entries: Array<[string, number, number, number, number]>): OcrPass {
+  const words = entries.map(([text, x0, x1, y0, y1]) => ({ text, confidence: 90, bbox: { x0, y0, x1, y1 } }));
+  return { text: entries.map(([text]) => text).join(' '), words, profile: PROFILES[0] };
+}
+
+describe('modelReadingsFromPass: multi-word models', () => {
+  it('joins a series word with the closely spaced words after it', () => {
+    expect(modelReadingsFromPass(pass([['Model', 'MONO', '30', 'SL-I']]))).toEqual(['MONO 30 SL-I']);
+    expect(modelReadingsFromPass(pass([['Model', 'No.', ':', 'KDL', '40W600']]))).toEqual(['KDL 40W600']);
+  });
+
+  it.each(['SL-I', 'SL-1', 'SL-T', 'SL.1'])('keeps the printed suffix %s without correcting it', (suffix) => {
+    expect(modelReadingsFromPass(pass([['Model', 'MONO', '30', suffix]]))).toEqual([`MONO 30 ${suffix}`]);
+  });
+
+  // Word boxes measured on a real tilted two-column sticker: "30" overlaps the
+  // label's row by less than half, so words must be chained to each other.
+  it('follows a tilted row across a wide label-to-value column gap', () => {
+    const tilted = placed([
+      ['Model', 144, 219, 252, 280],
+      ['MONO', 509, 583, 265, 293],
+      ['30', 591, 616, 269, 294],
+      ['SL-I', 624, 674, 269, 296],
+    ]);
+    expect(modelReadingsFromPass(tilted)).toEqual(['MONO 30 SL-I']);
+  });
+
+  it('does not join words from a neighbouring column', () => {
+    const columns = placed([
+      ['Model', 0, 60, 0, 25],
+      ['MONO', 200, 270, 0, 25],
+      ['30', 278, 300, 0, 25],
+      ['220-240V', 450, 540, 0, 25],
+    ]);
+    expect(modelReadingsFromPass(columns)).toEqual(['MONO 30']);
+    const farNumber = placed([
+      ['Model', 0, 60, 0, 25],
+      ['MONO', 200, 270, 0, 25],
+      ['30', 400, 422, 0, 25],
+    ]);
+    expect(modelReadingsFromPass(farNumber)).toEqual([]);
+  });
+
+  it('does not join words from the rows above or below', () => {
+    const rows = [
+      ['Model', 'MONO', '30'],
+      ['Rated', 'Voltage', '220-240V'],
+    ];
+    expect(modelReadingsFromPass(pass(rows))).toEqual(['MONO 30']);
+  });
+
+  it.each([
+    [['MODEL', 'AC', '220V']],
+    [['MODEL', 'DC', '12', 'V']],
+    [['MODEL', 'MONO', '30', '50HZ']],
+    [['MODEL', 'MONO', '220-240V~']],
+    [['MODEL', 'MONO', '18000BTU/H']],
+    [['MODEL', 'MONO', '10', 'KG']],
+    [['MODEL', 'IP', '24']],
+    [['MODEL', 'YEAR', '2024']],
+    [['TYPE', 'HFC', '134A']],
+    [['MODEL', 'RATED', '5']],
+    [['MODEL', 'SERIAL', '12345']],
+    [['MODEL', 'MONO', 'S/N', '12345']],
+  ])('never reads specification text as a model: %j', (row) => {
+    expect(modelReadingsFromPass(pass([row]))).toEqual([]);
+  });
+
+  it.each([
+    [['Model', 'Mono', '30']], // not printed in capitals
+    [['MODEL', 'SEE', 'PAGE', '30']], // no digits straight after the first word
+    [['MODEL', 'MONO']], // no digits at all
+    [['MODEL', 'ONE', '2', 'THREE', '4', 'FIVE']], // too long to be a model
+    [['MONO', '30', 'SL-I']], // no model label
+  ])('does not join %j', (row) => {
+    expect(modelReadingsFromPass(pass([row]))).toEqual([]);
+  });
+
+  it('leaves a single-word model exactly as before', () => {
+    expect(modelReadingsFromPass(pass([['MODEL', 'WW80T3040WW', 'A', '30']]))).toEqual(['WW80T3040WW']);
+  });
+});
+
+describe('extractStickerData: multi-word models are suggestions only', () => {
+  it('stays UNCERTAIN even when every pass agrees', () => {
+    const data = extractStickerData(everyProfile([['Model', 'MONO', '30', 'SL-I']]), { lowResolution: false });
+    expect(data.modelNumber).toEqual({ value: null, status: 'UNCERTAIN', candidates: ['MONO 30 SL-I'] });
+  });
+
+  it('offers each reading of an ambiguous character', () => {
+    const readings = ['SL-1', 'SL-1', 'SL', 'SL-I', 'SL-1', 'SL.1'];
+    const mixed = readings.map((suffix, i) => pass([['Model', 'MONO', '30', suffix]], '', PROFILES[i]));
+    expect(extractStickerData(mixed, { lowResolution: false }).modelNumber).toEqual({
+      value: null,
+      status: 'UNCERTAIN',
+      candidates: ['MONO 30 SL-1', 'MONO 30 SL-I', 'MONO 30 SL.1'],
+    });
+  });
+});
+
+describe('TCL and Dawlance brands', () => {
+  it.each([
+    ['TCL', 'TCL'],
+    ['Dawlance', 'Dawlance'],
+    ['DAWLANCE (PVT.) LIMITED', 'Dawlance'],
+  ])('reads %s', (text, brand) => {
+    expect(brandReadingsFromPass(pass([[text]]))).toEqual([brand]);
+  });
+
+  it('does not accept a misread or lower-case TCL, or a longer word containing a brand', () => {
+    for (const text of ['rCL', 'Tcl', 'TCLX', 'Dawlances']) {
+      expect(brandReadingsFromPass(pass([[text]]))).toEqual([]);
+    }
+  });
+
+  it('is DETECTED when seven of eight passes read TCL and one misreads it', () => {
+    const seven = PROFILES.map((profile, i) => pass([[i === 7 ? 'rCL' : 'TCL']], '', profile));
+    expect(extractStickerData(seven, { lowResolution: false }).brand).toEqual({
+      value: 'TCL',
+      status: 'DETECTED',
+      candidates: ['TCL'],
+    });
+  });
+});
+
+describe('extractStickerData: labelled brand outside the known list', () => {
+  const brandOf = (rows: string[][]) => extractStickerData(everyProfile(rows), { lowResolution: false }).brand;
+
+  it.each([[['Brand:', 'Orient']], [['BRAND', ':', 'Orient']], [['Brand', 'Name:', 'Orient']], [['Brand:Orient']]])(
+    'offers %j as a suggestion, never as DETECTED',
+    (row) => {
+      expect(brandOf([row])).toEqual({ value: null, status: 'UNCERTAIN', candidates: ['Orient'] });
+    },
+  );
+
+  it.each([
+    [['Orient']], // no label
+    [['Brand', 'Orient']], // no colon
+    [['Brand', 'new', 'appliance']],
+    [['Brand:', 'New']],
+    [['Brand:', 'AB1234']],
+    [['Brand:', 'Orient', 'Cooling', 'Capacity']],
+    [['Manufactured', 'Date:', 'January']],
+  ])('does not guess a brand from %j', (row) => {
+    expect(brandOf([row]).status).toBe('NOT_FOUND');
+  });
+
+  it('prefers a known brand over a labelled unknown one', () => {
+    expect(brandOf([['Brand:', 'Orient'], ['SAMSUNG']]).value).toBe('Samsung');
+  });
+});
+
 describe('aggregateReadings: DETECTED rule', () => {
   it('is NOT_FOUND when no pass read anything', () => {
     expect(aggregateReadings(passes([], [], [], [], [], [], [], []))).toEqual({

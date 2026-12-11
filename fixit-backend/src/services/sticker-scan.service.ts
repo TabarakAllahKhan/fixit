@@ -5,8 +5,10 @@ import sharp, { type Sharp } from 'sharp';
 import Tesseract from 'tesseract.js';
 import type { StickerScanData } from '../types/ocr.dto.js';
 import { HttpError } from '../utils/httpError.js';
-import { extractStickerData, type OcrPass, type OcrWord } from './sticker-extraction.js';
+import { logStickerScanDiagnostic, type FallbackOutcome, type FallbackReport } from './sticker-diagnostics.js';
+import { extractStickerData, modelReadingsFromPass, type OcrPass, type OcrWord } from './sticker-extraction.js';
 import { hasReadableWord, lacksLocatingWords, MAX_CROP_LONG_EDGE, planCrop, type ImageSize } from './sticker-roi.js';
+import { cleanTableImage } from './sticker-table.js';
 
 // Model-sticker OCR (brand + model number). Local only: the photo is never
 // sent to an external provider and never persisted.
@@ -35,6 +37,11 @@ export interface PreparedStickerImage {
    * worthwhile.
    */
   refine?: (locator: StickerLocator, budget: { deadline: number }) => Promise<StickerVariant[] | null>;
+  /**
+   * The largest full frame with its table lines removed, or null when it has no
+   * table, the crop slot is taken by another scan, or the deadline passes.
+   */
+  removeTableLines?: (budget: { deadline: number; onSlotBusy?: () => void }) => Promise<StickerVariant | null>;
   /** Stops refinement, resolves once it no longer touches the photo file, and gives up the crop slot. */
   release?: () => Promise<void>;
 }
@@ -46,7 +53,10 @@ export interface StickerOcrEngine {
    * pass already running) by `deadline` (epoch ms) and return the passes that
    * completed before it.
    */
-  readPasses(image: PreparedStickerImage, budget: { deadline: number }): Promise<OcrPass[]>;
+  readPasses(
+    image: PreparedStickerImage,
+    budget: { deadline: number; onFallback?: (report: FallbackReport) => void },
+  ): Promise<OcrPass[]>;
 }
 
 // ---- Resource limits --------------------------------------------------------
@@ -84,6 +94,12 @@ const SHARPEN_SIGMA = 1;
 /** Crop passes after which a crop that read no word at all is abandoned. */
 const CROP_PROBE_PASSES = 2;
 
+// ---- Table-line fallback -----------------------------------------------------
+// Runs only when normal OCR read no model at all: one cleaned image
+// (sticker-table.ts), read once per layout.
+/** Not started with less time than this left before the deadline. */
+export const TABLE_FALLBACK_MIN_MS = 3_000;
+
 // ---- Time and CPU limits ----------------------------------------------------
 /** Hard deadline for OCR of one photo. Running work is killed when it passes. */
 export const STICKER_OCR_DEADLINE_MS = 10_000;
@@ -116,6 +132,7 @@ async function toVariant(image: Sharp, binarized: boolean): Promise<StickerVaria
 
 // Cropping is the memory peak (two at once exceeded 512 MB when measured), so
 // only one scan per process may crop. Others never wait: they read the full frame.
+// Table-line removal shares the slot and is skipped while another scan holds it.
 let cropSlotTaken = false;
 
 /**
@@ -233,6 +250,33 @@ export async function prepareStickerImage(filePath: string): Promise<PreparedSti
       refining = work.catch(() => undefined);
       return work;
     },
+    removeTableLines({ deadline, onSlotBusy }) {
+      const stopped = () => released || Date.now() >= deadline;
+      // This scan may already hold the slot because it cropped.
+      const alreadyHeld = holdsCropSlot;
+      if (stopped()) return Promise.resolve(null);
+      if (!alreadyHeld && !claimCropSlot()) {
+        onSlotBusy?.();
+        return Promise.resolve(null);
+      }
+      const largest = variants.filter((v) => !v.binarized).reduce((a, b) => (longEdge(b) > longEdge(a) ? b : a));
+      // A slot taken here is given back at once if there is nothing to read.
+      const giveBack = () => {
+        if (!alreadyHeld) freeCropSlot();
+      };
+      const work = cleanTableImage(largest.png, stopped).then(
+        (cleaned) => {
+          if (!cleaned) giveBack();
+          return cleaned ? { ...cleaned, binarized: true } : null;
+        },
+        (error: unknown) => {
+          giveBack();
+          throw error;
+        },
+      );
+      refining = Promise.all([refining, work.catch(() => undefined)]);
+      return work;
+    },
     async release() {
       released = true;
       await refining;
@@ -302,10 +346,11 @@ async function tryRefine(
  * larger plain full-frame pass is run early as a second locator. If a crop is
  * worthwhile, the result is made of crop passes only; otherwise, or if the
  * first crop passes read nothing, of full-frame passes only. The two are never
- * mixed.
+ * mixed. If none of them read a model and enough time is left, up to two passes
+ * over the image without its table lines are appended, marked `tableFallback`.
  */
 export const tesseractStickerEngine: StickerOcrEngine = {
-  async readPasses(image, { deadline }) {
+  async readPasses(image, { deadline, onFallback }) {
     const passes: OcrPass[] = [];
     if (Date.now() >= deadline) return passes;
     let timer: NodeJS.Timeout | undefined;
@@ -345,62 +390,108 @@ export const tesseractStickerEngine: StickerOcrEngine = {
         };
       };
 
-      // Layouts alternate per variant so a run cut short by the deadline still
-      // mixes pipelines (each pass's profile is recorded either way).
-      const [first, ...rest] = passPlan(image.variants);
-      if (!first) return passes;
-      const locator = await runPass(first);
-      if (locator === TIMED_OUT) return passes;
-      passes.push(locator);
+      const readNormalPasses = async (): Promise<OcrPass[]> => {
+        // Layouts alternate per variant so a run cut short by the deadline still
+        // mixes pipelines (each pass's profile is recorded either way).
+        const [first, ...rest] = passPlan(image.variants);
+        if (!first) return passes;
+        const locator = await runPass(first);
+        if (locator === TIMED_OUT) return passes;
+        passes.push(locator);
 
-      let crop = await race(tryRefine(image, first.variant, locator.words, deadline));
-      if (crop === TIMED_OUT) return passes;
+        let crop = await race(tryRefine(image, first.variant, locator.words, deadline));
+        if (crop === TIMED_OUT) return passes;
 
-      // Distant text can be too small to locate. The larger plain pass is part
-      // of the full frame anyway, so running it early costs nothing extra there.
-      const retryJob =
-        image.refine && !crop?.length && lacksLocatingWords(locator.words)
-          ? rest.find((job) => job.layout === 'sparse' && !job.variant.binarized && longEdge(job.variant) > longEdge(first.variant))
-          : undefined;
-      let retried: OcrPass | undefined;
-      if (retryJob) {
-        const pass = await runPass(retryJob);
-        if (pass === TIMED_OUT) return passes;
-        retried = pass;
-        crop = await race(tryRefine(image, retryJob.variant, pass.words, deadline));
-        if (crop === TIMED_OUT) return [...passes, retried];
-      }
+        // Distant text can be too small to locate. The larger plain pass is part
+        // of the full frame anyway, so running it early costs nothing extra there.
+        const retryJob =
+          image.refine && !crop?.length && lacksLocatingWords(locator.words)
+            ? rest.find((job) => job.layout === 'sparse' && !job.variant.binarized && longEdge(job.variant) > longEdge(first.variant))
+            : undefined;
+        let retried: OcrPass | undefined;
+        if (retryJob) {
+          const pass = await runPass(retryJob);
+          if (pass === TIMED_OUT) return passes;
+          retried = pass;
+          crop = await race(tryRefine(image, retryJob.variant, pass.words, deadline));
+          if (crop === TIMED_OUT) return [...passes, retried];
+        }
 
-      if (crop?.length) {
-        const cropPasses: OcrPass[] = [];
-        let abandoned = false;
+        if (crop?.length) {
+          const cropPasses: OcrPass[] = [];
+          let abandoned = false;
+          try {
+            for (const job of passPlan(crop)) {
+              const pass = await runPass(job);
+              if (pass === TIMED_OUT) return cropPasses;
+              cropPasses.push(pass);
+              abandoned = cropPasses.length === CROP_PROBE_PASSES && !cropPasses.some((p) => hasReadableWord(p.words));
+              if (abandoned) break;
+            }
+          } catch {
+            abandoned = true;
+          }
+          if (!abandoned) return cropPasses;
+        }
+
+        for (const job of rest) {
+          // The retry pass was already read; it keeps its planned position.
+          if (job === retryJob && retried) {
+            passes.push(retried);
+            retried = undefined;
+            continue;
+          }
+          const pass = await runPass(job);
+          if (pass === TIMED_OUT) break;
+          passes.push(pass);
+        }
+        // Still unplaced only if the deadline cut the loop before its position.
+        return retried ? [...passes, retried] : passes;
+      };
+
+      /** Best effort: any failure leaves the normal result as it was. */
+      const readTablePasses = async (normal: OcrPass[]): Promise<OcrPass[]> => {
+        const table: OcrPass[] = [];
+        const msLeft = deadline - Date.now();
+        let tableDetected: boolean | null = null;
+        const report = (outcome: FallbackOutcome) => onFallback?.({ outcome, msLeft, tableDetected });
+        if (!image.removeTableLines || msLeft < TABLE_FALLBACK_MIN_MS) {
+          report(image.removeTableLines ? 'skipped_time' : 'no_table');
+          return table;
+        }
+        if (normal.some((pass) => modelReadingsFromPass(pass).length > 0)) {
+          report('skipped_normal_model');
+          return table;
+        }
+        let outcome: FallbackOutcome = 'ran';
+        let slotBusy = false;
         try {
-          for (const job of passPlan(crop)) {
-            const pass = await runPass(job);
-            if (pass === TIMED_OUT) return cropPasses;
-            cropPasses.push(pass);
-            abandoned = cropPasses.length === CROP_PROBE_PASSES && !cropPasses.some((p) => hasReadableWord(p.words));
-            if (abandoned) break;
+          const variant = await race(image.removeTableLines({ deadline, onSlotBusy: () => (slotBusy = true) }));
+          if (variant !== TIMED_OUT && variant) {
+            tableDetected = true;
+            for (const job of passPlan([variant])) {
+              const pass = await runPass(job);
+              if (pass === TIMED_OUT) break;
+              table.push({ ...pass, tableFallback: true });
+            }
+          } else if (slotBusy) {
+            outcome = 'slot_busy';
+          } else if (variant === TIMED_OUT || Date.now() >= deadline) {
+            outcome = 'skipped_time';
+          } else {
+            outcome = 'no_table';
+            tableDetected = false;
           }
         } catch {
-          abandoned = true;
+          // Keep whatever was read.
+          outcome = 'error';
         }
-        if (!abandoned) return cropPasses;
-      }
+        report(outcome);
+        return table;
+      };
 
-      for (const job of rest) {
-        // The retry pass was already read; it keeps its planned position.
-        if (job === retryJob && retried) {
-          passes.push(retried);
-          retried = undefined;
-          continue;
-        }
-        const pass = await runPass(job);
-        if (pass === TIMED_OUT) break;
-        passes.push(pass);
-      }
-      // Still unplaced only if the deadline cut the loop before its position.
-      return retried ? [...passes, retried] : passes;
+      const normal = await readNormalPasses();
+      return [...normal, ...(await readTablePasses(normal))];
     } finally {
       clearTimeout(timer);
       if (worker) await worker.terminate().catch(() => undefined);
@@ -433,10 +524,15 @@ export async function scanSticker(
   try {
     const image = await prepareStickerImage(filePath);
     const deadline = Date.now() + (options.deadlineMs ?? STICKER_OCR_DEADLINE_MS);
+    let fallback: FallbackReport | undefined;
+    let passes: OcrPass[] = [];
+    let result: StickerScanData | undefined;
     try {
-      const passes = await engine.readPasses(image, { deadline });
-      return extractStickerData(passes, { lowResolution: image.originalLongEdge < LOW_RESOLUTION_LONG_EDGE });
+      passes = await engine.readPasses(image, { deadline, onFallback: (report) => (fallback = report) });
+      result = extractStickerData(passes, { lowResolution: image.originalLongEdge < LOW_RESOLUTION_LONG_EDGE });
+      return result;
     } finally {
+      logStickerScanDiagnostic({ originalLongEdge: image.originalLongEdge, fallback, passes, result });
       // The caller deletes the upload once this settles.
       await image.release?.();
     }

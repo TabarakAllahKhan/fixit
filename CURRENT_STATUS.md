@@ -4,38 +4,44 @@ Snapshot of where the project is **now**. Read `CLAUDE.md` (rules), `PROJECT_PLA
 at the start of every session. Contracts, technical history and lessons are in `fixit-backend/CONTEXT.md` (history:
 §14). Replace stale content rather than appending. Do not trust this file blindly: check `git status`.
 
-**Last updated:** 2026-12-10.
+**Last updated:** 2026-12-11.
 
 ## 1. Now
 
-- **Sticker OCR for distant photos: finished and validated locally, awaiting approval to close** (details below).
+- **Sticker OCR is complete and closed: implemented, automated checks passed, initial physical-phone testing done
+  (results below).** No further OCR work is planned. Commit state: §2.
 - **Forgot Password** (`7654bc6`), **Expo SDK 58.1.2** (`2986a61`), **auth concurrency hardening** (`21e38db`) and
   **`TRUST_PROXY_HOPS`** (`85fac41`) are committed and pushed. Render's real proxy hop count is **unverified**; the
   default `0` trusts no proxy.
 - Render QA deployment and a standalone EAS QA APK are not recorded as done (§3). Recent features need device testing
   (§8).
 
-### Sticker OCR (all uncommitted)
+### Sticker OCR (final state; technical detail: `CONTEXT.md` §7.2)
 
-- Done: label parsing, high-resolution crop, percentile trim removal, 1400 px locator retry, and **one crop at a
-  time** (a concurrent scan reads the full frame instead of waiting).
-- Validated 2026-12-10, including `POST /ocr/sticker` on a local server (`PROJECT_PLAN.md` §13.9).
-- **Outstanding before deploying:** real phone-camera photos (none tested); memory and speed on Linux / Render (local
-  two-scan peak 470–489 MB against a 512 MB limit).
-- **Known limits, not in this phase:** `KDC-1` truncation, `synth-wide` brand loss, wrong `UNCERTAIN` brand `GE` on
-  `kenwood-kec`, brand list, parser limits.
-
-No DB, live providers, `.env`, staging or commits.
+- **OCR is not guaranteed to read every sticker.** A scan can return brand and model, the brand only, or nothing,
+  depending on layout, image quality, angle and other conditions. Manual entry is the intentional fallback and is
+  unchanged.
+- **Initial phone QA (2026-12-11, user-reported; not comprehensive):**
+  - TCL: inconsistent. Some scans read brand and model, some only the brand (acceptable: the model can be typed).
+  - Dawlance, three scans: one read brand and model correctly, one only the brand, one recognised nothing.
+- Committed earlier: distant-photo crop and one-crop-at-a-time (`1840791`). Added since: TCL / Dawlance and labelled
+  unknown brands, multi-word models, the table-label fallback and its brand suggestion, and the final step: tilt-corrected
+  label / value pairing, mixed-case model names (only when two fallback passes read them) and rejection of electrical
+  ratings and refrigerants as models. Everything from the fallback is `UNCERTAIN`.
+- Local fixtures: Samsung correct (suggestion first); Kenwood KEC model `DETECTED` correctly, with a wrong `GE` brand
+  suggestion; TCL portable suggests `TAC-12CPA/SL`; Dawlance now suggests `SPRINTER INVERTER 30`; TCL split offers the
+  right model second; **TCL cassette offers three wrong suggestions**; Kenwood KDC reads nothing.
+- The `[ocr-sticker:scan]` diagnostic (`sticker-diagnostics.ts`) is kept for troubleshooting; it is written in
+  development only.
+- Deployment not verified: memory and speed on Linux / Render are unmeasured.
 
 ## 2. Git state
 
 - Branch `feat/backend-setup` (upstream `origin/feat/backend-setup`, the only remote branch).
-- HEAD `85fac41`, level with upstream (`git status -sb`, 2026-12-10).
-- Working tree (uncommitted, nothing staged): `sticker-extraction.ts`, `sticker-scan.service.ts`, new
-  `sticker-roi.ts` and their tests (all the sticker OCR work, in `fixit-backend/`); `fixit-backend/.gitignore` (adds
-  `eng.traineddata` and `-`; not made by an agent); `.claude/settings.json` (never committed); `eas.json` (adds
-  `android.buildType: "apk"` to `preview`, plus a leading blank line; not made by the OCR task); doc edits
-  (`CURRENT_STATUS.md`, `PROJECT_PLAN.md`, `fixit-backend/CONTEXT.md`). Push only when the user asks.
+- Last commit before the pending OCR work: `4dd5acd` (level with the local upstream ref 2026-12-11; not fetched).
+- Pending the next commit (uncommitted and unstaged at this update): the sticker OCR work in `fixit-backend/` (`sticker-extraction.ts`,
+  `sticker-scan.service.ts`, `manufacturerDomains.ts`, new `sticker-table.ts` and `sticker-diagnostics.ts`, their
+  tests), plus `CURRENT_STATUS.md`, `PROJECT_PLAN.md` and `fixit-backend/CONTEXT.md`. Push only when the user asks.
 - `core.autocrlf=true` with no `.gitattributes`: see `CONTEXT.md` §14.6 before relying on a fresh checkout.
 - `fixit-backend/flow-docs/` is local only (includes the three password reset flows, 2026-12-08; after backend changes
   run `node flow-docs/shared/build-source.cjs` from `fixit-backend/`). Obsidian vault `D:\fixit-vault` mirrors this file
@@ -65,7 +71,7 @@ for eventual production. Before deployment:
 **App / EAS (not done):**
 - The QA EAS environment must set `EXPO_PUBLIC_API_URL` to the Render **HTTPS** URL. EAS does not use the local
   gitignored `.env` (`CONTEXT.md` §10).
-- `android.buildType: "apk"` is on the `preview` profile locally, **uncommitted** (§2).
+- `android.buildType: "apk"` is on the `preview` profile (`74190d8`).
 - Android package is still the placeholder `com.anonymous.fixit`: decide before distributing a QA build.
 
 **Before production (needs approval):** email deliverability (inbox versus spam, a recipient other than the developer).
@@ -84,11 +90,8 @@ Contract, rules, client behaviour and the auth concurrency review and tests: `CO
 
 | Check (latest run) | Result |
 | --- | --- |
-| Sticker OCR close-out (2026-12-10, agent-run, uncommitted): sticker/OCR tests incl. ROI, `npm test`, `typecheck`, `typecheck:test`, `build`, `test:ocr-real`, local HTTP and concurrency run | 149/149; 2,401/2,401; passed; passed; passed; 3/3; as expected, no temp files left |
-| Sticker OCR trim removal (2026-12-10, agent-run, uncommitted): sticker/OCR tests incl. ROI, `npm test`, `typecheck`, `typecheck:test`, `build`, `test:ocr-real`, 186 comparison scans plus memory and latency runs. No HTTP-level run | 136/136; 2,388/2,388; passed; passed; passed; 3/3; no wrong `DETECTED` |
-| Sticker OCR Step 3 (2026-12-10, agent-run): sticker/OCR tests, `npm test`, `typecheck`, `typecheck:test`, `build`, `test:ocr-real`, 166 evaluation scans | 135/135; 2,387/2,387; passed; passed; passed; 3/3 same as baseline; no wrong `DETECTED` |
-| Sticker OCR Step 2B (2026-12-10, agent-run, uncommitted): `npm test`, `typecheck`, `typecheck:test`, `build`, `test:ocr-real`, timing and memory (`PROJECT_PLAN.md` §13.9) | 2,387/2,387; passed; passed; passed; 3/3, results same as baseline; close-up median +0.4% |
-| Sticker OCR baseline (2026-12-10, agent-run, `85fac41`): sticker/OCR tests, `npm test`, `typecheck`, `typecheck:test`, `test:ocr-real` (details: `PROJECT_PLAN.md` §13.3) | 68/68; 2,320/2,320; passed; passed; 3/3 |
+| Sticker OCR final (2026-12-11, agent-run): sticker/OCR and brand tests, `npm test`, `typecheck`, `typecheck:test`, `build`, `test:ocr-real`, before/after on 9 fixture images and 31 saved pass sets. No HTTP or device run | 373/373; 2,593/2,593; passed; passed; passed; 3/3; only Dawlance results changed (1 image, 4 pass sets), no new `DETECTED` |
+| Earlier sticker OCR runs (2026-12-10 and 11) | `PROJECT_PLAN.md` §13 |
 | Auth concurrency work (2026-12-09, user-reported): focused service tests, `npm test`, `typecheck`, `typecheck:test`, `build` | 16/16; 2,304/2,304; passed; passed; passed |
 | `TRUST_PROXY_HOPS` (2026-12-09, DB-free, agent-run): `npm test`, `typecheck`, `typecheck:test`, `build` | 2,320/2,320 in 50 files; passed; passed; passed. The backend has no lint script. |
 | Backend `npm run test:db`, **full suite** (2026-12-09, **`fixit-test` only**, run by an agent, one run) | **116/116 in 7 files**, 0 failed, no skips reported, 458.65 s (7 min 39 s) |
@@ -100,7 +103,8 @@ Contract, rules, client behaviour and the auth concurrency review and tests: `CO
   `updatedAt` stamping on turn updates.
 - No screen rendering tests; hook tests mock React; auth hooks have no unit tests.
 - Real Brevo delivery was verified by the user on 2026-12-08 (§4); agents made no Brevo call.
-- **Not run:** backend `build` on the Forgot Password work, OCR on a device, iOS, TalkBack, any Render or EAS QA build.
+- Sticker OCR on a physical phone: initial user testing only (§1).
+- **Not run:** backend `build` on the Forgot Password work, iOS, TalkBack, any Render or EAS QA build.
 
 ## 6. Databases
 
@@ -158,8 +162,7 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 - **FormMessage contrast:** `error` text on `error-soft` is below AA outside the chat (which uses `ChatErrorNotice` with
   `error-strong`).
 - **iOS:** still uses the template `assets/expo.icon`.
-- **OCR:** evaluated on internet-sourced images only; real camera sticker photos, iOS HEIC and long conversations
-  untested.
+- **OCR limitations** are accepted and listed in `CONTEXT.md` §7.2. iOS HEIC and long conversations are untested.
 - **Design follow-ups:** Home Rev 3 boards show the old dock; no chat-avatar board; `Profile — 03 … b` password hint
   differs from the app; the mic listening pulse is not listed among the approved loops in `CLAUDE.md` §4.
 - **Tooling:** `expo-doctor` 20/20 (2026-12-09); `npm install` reported 3 moderate advisories (not re-checked after the
@@ -167,12 +170,11 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 
 ## 10. Next action
 
-1. **Sticker OCR:** approve closing the phase, then commit (with approval). Test real phone photos and measure memory
-   on Render when it exists.
+1. **Sticker OCR:** commit the pending work (§2) with approval. A sticker that does not scan is a documented limitation, not new work.
+   Deployment check, separate from implementation: measure memory and speed on Render when it exists.
 2. Render QA preparation (§3), each step with approval: read-only migration check of `fixit-development-preserved`,
    Neon snapshot, env vars, service creation, then verify the proxy hop count.
-3. EAS QA APK (§3): commit the `eas.json` APK change (with approval), `EXPO_PUBLIC_API_URL` = Render HTTPS URL, package
-   ID decision.
+3. EAS QA APK (§3): `EXPO_PUBLIC_API_URL` = Render HTTPS URL, package ID decision.
 4. Before production: verified Render `TRUST_PROXY_HOPS`, email deliverability (§3).
 5. Device-test the items in §8; add database tests for the gaps in §5 (running them needs approval).
 6. Pending design: Diagnoses tab page, Appliances list follow-ups, the add-appliance decision.

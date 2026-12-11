@@ -36,6 +36,13 @@ describe('brand mentions in evidence text', () => {
     expect(mentionsOtherBrand('LG dishwasher E1', 'LG')).toBe(false);
   });
 
+  it.each(['TCL', 'Dawlance'])('recognises %s in evidence text without granting it a trusted domain', (brand) => {
+    expect(mentionsBrand(`${brand} air conditioner error E1`, brand)).toBe(true);
+    expect(mentionsOtherBrand(`${brand} air conditioner error E1`, 'LG')).toBe(true);
+    expect(mentionsOtherBrand(`${brand} air conditioner error E1`, brand)).toBe(false);
+    expect(officialDomainsForBrand(brand)).toEqual([]);
+  });
+
   it('ignores brand names that are ordinary words', () => {
     expect(mentionsOtherBrand('Watch for sharp edges and hoover up the debris', 'LG')).toBe(false);
   });

@@ -8,8 +8,11 @@ import { findKnownBrands } from '../utils/manufacturerDomains.js';
 // network access here, so every rule is unit-testable.
 //
 // Trust rules:
-// - Nothing is inferred. The brand must literally appear as a known brand name;
-//   the model must be the token printed next to a model label.
+// - Nothing is inferred. The brand must literally appear as a known brand name,
+//   or be printed after an explicit "Brand:" label (suggestion only). The model
+//   must be printed next to a model label; one spread over several words is a
+//   suggestion only.
+// - Electrical ratings, measurements and refrigerant names are never a model.
 // - No character is ever corrected (0/O, 1/I, 5/S, 8/B, 6/G, "/" vs "I" ...).
 //   Passes that read the same printed value differently make it UNCERTAIN.
 // - DETECTED needs at least two agreeing passes and no conflicting reading.
@@ -39,6 +42,8 @@ export interface OcrPass {
   text: string;
   words: OcrWord[];
   profile: OcrPassProfile;
+  /** Read from the image with table lines removed. Used only for suggestions. */
+  tableFallback?: boolean;
 }
 
 export const MAX_STICKER_CANDIDATES = 3;
@@ -91,6 +96,15 @@ const isModelLabel = (word: OcrWord) => MODEL_LABELS.has(labelKey(word.text));
 const isOtherIdLabel = (word: OcrWord) => OTHER_ID_LABELS.has(labelKey(word.text));
 const isFiller = (word: OcrWord) => FILLER_WORDS.has(labelKey(word.text)) || isModelLabel(word);
 
+// Values that mix letters and digits like a model but are specifications:
+// ratings ("220-240V", "18000BTU/H", "10.5KG/30KG", "7.6A"), refrigerants
+// ("R410A/1.3KG") and protection classes ("IP24"). Amperes need a decimal
+// point, because a whole number followed by "A" is a common model ending.
+const RATING = String.raw`(?:\d+(?:[-./]\d+)*(?:V|VAC|VDC|HZ|W|KW|MA|KG|MM|CM|ML|BTU|BTU/H|RPM|PA|KPA|MPA|DB|PH)|\d+\.\d+A)`;
+const SPECIFICATION = new RegExp(
+  String.raw`^(?:${RATING}(?:[-/](?:${RATING}|\d+(?:\.\d+)?))*|R-?(?:22|32|134A|290|404A|407C|410A|600A)(?:/.*)?|IP[X\d]\d)$`,
+);
+
 /**
  * The model-number reading of one OCR token, or null when it does not look like
  * a model identifier. Only edge punctuation is trimmed and letters upper-cased;
@@ -107,6 +121,7 @@ export function normalizeModelToken(raw: string): string | null {
   // phone numbers.
   if (!/[A-Z]/.test(token) || !/[0-9]/.test(token)) return null;
   if (MODEL_LABELS.has(labelKey(token)) || OTHER_ID_LABELS.has(labelKey(token))) return null;
+  if (SPECIFICATION.test(token)) return null;
   return token;
 }
 
@@ -130,6 +145,64 @@ function valueAfter(sequence: OcrWord[]): string | null {
     if (!isFiller(word) || ++skipped > MAX_FILLER_WORDS) return null;
   }
   return null;
+}
+
+// Multi-word models ("MONO 30 SL-I"): a word of capitals, then closely spaced
+// words on the same row, the first of which carries a digit.
+const MAX_MODEL_WORDS = 4;
+/** Largest space between two words of one value, in text heights. */
+const MAX_MODEL_WORD_GAP = 1;
+const SERIES_WORD = /^[A-Z]{2,10}$/;
+const MODEL_PART = /^[A-Z0-9]+(?:[-/.][A-Z0-9]+)*$/;
+// Words and values that belong to a specification, not to a model name.
+const SPEC_WORDS = new Set([
+  'AC', 'DC', 'IP', 'CLASS', 'YEAR', 'DATE', 'RATED', 'POWER', 'INPUT', 'VOLT', 'VOLTS', 'MADE', 'SIZE', 'REV', 'VER',
+  'GAS', 'CFC', 'HFC', 'HCFC',
+]);
+const UNIT = '(?:V|VAC|VDC|HZ|W|KW|MA|KG|MM|CM|ML|BTU|BTU/H|RPM|PA|KPA|MPA|DB)';
+const MEASUREMENT = new RegExp(String.raw`^(?:${UNIT}|\d+(?:[-./]\d+)*${UNIT})$`);
+
+const trimEdges = (text: string) => text.normalize('NFKC').replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '');
+
+/** The next word of the same value: on the same row as `previous` and close to its right. */
+function nextInValue(previous: OcrWord, words: OcrWord[]): OcrWord | undefined {
+  const h = height(previous.bbox);
+  const gap = (word: OcrWord) => word.bbox.x0 - previous.bbox.x1;
+  return words
+    .filter(
+      (word) =>
+        word !== previous &&
+        word.bbox.x0 > previous.bbox.x0 &&
+        gap(word) >= -h * 0.5 &&
+        gap(word) <= h * MAX_MODEL_WORD_GAP &&
+        sameRow(previous.bbox, word.bbox),
+    )
+    .sort((a, b) => a.bbox.x0 - b.bbox.x0)[0];
+}
+
+/**
+ * A model printed as several words after a label, or null. Any doubt (lower
+ * case, a unit, another label, too many words) rejects the whole value rather
+ * than returning part of it.
+ */
+function multiWordValueAfter(sequence: OcrWord[], words: OcrWord[]): string | null {
+  const start = sequence.findIndex((word) => !isFiller(word));
+  if (start < 0 || start > MAX_FILLER_WORDS) return null;
+
+  const parts: string[] = [];
+  for (let word: OcrWord | undefined = sequence[start]; word; word = nextInValue(word, words)) {
+    const part = trimEdges(word.text);
+    if (!part) break; // a stray mark such as a table border
+    if (parts.length === MAX_MODEL_WORDS) return null;
+    if (!MODEL_PART.test(part) || SPEC_WORDS.has(part) || MEASUREMENT.test(part)) return null;
+    if (isModelLabel(word) || isOtherIdLabel(word)) return null;
+    parts.push(part);
+  }
+
+  const [series, number] = parts;
+  if (!number || !SERIES_WORD.test(series) || !/[0-9]/.test(number)) return null;
+  const value = parts.join(' ');
+  return value.length <= MODEL_MAX_LENGTH ? value : null;
 }
 
 /**
@@ -165,7 +238,7 @@ export function modelReadingsFromPass(pass: OcrPass): string[] {
     const right = words
       .filter((w) => w !== label && w.bbox.x0 >= label.bbox.x1 - h * 0.5 && sameRow(label.bbox, w.bbox))
       .sort((a, b) => a.bbox.x0 - b.bbox.x0);
-    const rightValue = valueAfter(right);
+    const rightValue = valueAfter(right) ?? multiWordValueAfter(right, words);
     if (rightValue) {
       readings.add(rightValue);
       continue;
@@ -190,12 +263,224 @@ export function modelReadingsFromPass(pass: OcrPass): string[] {
   return [...readings];
 }
 
+// ---- Table fallback only -----------------------------------------------------
+// Handling for ruled labels, applied only to passes read after table lines were
+// removed, so it never changes what normal OCR reports:
+// - rows that are still tilted are levelled before labels and values are paired;
+// - "Model | Indoor | AB-123": a merged label cell with sub-labels;
+// - a short bracketed suffix, "AB-123(04)";
+// - a model name of several words, "Model | Coolmax Inverter 30".
+
+const SUB_LABELS = new Set(['INDOOR', 'OUTDOOR']);
+const BRACKETED_SUFFIX = /^(.*[A-Z0-9])\(([A-Z0-9]{1,3})\)$/;
+
+/** Like normalizeModelToken, but also accepts a bracketed suffix. */
+function tableModelToken(raw: string): string | null {
+  const token = raw
+    .normalize('NFKC')
+    .toUpperCase()
+    .replace(/^[^A-Z0-9]+|[^A-Z0-9)]+$/g, '');
+  const bracketed = BRACKETED_SUFFIX.exec(token);
+  if (!bracketed) return normalizeModelToken(raw);
+  const [, base, suffix] = bracketed;
+  // The part before the bracket must be a complete model token on its own.
+  if (normalizeModelToken(base) !== base || MEASUREMENT.test(base)) return null;
+  const value = `${base}(${suffix})`;
+  return value.length <= MODEL_MAX_LENGTH ? value : null;
+}
+
+/** The value directly after an Indoor/Outdoor sub-label ("Unit" may sit between). */
+function valueAfterSubLabel(sequence: OcrWord[]): string | null {
+  for (const word of sequence) {
+    if (isOtherIdLabel(word)) return null;
+    const key = labelKey(word.text);
+    if (key === '' || key === 'UNIT') continue;
+    const value = tableModelToken(word.text);
+    return value && !MEASUREMENT.test(value) ? value : null;
+  }
+  return null;
+}
+
+// A photo taken at an angle can stay tilted after deskewing, enough to put a
+// value level with the NEXT row's label. The tilt is measured from neighbouring
+// words, which are certainly on one line, and removed from the word boxes. Row
+// matching itself keeps its normal tolerance.
+const MIN_SLOPE_PAIRS = 5;
+/** Steepest tilt that is corrected (about 11 degrees). */
+const MAX_ROW_SLOPE = 0.2;
+
+const centreX = (box: OcrBox) => (box.x0 + box.x1) / 2;
+const centre = (box: OcrBox) => (box.y0 + box.y1) / 2;
+
+/** Rise per pixel of the text lines: the median over pairs of adjacent words; 0 when there are too few. */
+export function estimateRowSlope(words: OcrWord[]): number {
+  const readable = words.filter((word) => /[A-Za-z0-9]{2}/.test(word.text));
+  const slopes: number[] = [];
+  for (const word of readable) {
+    const next = nextInValue(word, readable);
+    if (!next) continue;
+    const [a, b] = [height(word.bbox), height(next.bbox)];
+    if (Math.max(a, b) > 1.5 * Math.min(a, b)) continue;
+    const slope = (centre(next.bbox) - centre(word.bbox)) / (centreX(next.bbox) - centreX(word.bbox));
+    if (Math.abs(slope) <= MAX_ROW_SLOPE) slopes.push(slope);
+  }
+  if (slopes.length < MIN_SLOPE_PAIRS) return 0;
+  slopes.sort((a, b) => a - b);
+  return slopes[Math.floor(slopes.length / 2)];
+}
+
+function levelled(pass: OcrPass): OcrPass {
+  const slope = estimateRowSlope(pass.words);
+  if (slope === 0) return pass;
+  const words = pass.words.map((word) => {
+    const shift = slope * centreX(word.bbox);
+    return { ...word, bbox: { ...word.bbox, y0: word.bbox.y0 - shift, y1: word.bbox.y1 - shift } };
+  });
+  return { ...pass, words };
+}
+
+const filledWords = (pass: OcrPass) => pass.words.filter((word) => word.text.trim() !== '');
+
+/** Words on the anchor's row to its right, nearest first. */
+function rightOf(anchor: OcrWord, words: OcrWord[]): OcrWord[] {
+  return words
+    .filter((w) => w !== anchor && w.bbox.x0 >= anchor.bbox.x1 - height(anchor.bbox) * 0.5 && sameRow(anchor.bbox, w.bbox))
+    .sort((a, b) => a.bbox.x0 - b.bbox.x0);
+}
+
+/**
+ * Model readings of a table-fallback pass that are a single token. Joined
+ * readings are dropped here (leftovers of erased lines read as extra words);
+ * see tableModelReadings for model names.
+ */
+export function tableModelReadingsFromPass(raw: OcrPass): string[] {
+  const pass = levelled(raw);
+  const readings = new Set(modelReadingsFromPass(pass).filter((reading) => !reading.includes(' ')));
+  const words = filledWords(pass);
+
+  for (const label of words.filter(isModelLabel)) {
+    const h = height(label.bbox);
+
+    const direct = rightOf(label, words).find((word) => !isFiller(word));
+    const directValue = direct && !isOtherIdLabel(direct) ? tableModelToken(direct.text) : null;
+    if (directValue) readings.add(directValue);
+
+    // A label centred on a merged cell sits level with, or between, its sub-rows.
+    const subLabels = words.filter(
+      (w) =>
+        SUB_LABELS.has(labelKey(w.text)) &&
+        w.bbox.x0 >= label.bbox.x1 - h * 0.5 &&
+        Math.abs(centre(w.bbox) - centre(label.bbox)) <= h * 1.5,
+    );
+    for (const subLabel of subLabels) {
+      const value = valueAfterSubLabel(rightOf(subLabel, words));
+      if (value) readings.add(value);
+    }
+  }
+  return [...readings];
+}
+
+// A model name: one to three words, Capitalised or in capitals, then a short
+// number ("Coolmax Inverter 30", "Coolmax 30-I"). Lower-case words are ordinary
+// text or a misread, and description words belong to other cells of the label.
+const MAX_NAME_WORDS = 3;
+const NAME_WORD = /^(?:[A-Z][a-z]{2,11}|[A-Z]{3,12})$/;
+const NAME_NUMBER = /^\d{1,4}[A-Z]{0,2}(?:-[A-Z0-9]{1,3})?$/;
+const DESCRIPTION_WORDS = new Set([
+  'AIR', 'CONDITIONER', 'SPLIT', 'UNIT', 'INDOOR', 'OUTDOOR', 'COOLING', 'HEATING', 'CAPACITY', 'REFRIGERANT',
+  'CURRENT', 'VOLTAGE', 'FREQUENCY', 'PRESSURE', 'WEIGHT', 'SOURCE', 'SUPPLY', 'PHASE', 'NET', 'GROSS', 'MAX', 'MIN',
+  'TOTAL', 'TON', 'THE', 'AND', 'FOR',
+]);
+
+/** The model name starting at the first non-filler word of `sequence`, or null. Any doubt rejects all of it. */
+function modelNameAfter(sequence: OcrWord[], words: OcrWord[]): string | null {
+  const names: string[] = [];
+  for (let word = sequence.find((w) => !isFiller(w)); word; word = nextInValue(word, words)) {
+    if (isModelLabel(word) || isOtherIdLabel(word)) return null;
+    const part = trimEdges(word.text);
+    const upper = part.toUpperCase();
+    if (NAME_WORD.test(part)) {
+      if (names.length === MAX_NAME_WORDS || SPEC_WORDS.has(upper) || DESCRIPTION_WORDS.has(upper)) return null;
+      names.push(upper);
+      continue;
+    }
+    if (names.length === 0 || !NAME_NUMBER.test(upper) || MEASUREMENT.test(upper)) return null;
+    // The number ends the name: more text beside it means this is something else.
+    const after = nextInValue(word, words);
+    if (after && trimEdges(after.text)) return null;
+    const value = [...names, upper].join(' ');
+    return value.length <= MODEL_MAX_LENGTH ? value : null;
+  }
+  return null;
+}
+
+/** Model names printed on the same row as a model label in one table-fallback pass. */
+function modelNamesFromPass(raw: OcrPass): string[] {
+  const words = filledWords(levelled(raw));
+  return words.filter(isModelLabel).flatMap((label) => modelNameAfter(rightOf(label, words), words) ?? []);
+}
+
+/** Pass text as upper-case words separated by single spaces, for whole-word searches. */
+const wordsOfText = (text: string) => ` ${text.split(/\s+/).map((word) => trimEdges(word).toUpperCase()).filter(Boolean).join(' ')} `;
+
+/**
+ * The model readings of each table-fallback pass, in order. A model name counts
+ * only when it follows a model label in at least one pass and at least two passes
+ * read exactly the same words, because a name has no format that exposes a
+ * misread character. The second pass need not have read the label.
+ */
+export function tableModelReadings(passes: OcrPass[]): string[][] {
+  const texts = passes.map((pass) => wordsOfText(pass.text));
+  const names = [...new Set(passes.flatMap(modelNamesFromPass))].filter(
+    (name) => texts.filter((text) => text.includes(` ${name} `)).length >= 2,
+  );
+  return passes.map((pass, i) => [...tableModelReadingsFromPass(pass), ...names.filter((name) => texts[i].includes(` ${name} `))]);
+}
+
 /** Known brand names printed anywhere on the sticker in one pass. */
 export function brandReadingsFromPass(pass: OcrPass): string[] {
   return findKnownBrands(pass.text).map((match) => match.name);
 }
 
+// A whole line of the form "Brand: Name". The colon and the single word are
+// required, so ordinary text near the word "brand" is never taken as a name.
+const LABELLED_BRAND = /^\s*brand(?:\s+name)?\s*:\s*([a-z][a-z&'-]{2,29})\s*$/i;
+const NOT_A_BRAND = new Set(['NEW', 'NAME', 'MODEL', 'TYPE', 'NONE', 'SERIAL']);
+
+/** Brand names printed after an explicit brand label, whether or not they are known. */
+function labelledBrandsFromPass(pass: OcrPass): string[] {
+  return pass.text.split('\n').flatMap((line) => {
+    const name = LABELLED_BRAND.exec(line)?.[1];
+    return name && !NOT_A_BRAND.has(name.toUpperCase()) ? [name] : [];
+  });
+}
+
 const NOT_FOUND: StickerField = { value: null, status: 'NOT_FOUND', candidates: [] };
+
+/** For readings that can be offered to the user but not trusted enough to prefill. */
+function asSuggestion(field: StickerField): StickerField {
+  return field.status === 'DETECTED' ? { value: null, status: 'UNCERTAIN', candidates: field.candidates } : field;
+}
+
+/**
+ * A brand suggestion from the table-fallback passes, for when normal OCR read no
+ * brand. A known brand is offered only when two passes each read it; aliases of
+ * one manufacturer count as the same brand.
+ */
+function fallbackBrandSuggestion(passes: OcrPass[]): StickerField {
+  const found = new Map<string, { name: string; passes: number }>();
+  for (const pass of passes) {
+    for (const { key, name } of findKnownBrands(pass.text)) {
+      const entry = found.get(key);
+      found.set(key, { name: entry?.name ?? name, passes: (entry?.passes ?? 0) + 1 });
+    }
+  }
+  const candidates = [...found.values()]
+    .filter((entry) => entry.passes >= 2)
+    .map((entry) => entry.name)
+    .slice(0, MAX_STICKER_CANDIDATES);
+  return candidates.length > 0 ? { value: null, status: 'UNCERTAIN', candidates } : NOT_FOUND;
+}
 
 export interface PassReadings {
   readings: string[];
@@ -264,7 +549,8 @@ export function stickerMessage(brand: StickerField, model: StickerField, lowReso
 
 const NO_CONTROL = /^[^\u0000-\u001F\u007F-\u009F]*$/;
 const brandText = z.string().min(1).max(BRAND_MAX).regex(NO_CONTROL);
-const modelText = z.string().min(1).max(MODEL_MAX).regex(/^[A-Z0-9][A-Z0-9\-/._ ]*$/);
+// Brackets are allowed only as one short suffix at the end ("AB-123(04)").
+const modelText = z.string().min(1).max(MODEL_MAX).regex(/^[A-Z0-9][A-Z0-9\-/._ ]*(?:\([A-Z0-9]{1,3}\))?$/);
 
 function fieldSchema(text: z.ZodString) {
   return z
@@ -294,13 +580,26 @@ export function safeField(field: StickerField, kind: 'brand' | 'modelNumber'): S
 
 /** Builds the validated response from the passes of one photo. */
 export function extractStickerData(passes: OcrPass[], options: { lowResolution: boolean }): StickerScanData {
-  const brand = safeField(
-    aggregateReadings(passes.map((pass) => ({ readings: brandReadingsFromPass(pass), profile: pass.profile }))),
-    'brand',
-  );
-  const modelNumber = safeField(
-    aggregateReadings(passes.map((pass) => ({ readings: modelReadingsFromPass(pass), profile: pass.profile }))),
-    'modelNumber',
-  );
+  // Table-fallback passes never vote with the normal ones: any brand or model
+  // found by normal OCR is decided without them.
+  const normal = passes.filter((pass) => !pass.tableFallback);
+  const table = passes.filter((pass) => pass.tableFallback);
+  const aggregate = (read: (pass: OcrPass) => string[], from: OcrPass[] = normal) =>
+    aggregateReadings(from.map((pass) => ({ readings: read(pass), profile: pass.profile })));
+
+  const known = aggregate(brandReadingsFromPass);
+  let brandField = known.status === 'NOT_FOUND' ? asSuggestion(aggregate(labelledBrandsFromPass)) : known;
+  if (brandField.status === 'NOT_FOUND') brandField = fallbackBrandSuggestion(table);
+  const brand = safeField(brandField, 'brand');
+  let model = aggregate(modelReadingsFromPass);
+  // Only joined multi-word readings contain a space. Where such a value ends is
+  // a judgement from word spacing, so the user always confirms it.
+  if (model.value?.includes(' ')) model = asSuggestion(model);
+  // Line removal can alter characters, so its readings are never prefilled.
+  if (model.status === 'NOT_FOUND') {
+    const readings = tableModelReadings(table);
+    model = asSuggestion(aggregateReadings(table.map((pass, i) => ({ readings: readings[i], profile: pass.profile }))));
+  }
+  const modelNumber = safeField(model, 'modelNumber');
   return { brand, modelNumber, message: stickerMessage(brand, modelNumber, options.lowResolution) };
 }

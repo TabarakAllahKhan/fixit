@@ -13,6 +13,7 @@ vi.mock('tesseract.js', () => ({
 
 import {
   prepareStickerImage,
+  TABLE_FALLBACK_MIN_MS,
   tesseractStickerEngine,
   type PreparedStickerImage,
   type StickerVariant,
@@ -296,6 +297,146 @@ describe('tesseractStickerEngine high-resolution refinement', () => {
       expect(await read2(onRetry(() => new Promise(() => undefined)), 100)).toEqual(['a sparse', 'e sparse']);
       expect(worker.terminate).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('tesseractStickerEngine table-line fallback', () => {
+  const NORMAL = ['a sparse', 'a auto', 'b sparse', 'b auto'];
+  const cleaned = variant('t', true);
+
+  /** Each pass is named after the image and layout; `modelOn` images also read "Model AB1234". */
+  function worker(modelOn: string[] = []) {
+    let psm = '';
+    const fake = {
+      setParameters: vi.fn(async (params: { tessedit_pageseg_mode: string }) => {
+        psm = params.tessedit_pageseg_mode;
+      }),
+      recognize: vi.fn(async (png: Buffer) => {
+        const words = modelOn.includes(png.toString())
+          ? [
+              { text: 'Model', confidence: 90, bbox: { x0: 0, y0: 0, x1: 50, y1: 20 } },
+              { text: 'AB1234', confidence: 90, bbox: { x0: 60, y0: 0, x1: 120, y1: 20 } },
+            ]
+          : [];
+        return {
+          data: { text: `${png.toString()} ${psm === '11' ? 'sparse' : 'auto'}`, blocks: [{ paragraphs: [{ lines: [{ words }] }] }] },
+        };
+      }),
+      terminate: vi.fn().mockResolvedValue(undefined),
+    };
+    createWorker.mockResolvedValue(fake);
+    return fake;
+  }
+
+  const run = (removeTableLines: PreparedStickerImage['removeTableLines'], deadlineMs = 10_000) =>
+    tesseractStickerEngine.readPasses({ ...image, removeTableLines }, { deadline: Date.now() + deadlineMs });
+
+  it('appends exactly two marked passes when normal OCR read no model', async () => {
+    worker();
+    const passes = await run(() => Promise.resolve(cleaned));
+    expect(passes.map((p) => [p.text, p.tableFallback ?? false])).toEqual([
+      ...NORMAL.map((text) => [text, false]),
+      ['t sparse', true],
+      ['t auto', true],
+    ]);
+  });
+
+  it.each(['a', 'b'])('does not run when a normal pass of image %s read a model', async (readable) => {
+    worker([readable]);
+    const removeTableLines = vi.fn().mockResolvedValue(cleaned);
+    expect((await run(removeTableLines)).map((p) => p.text)).toEqual(NORMAL);
+    expect(removeTableLines).not.toHaveBeenCalled();
+  });
+
+  it('does not start with too little time left', async () => {
+    worker();
+    const removeTableLines = vi.fn().mockResolvedValue(cleaned);
+    expect((await run(removeTableLines, TABLE_FALLBACK_MIN_MS - 100)).map((p) => p.text)).toEqual(NORMAL);
+    expect(removeTableLines).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, PreparedStickerImage['removeTableLines']]>([
+    ['finds no table', () => Promise.resolve(null)],
+    ['rejects', () => Promise.reject(new Error('bad image'))],
+    [
+      'throws',
+      () => {
+        throw new Error('bad image');
+      },
+    ],
+  ])('returns the normal passes when line removal %s', async (_, removeTableLines) => {
+    worker();
+    expect((await run(removeTableLines)).map((p) => p.text)).toEqual(NORMAL);
+  });
+
+  it('keeps the normal passes when a fallback recognition fails', async () => {
+    const fake = worker();
+    const recognize = fake.recognize.getMockImplementation()!;
+    fake.recognize.mockImplementation(async (png: Buffer) => {
+      if (png.toString() === 't') throw new Error('bad image');
+      return recognize(png);
+    });
+    expect((await run(() => Promise.resolve(cleaned))).map((p) => p.text)).toEqual(NORMAL);
+  });
+
+  it.each<[string, PreparedStickerImage['removeTableLines'], number]>([
+    ['line removal', () => new Promise(() => undefined), 0],
+    ['a fallback recognition', () => Promise.resolve(cleaned), NORMAL.length + 1],
+  ])('stops at the deadline when %s hangs', async (_, removeTableLines, hangingCall) => {
+    const fake = worker();
+    const recognize = fake.recognize.getMockImplementation()!;
+    let calls = 0;
+    fake.recognize.mockImplementation((png: Buffer) => (++calls === hangingCall ? new Promise(() => undefined) : recognize(png)));
+    const started = Date.now();
+    const passes = await run(removeTableLines, TABLE_FALLBACK_MIN_MS + 100);
+    expect(passes.map((p) => p.text)).toEqual(NORMAL);
+    expect(Date.now() - started).toBeLessThan(TABLE_FALLBACK_MIN_MS + 1_000);
+    expect(fake.terminate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('table-line removal and the crop slot (real sharp)', () => {
+  /** A ruled page, so line removal has a table to work on. */
+  async function ruledPhoto(dir: string): Promise<string> {
+    const rules = Array.from({ length: 5 }, (_, i) => `<rect x="100" y="${200 + i * 120}" width="1000" height="5"/>`).join('');
+    const file = join(dir, 'ruled.png');
+    await sharp(Buffer.from(`<svg width="1200" height="900"><rect width="1200" height="900" fill="#fff"/>${rules}</svg>`))
+      .png()
+      .toFile(file);
+    return file;
+  }
+
+  it('is refused to a second scan until the first releases the slot', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'fixit-sticker-table-'));
+    const file = await ruledPhoto(dir);
+    const first = await prepareStickerImage(file);
+    const second = await prepareStickerImage(file);
+    const budget = () => ({ deadline: Date.now() + 10_000 });
+    try {
+      await expect(first.removeTableLines!(budget())).resolves.toMatchObject({ binarized: true });
+      await expect(second.removeTableLines!(budget())).resolves.toBeNull();
+      await first.release!();
+      await expect(second.removeTableLines!(budget())).resolves.not.toBeNull();
+    } finally {
+      await Promise.all([first.release!(), second.release!()]);
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('frees the slot at once when there is no table', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'fixit-sticker-table-'));
+    const plain = join(dir, 'plain.png');
+    await sharp({ create: { width: 800, height: 600, channels: 3, background: '#ffffff' } }).png().toFile(plain);
+    const first = await prepareStickerImage(plain);
+    const second = await prepareStickerImage(await ruledPhoto(dir));
+    const budget = { deadline: Date.now() + 10_000 };
+    try {
+      await expect(first.removeTableLines!(budget)).resolves.toBeNull();
+      await expect(second.removeTableLines!(budget)).resolves.not.toBeNull();
+    } finally {
+      await Promise.all([first.release!(), second.release!()]);
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

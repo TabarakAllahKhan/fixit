@@ -82,7 +82,8 @@ const KNOWN_APPLIANCE_BRANDS: readonly string[] = [
   'Fisher & Paykel', 'Fisher and Paykel', 'Smeg', 'Zanussi', 'AEG', 'Blomberg', 'Gorenje', 'Asko',
   'Thermador', 'JennAir', 'Jenn-Air', 'Toshiba', 'Neff', 'Gaggenau', 'Sub-Zero', 'Dacor', 'Trane',
   'Lennox', 'Mitsubishi', 'Fujitsu', 'Gree', 'Westinghouse', 'Kelvinator', 'Speed Queen', 'Magic Chef',
-  'Crosley', 'Galanz', 'Breville', 'De\'Longhi', 'DeLonghi', 'Dyson', 'Shark', 'Kärcher', 'Sanyo',
+  'Crosley', 'Galanz', 'Breville', 'De\'Longhi', 'DeLonghi', 'Dyson', 'Shark', 'Kärcher', 'Sanyo', 'TCL',
+  'Dawlance',
 ];
 
 // Tokens are delimiter-bounded, and inner spaces or punctuation are flexible

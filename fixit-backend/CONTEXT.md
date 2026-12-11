@@ -57,6 +57,7 @@ fixit-backend/
 │  │  ├─ research.service.ts, parts.service.ts, groq.service.ts   # optional, off by default
 │  │  ├─ appliance-scan.service.ts                 # error-code OCR
 │  │  ├─ sticker-scan.service.ts, sticker-extraction.ts   # sticker OCR (brand + model)
+│  │  ├─ sticker-roi.ts, sticker-table.ts, sticker-diagnostics.ts   # crop, table-line removal, dev log
 │  │  └─ auth/passwordReset/mail/appliance/token/password services; ai.service.ts is an empty legacy placeholder
 │  ├─ types/         diagnosis.dto.ts, appliance.dto.ts, ocr.dto.ts (explicit DTO allowlists)
 │  ├─ docs/          openapi.ts (all live endpoints), swagger.ts (opt-in)
@@ -406,7 +407,7 @@ No frontend caller yet.
   layouts and both binarised/plain variants.
 - Real fixture results (`tests/ocr-real/fixtures`, images git-ignored): Samsung → brand
   DETECTED `Samsung`, model UNCERTAIN with `RT21M6215SG/AA` first; blur/noise → NOT_FOUND +
-  retake message. Accuracy is measured on one real photo only.
+  retake message. `test:ocr-real` asserts only the manifest's Samsung and unreadable images.
 - Timing baseline (2026-12-10, local, `85fac41`): the close-up takes about 4.2 s for 8 passes; the noise fixture hits
   the 10 s deadline after 2 passes.
 - **Preprocessing:** the upload is decoded once to a greyscale working image (≤1400 px long edge, never enlarged,
@@ -423,7 +424,11 @@ No frontend caller yet.
   use the rotated dimensions, with separate X and Y factors.
 - **Model parsing:** the value is the token right of a model label on the same row (skipping up to 3 filler words) or
   directly below it; a serial or part label stops the read. A model token is 4–30 characters with both letters and
-  digits.
+  digits, and is not a specification: electrical ratings and measurements (`220-240V`, `18000BTU/H`, `10.5KG/30KG`,
+  `7.6A`; amperes only with a decimal point, since `AB1234A` is a normal model), refrigerants (`R410A`) and `IP24`.
+  A model written as several capital words (`MONO 30 SL-I`) is joined and only ever suggested.
+- **Brands:** a literal match against the known-brand list. An unknown brand is suggested (never `DETECTED`) only from
+  a whole line `Brand: Name`.
 - **Confidence safeguards:** passes of one photo are correlated, so any conflicting full reading forces `UNCERTAIN`; a
   shorter reading contained in a more frequent one is treated as truncation and still counts against the share;
   a field failing `safeField` validation becomes `NOT_FOUND`; fewer passes can never make `DETECTED` easier.
@@ -435,10 +440,54 @@ No frontend caller yet.
   locator pass restored. `scanSticker` waits for refinement to stop touching the file before it settles.
   If the 1000 px locator has fewer than 3 qualifying words, the 1400 px plain sparse pass runs early as a second
   locator; with no crop it is reused in its normal position, so that path costs no extra pass.
+- **Table-label fallback** (`sticker-table.ts` + `sticker-extraction.ts`): runs only when normal OCR read no model,
+  at least 3 s are left before the 10 s deadline, the crop slot is free and the image has at least 2 long horizontal
+  rules. It thresholds locally, deskews 1–10°, erases long straight lines and reads the result with PSM 11 and 3.
+  Passes are marked `tableFallback`: they never vote with normal passes, and everything taken from them is
+  `UNCERTAIN`.
+  - Model: single tokens beside a model label, including `Indoor` / `Outdoor` sub-rows and a bracketed suffix
+    (`AB-123(04)`).
+  - **Tilt:** deskewing leaves perspective tilt (about 7° on the Dawlance photo, almost a full row between a label
+    and its value). The row slope is measured from adjacent word pairs (median; needs 5; ≤ 0.2) and removed from the
+    word boxes before pairing. Row tolerance is unchanged. Normal passes are not levelled.
+  - **Model names** (`Coolmax Inverter 30`): 1–3 Capitalised or upper-case words then a short number, on a model
+    label's row, with no lower-case, specification or description word. The same words must be read by **both**
+    fallback passes (only one needs the label). Returned upper-cased.
+  - Brand: when normal OCR read none, a known brand read by both fallback passes is suggested.
+- **Diagnostics:** `sticker-diagnostics.ts` logs one `[ocr-sticker:scan]` line per scan in development only (counts,
+  statuses, timing, known-brand keys; no OCR text). Kept for troubleshooting; never written in production or test.
+- **Known failure patterns** (accepted; OCR will not read every sticker):
+  - Table labels are sensitive to angle, crop and scale: the Dawlance model is read from the original photo but not
+    from rotated, padded or rescaled copies. The model label or one of the two matching reads is simply missed.
+  - Character misreads are never corrected, so a suggestion can be wrong (the TCL cassette fixture offers three wrong
+    ones, TCL split a wrong one before the right one). The app asks the user to pick only an exact match.
+  - Model names in lower case, without digits, with more than three words, wrapped over two lines, or in tables that
+    normal OCR partly reads as a model (so the fallback never runs) are not recovered.
+  - A stray known-brand string can give a wrong brand suggestion (`GE` on a Kenwood label).
+  - Very small or distant text, glare and blur fail because of the input, not the parser.
+- **Phone QA (2026-12-11, user-reported, initial and not comprehensive):** TCL stickers were inconsistent (some scans
+  read brand and model, some only the brand). Of three Dawlance scans, one read brand and model correctly, one only the
+  brand and one nothing.
+- **Why results vary:** brand and model are extracted independently. A brand only has to match the known-brand list (or
+  a `Brand: Name` line), while a model must be read character for character, tied to a model label and pass the
+  specification checks. So a scan can return both, only the brand (usually the model or its label was not read well
+  enough to accept) or neither. Sticker layout, image quality, angle, distance, glare and blur all change what
+  Tesseract reads; the cause of each phone result above was not investigated.
+- **Why extraction is conservative:** a wrong model is worse than a missing one. A blank field is obvious and the user
+  fills it in; a plausible wrong model can be accepted unnoticed and then steer the diagnosis and any part suggestions
+  towards a different appliance. Hence the strict `DETECTED` rule, no character substitution, rejection of
+  specifications, and `UNCERTAIN` values offered only as suggestions the user must choose.
+- **Manual entry is a deliberate part of the design, not a temporary workaround:** stickers and photos vary too much
+  for any local OCR to guarantee a read, and the user can check the sticker directly. It uses the same intake form and
+  `POST /diagnosis`, with nothing from OCR required; the model is optional, so a brand-only scan is an acceptable
+  result.
+- **Decided, do not reopen without a request (2026-12-11):** OCR development is complete. No manufacturer-specific
+  regexes or exceptions (they do not generalise and add wrong matches elsewhere), no extra preprocessing passes
+  (CPU, memory and deadline), no second OCR engine, and no relaxing of the `DETECTED` rule to gain recall.
 - **Step 3 findings (2026-12-10, internet-sourced, derived and synthetic images only; no camera photo validated):**
   - Cropping is not reliably better: of five cropping cases, one improved, two got worse, two did not change.
   - The 5th–95th percentile position trim dropped the outermost word on each side once there were more than 20 words,
-    which cut the model row from a real sticker. **It is removed (2026-12-10, uncommitted); only the height filter
+    which cut the model row from a real sticker. **It is removed (2026-12-10, `1840791`); only the height filter
     (>3× median) remains. Do not reintroduce a rank-based position trim.** That image now reads the correct model as
     `DETECTED`; the other 30 evaluation images gave the same outcome as before. The larger crop makes it about 15–25%
     slower (one of 10 runs hit the deadline, still `DETECTED`), and one pass adds a wrong `UNCERTAIN` brand `GE`.
@@ -450,7 +499,8 @@ No frontend caller yet.
     error that every pass shares.
   - Very distant text fails because of size, not preprocessing or page mode.
   - On small internet images the limiting factors are OCR reading the label and value together, and the brand list
-    (no TCL, Kenwood or Dawlance), more than resolution. Models with parentheses or spaces cannot be parsed.
+    (then without TCL, Kenwood or Dawlance), more than resolution. Models with parentheses or spaces could not be
+    parsed then; see the table fallback above for what is read now.
 - **One crop at a time:** refinement is the memory peak (two cropping scans reached ~600 MB). A process-wide slot in
   `sticker-scan.service.ts` is claimed without waiting, only once a crop is worthwhile and before the photo is decoded
   again. A refused scan reads the full frame (so it can get a weaker result than it would alone). The slot is freed at
