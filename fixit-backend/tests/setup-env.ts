@@ -51,3 +51,8 @@ process.env.PARTS_ALLOWED_DOMAINS = 'samsung.com,lg.com,partselect.com';
 process.env.PARTS_MAX_RESULTS = '5';
 process.env.ALLOW_UNREVIEWED_KNOWLEDGE = 'false';
 process.env.PORT = '3000';
+// Sticker OCR stays local unless a suite opts in, whatever the shell exports.
+process.env.OCR_STICKER_PROVIDER = 'tesseract';
+delete process.env.OCR_VISION_MODEL;
+delete process.env.OCR_VISION_TIMEOUT_MS;
+delete process.env.OCR_VISION_DAILY_LIMIT;

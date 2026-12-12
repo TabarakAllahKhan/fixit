@@ -6,7 +6,8 @@ behaviour lives in `PROJECT_PLAN.md`. Durable technical history, decisions and l
 Per-phase implementation diaries were removed on 2026-11-29; they remain in Git history (this file before
 that date).
 
-**Last consolidated:** 2026-11-29 (diagnosis-starts-as-a-chat + sticker OCR integration).
+**Last consolidated:** 2026-11-29 (diagnosis-starts-as-a-chat + sticker OCR integration). **Last updated:** 2026-12-12
+(Groq Vision sticker OCR).
 **Audited against source:** 2026-12-01 (routes, migrations and models matched at that date). Later changes
 are described in the sections below and in `CURRENT_STATUS.md`. Frontend consumers: `src/lib/` (auth: register/login/refresh/logout/me/change-password;
 diagnosis; appliances incl. delete; `/ocr/sticker`).
@@ -33,8 +34,8 @@ citations, parts compatibility, confirmation challenges, persistence and complet
 | Validation | Zod 4 (env, requests, tool I/O, AI outcomes, persisted JSON) |
 | Auth | bcryptjs hashes, HS256 JWT access tokens (`sub` = user id, 15 min), opaque SHA-256-hashed rotating refresh tokens (30 days) |
 | Diagnosis AI | Gemini Interactions API (`@google/genai`), model locked to `gemini-3.5-flash-lite`; bounded tool loop with forced final `submit_diagnosis_outcome` |
-| Optional providers | Groq (`groq-sdk`) only for opt-in browser research (`RESEARCH_PROVIDER`) and parts search (`PARTS_PROVIDER=groq_browser`); both off by default. Groq is **not** a diagnosis provider (tool-calling attempts failed 2026-11-23) |
-| OCR | Local `tesseract.js` 7 (both OCR endpoints) + `sharp` 0.35 (sticker preprocessing). No external vision provider; photos never persisted |
+| Optional providers | Groq (`groq-sdk`) only for opt-in browser research (`RESEARCH_PROVIDER`), parts search (`PARTS_PROVIDER=groq_browser`) and sticker OCR (`OCR_STICKER_PROVIDER=groq`); all off by default. Groq is **not** a diagnosis provider (tool-calling attempts failed 2026-11-23) |
+| OCR | Local `tesseract.js` 7 (both OCR endpoints) + `sharp` 0.35 (preprocessing). `/ocr/sticker` can use Groq Vision first (`OCR_STICKER_PROVIDER=groq`, §7.2). Photos never persisted |
 | Tests | Vitest 5 + Supertest 7. `npm test` DB-free; `test:db` isolated `fixit-test` only; `test:ocr-real` real Tesseract on local fixtures |
 | Lint | None configured — run `typecheck` and `git diff --check` |
 
@@ -57,12 +58,14 @@ fixit-backend/
 │  │  ├─ research.service.ts, parts.service.ts, groq.service.ts   # optional, off by default
 │  │  ├─ appliance-scan.service.ts                 # error-code OCR
 │  │  ├─ sticker-scan.service.ts, sticker-extraction.ts   # sticker OCR (brand + model)
+│  │  ├─ sticker-vision.service.ts, sticker-vision.ts     # Groq Vision call; prompt, schema, field validation
 │  │  ├─ sticker-roi.ts, sticker-table.ts, sticker-diagnostics.ts   # crop, table-line removal, dev log
 │  │  └─ auth/passwordReset/mail/appliance/token/password services; ai.service.ts is an empty legacy placeholder
 │  ├─ types/         diagnosis.dto.ts, appliance.dto.ts, ocr.dto.ts (explicit DTO allowlists)
 │  ├─ docs/          openapi.ts (all live endpoints), swagger.ts (opt-in)
 │  └─ utils/         apiResponse, httpError, aiDiagnostics (redacted), manufacturerDomains, …
-└─ tests/            DB-free suites by area; tests/db (isolated); tests/ocr-real (fixtures git-ignored)
+└─ tests/            DB-free suites by area; tests/db (isolated); tests/ocr-real (fixtures git-ignored);
+                     tests/vision-poc (Vision proof of concept, shares sticker-vision.ts; see its README)
 ```
 
 ## 4. HTTP conventions
@@ -375,7 +378,7 @@ sticker OCR use the same request and the same chat.
   message (hazards still escalate). An HTTP 200 without a tool call is `AI_INVALID_RESPONSE`.
   Live activation of the fallback is unverified.
 
-## 7. OCR (local Tesseract, advisory, nothing persisted)
+## 7. OCR (advisory, nothing persisted)
 
 Shared pipeline: `requireAuth` → own rate-limit bucket → multer (one file, field `image`,
 JPEG/PNG/WebP, ≤5 MB, OS temp file `fixit-ocr-<uuid>`) → magic-byte check → service → temp file
@@ -395,10 +398,30 @@ No frontend caller yet.
 
 - Extra: `OCR_STICKER_ENABLED` (default true; 503 `OCR_STICKER_DISABLED`), ≤2 concurrent scans
   per process (503 `OCR_BUSY`), header-first size check (>10 000 px side or >40 MP → 400).
+- **Provider (decided 2026-12-12): Groq Vision is the primary reader when `OCR_STICKER_PROVIDER=groq`; Tesseract
+  remains the fallback.** The code default is `tesseract`, where no image leaves the server. The choice is made only in
+  `scanSticker()`; the route, limits and response are the same either way.
+  - Vision (`sticker-vision.service.ts`, shared logic `sticker-vision.ts`): header check → JPEG (EXIF rotate, flatten,
+    ≤2400 px, quality 85, no metadata) → one `createChatCompletion` call (`OCR_VISION_MODEL`, strict JSON schema,
+    `OCR_VISION_TIMEOUT_MS`, no retry) → Zod → field validation → `safeField` and `stickerMessage`. A valid answer is
+    final, even with both fields `NOT_FOUND`; Tesseract and its preprocessing do not run, and results are never merged.
+  - Brand: `DETECTED` only for a reviewed brand, grounded in the quoted evidence and marked clear; unknown or partial →
+    `UNCERTAIN`. Model: **never `DETECTED`** (at most 3 suggestions), because the evidence comes from the same model as
+    the value. Ungrounded values, serial or part numbers, specifications and IP ratings are dropped.
+  - Fallback to Tesseract (result unchanged), with a fixed reason: `NOT_CONFIGURED` (no key), `DAILY_LIMIT`,
+    `COOLDOWN` (60 s after a 429), `IMAGE_PREPARATION`, `TIMEOUT`, `RATE_LIMIT`, `AUTH`, `REJECTED`, `SERVER`,
+    `PROVIDER_ERROR` (network and other), `UNEXPECTED_OUTPUT`, `MALFORMED_JSON`, `INVALID_SCHEMA`, `INTERNAL`.
+    Worst case is about the Vision timeout plus the 10 s Tesseract deadline.
+  - Limits: `OCR_VISION_DAILY_LIMIT` requests per UTC day, counted in memory per process. A restart resets the count
+    and the cooldown: a best-effort guard, **not** an account-wide spending limit.
+  - Privacy: the photo goes to Groq. Zero Data Retention and Preview-model terms are **not confirmed**.
+  - Log: one `[ocr-sticker:provider]` line per scan in every environment (provider, fallback, reason, timings, token
+    counts, field statuses, daily count; never image, response, values, paths or user data). The shared client's
+    provider-failure log is off for this call (`logFailures: false`), and its SDK `logLevel` is `off`.
 - 200 `{ brand, modelNumber, message }`, each field `{ value, status, candidates }`:
   `DETECTED` (value set, `candidates = [value]`), `UNCERTAIN` (value null, ≤3 candidates),
   `NOT_FOUND` (null, none). `message`: retake / uncertain / partial guidance, or null.
-- Engine (`sticker-scan.service.ts`): `sharp` (EXIF rotate, flatten, greyscale) → 4 variants ×
+- Tesseract engine (`sticker-scan.service.ts`): `sharp` (EXIF rotate, flatten, greyscale) → 4 variants ×
   PSM 11/3 = 8 passes; hard 10 s deadline terminates the worker (timeouts → fewer passes →
   more UNCERTAIN). Extraction (`sticker-extraction.ts`): model = token next to a model label
   (serial/part labels skipped, no character substitution); brand = literal match against the
@@ -501,7 +524,7 @@ No frontend caller yet.
   result.
 - **Decided, do not reopen without a request (2026-12-11):** OCR development is complete. No manufacturer-specific
   regexes or exceptions (they do not generalise and add wrong matches elsewhere), no extra preprocessing passes
-  (CPU, memory and deadline), no second OCR engine, and no relaxing of the `DETECTED` rule to gain recall.
+  (CPU, memory and deadline), no second local OCR engine (Groq Vision, §7.2 above, was approved later), and no relaxing of the `DETECTED` rule to gain recall.
 - **Step 3 findings (2026-12-10, internet-sourced, derived and synthetic images only; no camera photo validated):**
   - Cropping is not reliably better: of five cropping cases, one improved, two got worse, two did not change.
   - The 5th–95th percentile position trim dropped the outermost word on each side once there were more than 20 words,
@@ -531,7 +554,8 @@ No frontend caller yet.
 - **Measuring lesson:** on this laptop sustained OCR on battery throttles the CPU about 3×, enough to hit the 10 s
   deadline; pause between runs and check pass counts. A script calling `Tesseract.createWorker` without `cachePath`
   writes `eng.traineddata` into the working directory.
-- Decisions that outlast that work (2026-12-10): stay on local Tesseract with an unchanged API; Tesseract confidence
+- Decisions that outlast that work (2026-12-10): stay on local Tesseract with an unchanged API (superseded
+  2026-12-12 for the primary reader only, see Provider above; the API is still unchanged); Tesseract confidence
   never establishes that a value is correct; better recall must not relax the DETECTED rule.
 - Client upload note: in Expo SDK 58 the global `fetch` on iOS/Android is `expo/fetch`, which
   rejects React Native `{ uri, name, type }` FormData parts before sending; the app appends an
@@ -592,9 +616,9 @@ complete returnable sequence (LG `FE`, `TOP_LOAD`). Not promoted to production.
 | Rate limits | `RATE_LIMIT_ENABLED` true, `RATE_LIMIT_WINDOW_MS` 60000, `RATE_LIMIT_AUTH_MAX` 30, `RATE_LIMIT_MESSAGE_MAX` 60, `TRUST_PROXY_HOPS` 0 (0–5, digits only; verified Render value unknown) |
 | Gemini | `GOOGLE_API_KEY` (required in production), `GEMINI_MODEL` (locked), `GEMINI_TIMEOUT_MS` 30000, `GEMINI_MAX_OUTPUT_TOKENS` 3000, `GEMINI_THINKING_LEVEL` minimal, `GEMINI_MAX_TOOL_ROUNDS` 2, `GEMINI_MAX_TOOL_CALLS` 3, `GEMINI_HISTORY_LIMIT` 12, `SAFETY_FOLLOW_UP_USER_TURNS` 6 (never fewer than 6) |
 | Diagnosis | `FIX_CONFIRMATION_TTL_SECONDS` 600, `ALLOW_UNREVIEWED_KNOWLEDGE` false (startup failure in production) |
-| Optional Groq | `GROQ_API_KEY` (required in production only when a Groq provider is enabled), `GROQ_MODEL` `openai/gpt-oss-20b`, `GROQ_TIMEOUT_MS`, `GROQ_MAX_RETRIES` (other `GROQ_*` bounds are legacy, validated but unused) |
+| Optional Groq | `GROQ_API_KEY` (required in production only when a Groq research or parts provider is enabled; Vision OCR without it falls back to Tesseract), `GROQ_MODEL` `openai/gpt-oss-20b`, `GROQ_TIMEOUT_MS`, `GROQ_MAX_RETRIES` (other `GROQ_*` bounds are legacy, validated but unused) |
 | Research / parts | `RESEARCH_PROVIDER` (off by default) + `RESEARCH_*` allowlists/bounds; `PARTS_PROVIDER` none \| groq_browser, `PARTS_ALLOWED_DOMAINS`, `PARTS_MAX_RESULTS`, `PARTS_TIMEOUT_MS` |
-| OCR | `OCR_STICKER_ENABLED` true |
+| OCR | `OCR_STICKER_ENABLED` true, `OCR_STICKER_PROVIDER` tesseract \| groq (default tesseract), `OCR_VISION_MODEL` `qwen/qwen3.8-27b` (only value), `OCR_VISION_TIMEOUT_MS` 8000, `OCR_VISION_DAILY_LIMIT` 200; `groq` uses `GROQ_API_KEY` |
 
 Test-only (`.env.test`, git-ignored): `TEST_DATABASE_URL`, `TEST_DIRECT_URL`, `RUN_DB_TESTS=1`;
 the DB runner fails closed unless both hosts match the exact `fixit-test` allowlist.
@@ -654,6 +678,8 @@ Mobile clients must reach the API at `http://<LAN-IP>:3000` (`EXPO_PUBLIC_API_UR
   hypotheses validated against applicable knowledge).
 - Tools: `search_error_codes`, `get_repair_steps`, `find_replacement_parts`,
   `submit_diagnosis_outcome`; trusted appliance context is injected, not a tool.
+- Sticker OCR (approved 2026-12-12): Groq Vision is the primary reader when enabled, Tesseract is the fallback
+  (§7.2). No result merging, and a Vision model number is never `DETECTED`.
 - Open decisions: D6 (parts provider enablement in production; a separate deployment decision), D7
   (streaming/SSE — JSON only today).
 - Parts search status (2026-12-07, committed `0b9e9ad`): Phases A (intent and backend handling), B (model
@@ -715,6 +741,11 @@ Mobile clients must reach the API at `http://<LAN-IP>:3000` (`EXPO_PUBLIC_API_UR
    jsDelivr on first use; seed host allowlist names an old Neon project.
 7. Database tests do not cover `DELETE /diagnosis/:id`, the `GET /diagnosis` `applianceId` filter or `sort=updated`,
    or `updatedAt` stamping on turn updates (pinned structurally only). Session-delete concurrency: §14.2.
+8. Groq Vision sticker OCR (§7.2): tested with mocked responses only. No live call, device run or deployment test of
+   the integration; accuracy on real phone photos is unmeasured; data-retention and Preview-model terms unconfirmed.
+9. Groq timeouts (inferred from `groq-sdk` source, not proven at runtime): its error classes set no `error.name`, so
+   `isAbort()` in `groq.service.ts` likely misses the SDK's abort. A timeout would then report `AI_INVALID_RESPONSE`
+   instead of `AI_TIMEOUT` and not be retried. Affects research and parts; Vision OCR also checks elapsed time.
 
 ## 14. Technical history, decisions and lessons
 
@@ -733,6 +764,7 @@ Dated records. Current state is in the root `CURRENT_STATUS.md`.
 | 2026-12-08 | Password reset phase 2: verify endpoint, reset/resend deadlock fix, concurrency tests (uncommitted at this date) | DB-free 2,288/2,288; `test:db` 91/91 in 6 files on `fixit-test` (§5.1) |
 | 2026-12-08 | Forgot Password app screens (uncommitted at this date) | Vitest 186/186, `tsc`, lint, Android export; user-reported device test of all cases |
 | 2026-12-09 | Auth concurrency hardening: change-password lock, re-read and code invalidation; login and refresh `FOR SHARE` (committed `21e38db`) | focused 16/16; DB-free 2,304/2,304; build passed; `test:db` 116/116 in 7 files on `fixit-test` (§5.1) |
+| 2026-12-12 | Groq Vision POC, then primary sticker OCR with Tesseract fallback (uncommitted at this date) | POC on 9 small web images: brand 7/7, model 7/7 exact, median 1.05 s locally. Integration: DB-free 2,729/2,729 with mocked Groq; typechecks, build, real OCR 3/3 passed |
 
 ### 14.2 Diagnosis session deletion (2026-12-07)
 

@@ -17,7 +17,9 @@ function getClient(): Groq {
     throw new HttpError(503, 'AI_NOT_CONFIGURED', 'AI provider is not configured');
   }
   if (!client) {
-    client = new Groq({ apiKey: env.GROQ_API_KEY, maxRetries: 0 });
+    // logLevel is pinned so GROQ_LOG=debug cannot write request bodies (which
+    // include sticker images) to the console.
+    client = new Groq({ apiKey: env.GROQ_API_KEY, maxRetries: 0, logLevel: 'off' });
   }
   return client;
 }
@@ -131,6 +133,9 @@ export type CompletionDiagnostics = {
 export type CompletionOptions = {
   timeoutMs?: number;
   maxRetries?: number;
+  // false skips the provider-failure log, for callers whose provider error
+  // bodies may quote private input. Errors are thrown as usual.
+  logFailures?: boolean;
 };
 
 function boundedInt(value: number | undefined, fallback: number, max: number): number {
@@ -156,12 +161,14 @@ export async function createChatCompletion(
       }
       // HttpError here is a local configuration failure, not a provider response.
       if (!(error instanceof HttpError)) {
-        logGroqProviderFailure({
-          model: params.model,
-          error,
-          round: diagnostics?.round,
-          toolChoice: diagnostics?.toolChoice ?? params.tool_choice,
-        });
+        if (options?.logFailures !== false) {
+          logGroqProviderFailure({
+            model: params.model,
+            error,
+            round: diagnostics?.round,
+            toolChoice: diagnostics?.toolChoice ?? params.tool_choice,
+          });
+        }
         // Only a forced final tool call that the model did not emit degrades to
         // the safe fallback. Every other failure keeps its existing mapping.
         if (forcesSpecificTool(params.tool_choice) && isMissingForcedToolCall(error)) {

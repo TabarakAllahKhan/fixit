@@ -3,10 +3,12 @@ import { env } from '../config/env.js';
 import type { StickerScanData } from '../types/ocr.dto.js';
 import { findKnownBrands } from '../utils/manufacturerDomains.js';
 import { labelKey, MODEL_LABELS, normalizeModelToken, tableModelReadings, type OcrPass } from './sticker-extraction.js';
+import type { VisionOutcome } from './sticker-vision.service.js';
 
-// Sticker OCR troubleshooting diagnostic. Development only, one line per scan.
-// Counts, booleans, statuses, timing and known-brand keys only: never OCR text,
-// model strings, image bytes, paths or user data.
+// Sticker OCR diagnostics: a provider line for every scan, and a Tesseract
+// troubleshooting line in development. Counts, booleans, statuses, fixed
+// reasons, timing and known-brand keys only: never OCR text, model strings,
+// image bytes, paths or user data.
 
 export type FallbackOutcome = 'ran' | 'skipped_time' | 'skipped_normal_model' | 'slot_busy' | 'no_table' | 'error';
 
@@ -42,6 +44,40 @@ export interface StickerScanOutcome {
   passes: OcrPass[];
   /** Missing when the scan failed. */
   result: StickerScanData | undefined;
+}
+
+export interface StickerProviderOutcome {
+  /** The reader that produced (or failed to produce) the answer. */
+  provider: 'groq' | 'tesseract';
+  /** Missing when Vision was not tried (Tesseract-only mode). */
+  vision: Omit<VisionOutcome, 'result'> | undefined;
+  /** null when Tesseract did not run. */
+  tesseractMs: number | null;
+  /** Missing when the scan failed. */
+  result: StickerScanData | undefined;
+}
+
+/** Logs which reader answered, in every environment. Never throws. */
+export function logStickerProviderDiagnostic({ provider, vision, tesseractMs, result }: StickerProviderOutcome): void {
+  try {
+    console.log(
+      '[ocr-sticker:provider]',
+      JSON.stringify({
+        provider,
+        fallback: vision !== undefined && provider === 'tesseract',
+        reason: vision?.failure ?? null,
+        visionMs: vision?.latencyMs ?? null,
+        tesseractMs,
+        inputTokens: vision?.usage?.inputTokens ?? null,
+        outputTokens: vision?.usage?.outputTokens ?? null,
+        brandStatus: result?.brand.status ?? null,
+        modelStatus: result?.modelNumber.status ?? null,
+        visionRequestsToday: vision?.dailyCount ?? null,
+      }),
+    );
+  } catch {
+    // Diagnostics are best effort.
+  }
 }
 
 /** Logs one scan. Never throws, so it cannot change the outcome of a scan. */

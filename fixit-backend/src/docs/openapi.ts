@@ -29,7 +29,7 @@ export const openApiSpec = {
     {
       name: 'OCR',
       description:
-        'Local Tesseract OCR. /ocr/error-code detects error-code candidates on display images; /ocr/sticker reads brand and model number from a model sticker. Results are advisory and must be confirmed or corrected by the user before entering the diagnosis flow.',
+        'OCR (local Tesseract; /ocr/sticker can be configured to use Groq Vision first). /ocr/error-code detects error-code candidates on display images; /ocr/sticker reads brand and model number from a model sticker. Results are advisory and must be confirmed or corrected by the user before entering the diagnosis flow.',
     },
   ],
   components: {
@@ -2113,7 +2113,7 @@ export const openApiSpec = {
         tags: ['OCR'],
         summary: 'Read brand and model number from an appliance model sticker',
         description:
-          'Authenticated, local Tesseract OCR (no external provider; the photo is never persisted). Multipart field `image`: one JPEG, PNG or WebP, at most 5 MB, content signature checked, at most 10 000 px per side and 40 MP. Each field is advisory and reported independently: DETECTED (value set and the only candidate; prefill but let the user edit), UNCERTAIN (value null, up to 3 candidates to offer, never prefilled), NOT_FOUND (value null, no candidates). `message` is user-facing guidance (retake, uncertain or partial) or null. Nothing is created; the reviewed values are submitted through POST /diagnosis. Rate limited per user (ocr-sticker bucket).',
+          'Authenticated. The photo is never persisted. By default it is read by local Tesseract OCR (no external provider). When the server sets OCR_STICKER_PROVIDER=groq, a re-encoded copy without metadata is sent to Groq Vision first, and Tesseract is used only if that request fails; the two are never merged, and a Vision model number is only ever UNCERTAIN. The request and response are the same either way. Multipart field `image`: one JPEG, PNG or WebP, at most 5 MB, content signature checked, at most 10 000 px per side and 40 MP. Each field is advisory and reported independently: DETECTED (value set and the only candidate; prefill but let the user edit), UNCERTAIN (value null, up to 3 candidates to offer, never prefilled), NOT_FOUND (value null, no candidates). `message` is user-facing guidance (retake, uncertain or partial) or null. Nothing is created; the reviewed values are submitted through POST /diagnosis. Rate limited per user (ocr-sticker bucket).',
         security: [{ bearerAuth: [] }],
         requestBody: {
           required: true,

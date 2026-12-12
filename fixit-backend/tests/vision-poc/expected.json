@@ -1,0 +1,121 @@
+{
+  "fixtures": [
+    {
+      "file": "samsung-rt21m6215sg.png",
+      "sha256": "0dbdd287c83ba1ce2899127bd65a6c40d5e252dbf77760467817291bb399e130",
+      "kind": "real",
+      "sticker": "samsung-rt21m6215sg",
+      "brand": "Samsung",
+      "modelNumber": "RT21M6215SG/AA",
+      "acceptedModelVariations": [],
+      "otherPrintedModels": [],
+      "source": "tests/ocr-real/fixtures/manifest.json (supplied by the user 2026-11-29)",
+      "measurable": true,
+      "tesseract4c51619": { "brand": "Samsung", "modelNumber": "RT21M6215SG/AA", "seconds": 13.2, "outcome": "Correct (UNCERTAIN suggestions)" }
+    },
+    {
+      "file": "unreadable-blur.png",
+      "sha256": "a13a9638d4d93597bd691b00188b5f4c0ac9c2b55e9e876e910f238541aeb2f6",
+      "kind": "derived",
+      "sticker": "samsung-rt21m6215sg",
+      "brand": null,
+      "modelNumber": null,
+      "acceptedModelVariations": [],
+      "otherPrintedModels": [],
+      "source": "tests/ocr-real/fixtures/manifest.json (Samsung sticker, Gaussian blur sigma 4)",
+      "measurable": true,
+      "tesseract4c51619": { "brand": null, "modelNumber": null, "seconds": 11.9, "outcome": "Correct (nothing)" }
+    },
+    {
+      "file": "unreadable-noise.png",
+      "sha256": "8b2b2aec023db26427346ad64b2b050c487e35b40a89af09723fc3095616c444",
+      "kind": "synthetic",
+      "sticker": null,
+      "brand": null,
+      "modelNumber": null,
+      "acceptedModelVariations": [],
+      "otherPrintedModels": [],
+      "source": "tests/ocr-real/fixtures/manifest.json (generated noise, no text)",
+      "measurable": true,
+      "tesseract4c51619": { "brand": null, "modelNumber": null, "seconds": 13.2, "outcome": "Correct (nothing)" }
+    },
+    {
+      "file": "image (1).png",
+      "sha256": "3ce39ec449db082d85c2cd4f42e36c93fea262444014681bc6096d4a63aec7bf",
+      "kind": "real",
+      "sticker": "dawlance-sprinter-30",
+      "brand": "Dawlance",
+      "modelNumber": "Sprinter Inverter 30",
+      "acceptedModelVariations": [],
+      "otherPrintedModels": ["Sprinter Inverter 30-I", "Sprinter Inverter 30-O"],
+      "source": "PROJECT_PLAN.md section 13.7 dataset table (internet-sourced, read by eye)",
+      "measurable": true,
+      "tesseract4c51619": { "brand": null, "modelNumber": null, "seconds": 13.3, "outcome": "Not found" }
+    },
+    {
+      "file": "image (2).png",
+      "sha256": "6bdee0c15813f6bc48ab7093cec492d5ddca0ab4d796228f4dc4dbc0d5b7e3ae",
+      "kind": "real",
+      "sticker": "tcl-24t3",
+      "brand": "TCL",
+      "modelNumber": "TAC-24T3-PRO",
+      "acceptedModelVariations": [],
+      "otherPrintedModels": [],
+      "source": "PROJECT_PLAN.md section 13.7 dataset table (internet-sourced, read by eye)",
+      "measurable": true,
+      "tesseract4c51619": { "brand": null, "modelNumber": null, "seconds": 13.9, "outcome": "Not found" }
+    },
+    {
+      "file": "image (3).png",
+      "sha256": "aab37d0ec55e7b1e1a1454b19b70690175dbeb25edf8d66a93ace2d42801f5a5",
+      "kind": "real",
+      "sticker": "tcl-12cpa",
+      "brand": "TCL",
+      "modelNumber": "TAC-12CPA/SL",
+      "acceptedModelVariations": [],
+      "otherPrintedModels": [],
+      "source": "PROJECT_PLAN.md section 13.7 dataset table (internet-sourced, read by eye)",
+      "measurable": true,
+      "tesseract4c51619": { "brand": "TCL", "modelNumber": null, "seconds": 13.4, "outcome": "Partial" }
+    },
+    {
+      "file": "image (4).png",
+      "sha256": "cf5448a2974f9e02bf1681b165ca163a798668773d7ef2bae710db55ed875608",
+      "kind": "real",
+      "sticker": "tcl-36chra",
+      "brand": "TCL",
+      "modelNumber": "TCC-36CHRA/U3(04)",
+      "acceptedModelVariations": [],
+      "otherPrintedModels": [],
+      "source": "PROJECT_PLAN.md section 13.7 dataset table (internet-sourced, read by eye)",
+      "measurable": true,
+      "tesseract4c51619": { "brand": null, "modelNumber": null, "seconds": 12.9, "outcome": "Not found" }
+    },
+    {
+      "file": "images (3).png",
+      "sha256": "8a03d796947eb79e110fa5ffaaa6af57035aff50e166d908c11887055e08fa09",
+      "kind": "real",
+      "sticker": "kenwood-kec-1867s",
+      "brand": "Kenwood",
+      "modelNumber": "KEC-1867S",
+      "acceptedModelVariations": [],
+      "otherPrintedModels": [],
+      "source": "PROJECT_PLAN.md section 13.7 dataset table (internet-sourced, read by eye)",
+      "measurable": true,
+      "tesseract4c51619": { "brand": null, "modelNumber": null, "seconds": 12.9, "outcome": "Not found" }
+    },
+    {
+      "file": "images (4).png",
+      "sha256": "37df88b59059357c4b3aa74ba9b15b827af3e0e92c132ebeb8812098a8b2da0e",
+      "kind": "real",
+      "sticker": "kenwood-kdc-1803s",
+      "brand": "Kenwood",
+      "modelNumber": "KDC-1803S",
+      "acceptedModelVariations": [],
+      "otherPrintedModels": [],
+      "source": "PROJECT_PLAN.md section 13.7 dataset table (internet-sourced, read by eye)",
+      "measurable": true,
+      "tesseract4c51619": { "brand": null, "modelNumber": null, "seconds": 14.0, "outcome": "Not found" }
+    }
+  ]
+}

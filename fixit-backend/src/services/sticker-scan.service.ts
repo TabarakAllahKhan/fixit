@@ -4,14 +4,22 @@ import { join } from 'node:path';
 import sharp, { type Sharp } from 'sharp';
 import Tesseract from 'tesseract.js';
 import type { StickerScanData } from '../types/ocr.dto.js';
+import { env } from '../config/env.js';
 import { HttpError } from '../utils/httpError.js';
-import { logStickerScanDiagnostic, type FallbackOutcome, type FallbackReport } from './sticker-diagnostics.js';
+import {
+  logStickerProviderDiagnostic,
+  logStickerScanDiagnostic,
+  type FallbackOutcome,
+  type FallbackReport,
+} from './sticker-diagnostics.js';
 import { extractStickerData, modelReadingsFromPass, type OcrPass, type OcrWord } from './sticker-extraction.js';
 import { hasReadableWord, lacksLocatingWords, MAX_CROP_LONG_EDGE, planCrop, type ImageSize } from './sticker-roi.js';
 import { cleanTableImage } from './sticker-table.js';
+import { readStickerWithVision, type VisionOutcome } from './sticker-vision.service.js';
 
-// Model-sticker OCR (brand + model number). Local only: the photo is never
-// sent to an external provider and never persisted.
+// Model-sticker OCR (brand + model number). With OCR_STICKER_PROVIDER=groq the
+// photo is sent to Groq Vision first and Tesseract is the fallback; otherwise it
+// is read locally and never leaves the server. Never persisted.
 
 export interface StickerVariant {
   /** Single-channel PNG. */
@@ -186,8 +194,8 @@ async function cropSticker(
   });
 }
 
-/** Decodes, orients and preprocesses the upload. Throws a 400 for undecodable or oversized images. */
-export async function prepareStickerImage(filePath: string): Promise<PreparedStickerImage> {
+/** Size from the header only. Throws a 400 for unreadable or oversized images. */
+async function readImageHeader(filePath: string) {
   let width: number;
   let height: number;
   let sideways: boolean;
@@ -206,6 +214,12 @@ export async function prepareStickerImage(filePath: string): Promise<PreparedSti
   if (width > MAX_IMAGE_SIDE || height > MAX_IMAGE_SIDE || width * height > MAX_IMAGE_PIXELS) {
     throw new HttpError(400, 'VALIDATION_ERROR', IMAGE_TOO_LARGE_MESSAGE);
   }
+  return { width, height, sideways };
+}
+
+/** Decodes, orients and preprocesses the upload. Throws a 400 for undecodable or oversized images. */
+export async function prepareStickerImage(filePath: string): Promise<PreparedStickerImage> {
+  const { width, height, sideways } = await readImageHeader(filePath);
 
   let working: Buffer;
   try {
@@ -547,10 +561,36 @@ export function activeStickerScans(): number {
 }
 
 /**
+ * Local OCR of one photo, bounded by the OCR deadline; passes cut off by it are
+ * simply missing, which the DETECTED rule treats conservatively (fewer passes
+ * cannot reach DETECTED more easily).
+ */
+async function scanWithTesseract(
+  filePath: string,
+  engine: StickerOcrEngine,
+  options: { deadlineMs?: number },
+): Promise<StickerScanData> {
+  const image = await prepareStickerImage(filePath);
+  const deadline = Date.now() + (options.deadlineMs ?? STICKER_OCR_DEADLINE_MS);
+  let fallback: FallbackReport | undefined;
+  let passes: OcrPass[] = [];
+  let result: StickerScanData | undefined;
+  try {
+    passes = await engine.readPasses(image, { deadline, onFallback: (report) => (fallback = report) });
+    result = extractStickerData(passes, { lowResolution: image.originalLongEdge < LOW_RESOLUTION_LONG_EDGE });
+    return result;
+  } finally {
+    logStickerScanDiagnostic({ originalLongEdge: image.originalLongEdge, fallback, passes, result });
+    // The caller deletes the upload once this settles.
+    await image.release?.();
+  }
+}
+
+/**
  * Reads brand and model number from a sticker photo at `filePath`. Advisory
- * result. Bounded by MAX_CONCURRENT_STICKER_SCANS and the OCR deadline; passes
- * cut off by the deadline are simply missing, which the DETECTED rule treats
- * conservatively (fewer passes cannot reach DETECTED more easily).
+ * result. Bounded by MAX_CONCURRENT_STICKER_SCANS. The provider is chosen here:
+ * a valid Vision answer is returned as it is (even with nothing found), and any
+ * Vision failure gives the unchanged Tesseract result. They are never merged.
  */
 export async function scanSticker(
   filePath: string,
@@ -561,22 +601,32 @@ export async function scanSticker(
     throw new HttpError(503, 'OCR_BUSY', OCR_BUSY_MESSAGE);
   }
   activeScans += 1;
+  let vision: VisionOutcome | undefined;
+  let tesseractStarted: number | null = null;
+  let result: StickerScanData | undefined;
   try {
-    const image = await prepareStickerImage(filePath);
-    const deadline = Date.now() + (options.deadlineMs ?? STICKER_OCR_DEADLINE_MS);
-    let fallback: FallbackReport | undefined;
-    let passes: OcrPass[] = [];
-    let result: StickerScanData | undefined;
-    try {
-      passes = await engine.readPasses(image, { deadline, onFallback: (report) => (fallback = report) });
-      result = extractStickerData(passes, { lowResolution: image.originalLongEdge < LOW_RESOLUTION_LONG_EDGE });
-      return result;
-    } finally {
-      logStickerScanDiagnostic({ originalLongEdge: image.originalLongEdge, fallback, passes, result });
-      // The caller deletes the upload once this settles.
-      await image.release?.();
+    if (env.OCR_STICKER_PROVIDER === 'groq') {
+      // The same header and size checks as local OCR, before anything is sent.
+      const { width, height } = await readImageHeader(filePath);
+      vision = await readStickerWithVision(filePath, { lowResolution: Math.max(width, height) < LOW_RESOLUTION_LONG_EDGE });
+      if (vision.result) {
+        result = vision.result;
+        return result;
+      }
     }
+    tesseractStarted = Date.now();
+    result = await scanWithTesseract(filePath, engine, options);
+    return result;
   } finally {
+    // Nothing is logged for an upload rejected before either reader started.
+    if (vision || tesseractStarted !== null) {
+      logStickerProviderDiagnostic({
+        provider: vision?.result ? 'groq' : 'tesseract',
+        vision,
+        tesseractMs: tesseractStarted === null ? null : Date.now() - tesseractStarted,
+        result,
+      });
+    }
     activeScans -= 1;
   }
 }

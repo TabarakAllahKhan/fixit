@@ -21,6 +21,31 @@ function failingPaths(raw: Record<string, string | undefined>): string[] {
   return result.success ? [] : result.error.issues.map((issue) => issue.path.join('.'));
 }
 
+describe('sticker OCR provider', () => {
+  it('defaults to local Tesseract', () => {
+    const result = parseEnv(baseEnv);
+    expect(result.success && result.data).toMatchObject({
+      OCR_STICKER_PROVIDER: 'tesseract',
+      OCR_VISION_MODEL: 'qwen/qwen3.8-27b',
+      OCR_VISION_TIMEOUT_MS: 8000,
+      OCR_VISION_DAILY_LIMIT: 200,
+    });
+  });
+
+  it('accepts groq without a key, which then falls back at run time', () => {
+    expect(parseEnv({ ...baseEnv, OCR_STICKER_PROVIDER: 'groq' }).success).toBe(true);
+  });
+
+  it.each([
+    ['OCR_STICKER_PROVIDER', 'gemini'],
+    ['OCR_VISION_MODEL', 'another/model'],
+    ['OCR_VISION_TIMEOUT_MS', '10'],
+    ['OCR_VISION_DAILY_LIMIT', '-1'],
+  ])('rejects %s=%s', (name, value) => {
+    expect(failingPaths({ ...baseEnv, [name]: value })).toEqual([name]);
+  });
+});
+
 describe('TRUST_PROXY_HOPS', () => {
   it('defaults to 0 when unset or blank', () => {
     for (const raw of [undefined, '', '  ']) {

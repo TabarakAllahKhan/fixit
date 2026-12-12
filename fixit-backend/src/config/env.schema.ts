@@ -38,9 +38,18 @@ export const envSchema = z
     // Docs are opt-in so Swagger UI is not public by accident.
     ENABLE_API_DOCS: booleanFromEnv,
     HEALTH_CHECK_TIMEOUT_MS: z.coerce.number().int().min(500).max(30_000).default(3_000),
-    // Local (Tesseract) model-sticker OCR. No image leaves the server, so it is
-    // on by default; set to "false" to make POST /ocr/sticker return 503.
+    // Master switch for model-sticker OCR; set to "false" to make
+    // POST /ocr/sticker return 503.
     OCR_STICKER_ENABLED: enabledByDefault,
+    // "tesseract" (default) reads stickers locally and no image leaves the
+    // server. "groq" sends the photo to Groq Vision first (needs GROQ_API_KEY)
+    // and uses Tesseract when that fails.
+    OCR_STICKER_PROVIDER: z.enum(['tesseract', 'groq']).default('tesseract'),
+    // Locked to the evaluated model.
+    OCR_VISION_MODEL: z.literal('qwen/qwen3.8-27b').default('qwen/qwen3.8-27b'),
+    OCR_VISION_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(30_000).default(8_000),
+    // Requests per UTC day, counted in memory per process (reset on restart).
+    OCR_VISION_DAILY_LIMIT: z.coerce.number().int().min(0).max(10_000).default(200),
     RATE_LIMIT_ENABLED: enabledByDefault,
     RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(60_000),
     RATE_LIMIT_AUTH_MAX: z.coerce.number().int().min(1).max(1_000).default(30),

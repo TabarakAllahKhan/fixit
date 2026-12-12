@@ -33,8 +33,10 @@ same diagnosis service. There is no OCR-specific diagnosis endpoint or flow:
    model number, an optional error code and the symptoms
    (`/diagnose/new`, `DiagnosisIntakeForm`).
 2. **Sticker scan** *(implemented)*. Capture (camera) or pick
-   (gallery) a photo of the model sticker, read brand and model locally
-   (`POST /ocr/sticker`, Tesseract) without inventing uncertain values, let the
+   (gallery) a photo of the model sticker, read brand and model on the backend
+   (`POST /ocr/sticker`) without inventing uncertain values. Groq Vision is the
+   primary reader when enabled and local Tesseract is the fallback (approved
+   2026-12-12, §9). Let the
    user review and correct them in the same intake form (DETECTED prefilled,
    UNCERTAIN as tappable suggestions), optionally add an error code, describe
    the symptoms, and submit through the same API. *(`POST /ocr/error-code`
@@ -75,6 +77,7 @@ reveal whether an account exists, and no reset signs the user in. Contract, limi
 | Database | PostgreSQL, Prisma 7 | Users, appliances, sessions, messages, knowledge base |
 | Diagnosis reasoning | Gemini (bounded tool loop) | Conversational troubleshooting and proposed outcome |
 | External research | Groq browser search | One bounded, optional evidence lookup per turn |
+| Sticker OCR | Groq Vision (when enabled), Tesseract | Advisory brand and model from a sticker photo; photos are not persisted |
 | Knowledge base (KB) | PostgreSQL tables | Reviewed error codes and approved, user-safe repair sequences |
 
 Layering is route → controller → service → Prisma. All AI output is advisory:
@@ -278,7 +281,14 @@ decision, not a repeat of the same confirmation challenge.
 ## 9. Approved architectural decisions
 
 - Gemini is the diagnosis provider. Groq is used only for optional parts
-  discovery and optional research. Both are disabled by default.
+  discovery, optional research and sticker OCR. All are disabled by default.
+- **Sticker OCR (approved 2026-12-12):** Groq Vision is the primary OCR provider
+  when enabled (`OCR_STICKER_PROVIDER=groq`); Tesseract remains the fallback.
+  The code default stays `tesseract`. The route, response contract and mobile
+  app are unchanged, results from the two readers are never merged, and a Vision
+  model number is only ever a suggestion (`fixit-backend/CONTEXT.md` §7.2).
+  Groq's data-retention and Preview-model terms must be confirmed before
+  production.
 - Research runs once per turn, with no Groq retry and an 8000 ms default
   timeout. Results are cached in session context by research key and
   re-attempted after an `UNAVAILABLE` result.
@@ -340,6 +350,7 @@ decision, not a repeat of the same confirmation challenge.
 | — | ↳ Before production: Render env and `trust proxy` review, email deliverability | Not started. Real Brevo delivery verified (user-tested 2026-12-08); spam placement and a send to another recipient not recorded; each needs approval (`fixit-backend/CONTEXT.md` §5.1) |
 | — | Sticker OCR for distant photos (Tesseract only; no API or app change): model-label parsing, sticker-region crop and high-resolution re-read, same strict DETECTED rule | **Implementation complete** (approved 2026-12-10; committed `1840791`): parser, crop helpers, high-resolution re-read, Step 3 evaluation. Closed with the coverage work below. Full plan: §13 |
 | — | Sticker OCR coverage: more brands, multi-word models, table-label fallback, tilt-corrected pairing, specification rejection (Tesseract only; no API or app change) | **Implementation complete and automated checks passed 2026-12-11** (not part of `1840791`). Initial physical-phone QA performed 2026-12-11, with mixed recognition results. Closed: no further OCR work planned. Deployment verification is separate (§13.11) |
+| — | Groq Vision sticker OCR: primary reader when enabled, Tesseract fallback (backend only; no API or app change) | **Implemented 2026-12-12, not committed.** Mocked tests, typechecks and build pass. No live call, device run or deployment test of the integration |
 | 4 | Backend contract freeze, local HTTP verification, final backend checkpoint | Planned |
 | — | Release readiness: Render QA deployment (Neon `fixit-development-preserved`), standalone EAS QA APK, physical-device (Android + iOS) testing, iOS icon, auth/UI tests, dependency advisories | In progress (no phase number assigned yet). `expo-doctor` 20/20 and an Android device check passed after Expo SDK 58.1.2 (`2986a61`, 2026-12-09). Render QA and the EAS QA APK are pending (`CURRENT_STATUS.md` §3) |
 
@@ -540,7 +551,8 @@ Stop at **every** checkpoint, report, and wait for approval.
 
 ### 13.2 Scope restrictions
 
-- Keep Tesseract. No other OCR engine or cloud OCR provider.
+- Keep Tesseract. No other OCR engine or cloud OCR provider. *(Scope of this 2026-12-10 work only; Groq Vision was
+  approved separately on 2026-12-12, §9.)*
 - Keep the API, endpoint, DTOs, response fields (add none), Zod schemas, messages and frontend behaviour.
 - Do not modify the mobile app, camera flow, client compression, routes, controllers, OpenAPI, error-code OCR or
   unrelated services.

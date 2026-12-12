@@ -25,8 +25,9 @@ Read `CURRENT_STATUS.md` at the start of every session. Do not trust it blindly:
   live in `src/lib/` and `src/context/AuthContext.tsx` (tokens in `expo-secure-store`). Form state
   lives in hooks (`src/hooks/`). The import alias is `@/` → `src/`. Use npm (`package-lock.json`).
 - **Backend** (`fixit-backend/`): Express 5 + Zod 4 + Prisma 7 / PostgreSQL (Neon), Gemini diagnosis,
-  optional Groq research and parts lookup (off by default), and local Tesseract OCR. The layering is
-  route → controller → service → Prisma. See `fixit-backend/CONTEXT.md`.
+  optional Groq research and parts lookup (off by default), and local Tesseract OCR (sticker OCR uses
+  Groq Vision first when `OCR_STICKER_PROVIDER=groq`, with Tesseract as the fallback; the default is
+  `tesseract`). The layering is route → controller → service → Prisma. See `fixit-backend/CONTEXT.md`.
 - **Commands:** frontend in `AGENTS.md` (`npx expo lint`, `npx tsc --noEmit`, plus `npm test` for
   Vitest); backend in `fixit-backend/CONTEXT.md` §10. Run the relevant checks before you call a task
   done, and report the real results.
