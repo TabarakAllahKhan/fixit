@@ -12,7 +12,18 @@ const ANGLE = (170 * Math.PI) / 180;
  * The mockup's `.blue-bg`: a 170° brand gradient, a sky glow at 38% height and a
  * 16dp dot grid that fades out towards the bottom. Purely decorative.
  */
-export function AuthBackdrop() {
+export function AuthBackdrop({
+  glowAt = 0.38,
+  midStop = 0.42,
+  fadeAt = 0.8,
+}: {
+  /** Height of the sky glow, as a fraction of the backdrop (Home: 0.62). */
+  glowAt?: number;
+  /** Where the middle gradient stop sits (Home: 0.4). */
+  midStop?: number;
+  /** Height where the dot grid has faded out (Home: 0.85). */
+  fadeAt?: number;
+} = {}) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   const { width, height } = size;
 
@@ -49,7 +60,7 @@ export function AuthBackdrop() {
               y2={height / 2 + dy * half}
             >
               <Stop offset="0" stopColor={authColors.brandLight} />
-              <Stop offset="0.42" stopColor={authColors.brand} />
+              <Stop offset={midStop} stopColor={authColors.brand} />
               <Stop offset="1" stopColor={authColors.brandDeep} />
             </LinearGradient>
             <RadialGradient id="authGlow">
@@ -58,8 +69,8 @@ export function AuthBackdrop() {
             </RadialGradient>
           </Defs>
           <Rect width={width} height={height} fill="url(#authSky)" />
-          <Ellipse cx={width / 2} cy={height * 0.38} rx={420 * 0.7} ry={320 * 0.7} fill="url(#authGlow)" />
-          {dotRows(width, height).map((row) => (
+          <Ellipse cx={width / 2} cy={height * glowAt} rx={420 * 0.7} ry={320 * 0.7} fill="url(#authGlow)" />
+          {dotRows(width, height, fadeAt).map((row) => (
             <Path key={row.y} d={row.d} fill={authColors.onBrand} fillOpacity={row.opacity} />
           ))}
         </Svg>
@@ -69,8 +80,8 @@ export function AuthBackdrop() {
 }
 
 /** One path per row of dots, each with the opacity of the CSS fade mask. */
-function dotRows(width: number, height: number) {
-  const fadeEnd = height * 0.8;
+function dotRows(width: number, height: number, fadeAt: number) {
+  const fadeEnd = height * fadeAt;
   const rows: { y: number; d: string; opacity: number }[] = [];
   for (let y = DOT_GAP / 2; y < fadeEnd; y += DOT_GAP) {
     let d = '';

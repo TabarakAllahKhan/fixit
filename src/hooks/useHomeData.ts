@@ -18,6 +18,9 @@ export interface HomeSection<T> {
   error: string | null;
 }
 
+/** The backend page cap; enough newest sessions to find the active one and fill the stats row. */
+const HOME_SESSION_LIMIT = 100;
+
 const INITIAL_APPLIANCES: HomeSection<Appliance> = { items: [], loading: true, error: null };
 const INITIAL_DIAGNOSES: HomeSection<DiagnosisSummary> = { items: [], loading: true, error: null };
 
@@ -26,6 +29,8 @@ export function useHomeData() {
   const { accessToken } = useAuth();
   const [appliances, setAppliances] = useState<HomeSection<Appliance>>(INITIAL_APPLIANCES);
   const [diagnoses, setDiagnoses] = useState<HomeSection<DiagnosisSummary>>(INITIAL_DIAGNOSES);
+  /** Server total of the user's diagnoses; null until known (never shown as 0). */
+  const [diagnosisTotal, setDiagnosisTotal] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [deletingIds, setDeletingIds] = useState<ReadonlySet<string>>(() => new Set());
   // Synchronous guard against double taps; state alone updates too late.
@@ -47,7 +52,7 @@ export function useHomeData() {
       void (async () => {
         const [applianceResult, sessionResult] = await Promise.allSettled([
           listAppliances(token),
-          listDiagnosisSessions(token),
+          listDiagnosisSessions(token, HOME_SESSION_LIMIT),
         ]);
         if (!active) return;
 
@@ -64,12 +69,14 @@ export function useHomeData() {
         }
 
         if (sessionResult.status !== 'fulfilled') {
+          setDiagnosisTotal(null);
           setDiagnoses({ items: [], loading: false, error: getErrorMessage(sessionResult.reason) });
           return;
         }
 
         // Each session already carries its persisted, user-entered errorCode.
         const summaries: DiagnosisSummary[] = attachApplianceNames(sessionResult.value.items, applianceItems);
+        setDiagnosisTotal(sessionResult.value.total);
         setDiagnoses({ items: summaries, loading: false, error: null });
       })();
 
@@ -109,5 +116,5 @@ export function useHomeData() {
     [accessToken],
   );
 
-  return { appliances, diagnoses, refresh, deleteAppliance, deletingIds };
+  return { appliances, diagnoses, diagnosisTotal, refresh, deleteAppliance, deletingIds };
 }

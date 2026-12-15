@@ -114,8 +114,8 @@ function ProgressBar() {
 }
 
 /** Ring draws (frames 0–36), then the tick (24–52), like the `check` animation. */
-function CheckDraw() {
-  const progress = useOnce(authBlueMotion.check.duration);
+export function CheckDraw({ size = 64, duration = authBlueMotion.check.duration }: { size?: number; duration?: number } = {}) {
+  const progress = useOnce(duration);
   const ring = 2 * Math.PI * 20;
   const tick = 27;
 
@@ -128,7 +128,7 @@ function CheckDraw() {
   }));
 
   return (
-    <Svg width={64} height={64} viewBox="0 0 56 56" fill="none">
+    <Svg width={size} height={size} viewBox="0 0 56 56" fill="none">
       <AnimatedCircle
         cx={28}
         cy={28}

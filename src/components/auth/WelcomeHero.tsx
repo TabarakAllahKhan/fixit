@@ -92,7 +92,8 @@ function useCycle(duration: number): SharedValue<number> {
   return progress;
 }
 
-function Radar() {
+/** The dial's radar; `dashed` adds Welcome's outer dashed ring (Home has ticks instead). */
+export function Radar({ dashed = true }: { dashed?: boolean } = {}) {
   const sweep = useCycle(authBlueMotion.radar.sweep);
   const pulse = useCycle(authBlueMotion.radar.pulse);
 
@@ -111,7 +112,9 @@ function Radar() {
         <Pulse progress={pulse} offset={0.5} />
         <Circle cx={CENTER} cy={CENTER} r={OUTER} stroke={authColors.onBrand} strokeWidth={2} strokeOpacity={0.22} fill="none" />
         <Circle cx={CENTER} cy={CENTER} r={INNER} stroke={authColors.onBrand} strokeWidth={1.5} strokeOpacity={0.14} fill="none" />
-        <Circle cx={CENTER} cy={CENTER} r={126} stroke={authColors.onBrand} strokeWidth={1} strokeOpacity={0.3} strokeDasharray="3 3" fill="none" />
+        {dashed ? (
+          <Circle cx={CENTER} cy={CENTER} r={126} stroke={authColors.onBrand} strokeWidth={1} strokeOpacity={0.3} strokeDasharray="3 3" fill="none" />
+        ) : null}
       </Svg>
 
       <Animated.View style={[StyleSheet.absoluteFill, counter]}>

@@ -107,6 +107,10 @@ module.exports = {
         'auth-sheet': '0px -18px 40px 0px rgba(3, 20, 80, 0.18)',
         'auth-tile': '0px 10px 22px 0px rgba(3, 20, 80, 0.3)',
         'auth-card': '0px 24px 50px 0px rgba(0, 10, 40, 0.45)',
+        // Blue Home (theme.ts `homeBlueShadows`).
+        'home-card': '0px 8px 24px 0px rgba(11, 40, 110, 0.07)',
+        'home-logo-tile': '0px 6px 16px 0px rgba(3, 20, 80, 0.3)',
+        'home-dial-icon': '0px 6px 12px 0px rgba(6, 56, 181, 0.3)',
         sheet: '0px -8px 32px 0px rgba(25, 39, 34, 0.05)',
         cta: '0px 8px 16px 0px rgba(23, 107, 91, 0.18)',
         'action-bar': '0px 12px 32px 0px rgba(25, 39, 34, 0.08)',

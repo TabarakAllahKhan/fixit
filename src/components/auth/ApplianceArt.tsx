@@ -1,9 +1,9 @@
 import Svg, { Circle, Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { applianceArtColors as art } from '@/constants/theme';
 
-export type ApplianceArtKind = 'washer' | 'fridge' | 'kettle';
+export type ApplianceArtKind = 'washer' | 'fridge' | 'kettle' | 'dishwasher' | 'plug';
 
-/** The mockup's 120-unit appliance pictures (`#a-washer`, `#a-fridge`, `#a-kettle`). */
+/** The mockup's 120-unit appliance pictures (`#a-washer`, `#a-fridge`, `#a-kettle`, `#a-dishwasher`, `#a-plug`). */
 export function ApplianceArt({ kind, size }: { kind: ApplianceArtKind; size: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 120 120">
@@ -55,6 +55,30 @@ export function ApplianceArt({ kind, size }: { kind: ApplianceArtKind; size: num
           <Path d="M78 52v50" stroke={art.white} strokeWidth={3} strokeLinecap="round" opacity={0.7} />
           <Rect x={38} y={110} width={10} height={4} rx={2} fill={art.foot} />
           <Rect x={72} y={110} width={10} height={4} rx={2} fill={art.foot} />
+        </>
+      ) : null}
+
+      {kind === 'dishwasher' ? (
+        <>
+          <Rect x={20} y={10} width={80} height={100} rx={10} fill="url(#artSteel)" stroke={art.outlineStrong} strokeWidth={2} />
+          <Path d="M20 28h80" stroke={art.outlineStrong} strokeWidth={2} />
+          <Rect x={30} y={15} width={22} height={8} rx={3} fill={art.screen[1]} />
+          <Circle cx={86} cy={19} r={4.5} fill={art.white} stroke={art.outlineStrong} strokeWidth={2} />
+          <Rect x={42} y={36} width={36} height={6} rx={3} fill={art.handle} />
+          <Path d="M30 54h60M30 66h60" stroke={art.white} strokeWidth={3} opacity={0.7} strokeLinecap="round" />
+          <Path d="M60 74c-5 7-7 10-7 13a7 7 0 0 0 14 0c0-3-2-6-7-13z" fill={art.drop} />
+          <Rect x={26} y={108} width={10} height={4} rx={2} fill={art.foot} />
+          <Rect x={84} y={108} width={10} height={4} rx={2} fill={art.foot} />
+        </>
+      ) : null}
+
+      {kind === 'plug' ? (
+        <>
+          <Rect x={50} y={6} width={6} height={18} rx={3} fill={art.foot} />
+          <Rect x={64} y={6} width={6} height={18} rx={3} fill={art.foot} />
+          <Rect x={38} y={20} width={44} height={46} rx={12} fill="url(#artScreen)" />
+          <Path d="M64 30 54 45h8l-4 13 12-17h-8z" fill={art.white} />
+          <Path d="M60 66v16c0 14-26 10-26 26" stroke={art.base} strokeWidth={6} fill="none" strokeLinecap="round" />
         </>
       ) : null}
 

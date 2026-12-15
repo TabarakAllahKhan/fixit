@@ -8,6 +8,16 @@ at the start of every session. Contracts, technical history and lessons are in `
 
 ## 1. Now
 
+- **Blue Home: implemented, uncommitted (2026-12-15)** from the approved mockup `mockups/home-blue/home-combined.html`
+  (no Penpot board; the user's chat request counted as the go-ahead). New: `HomeTop` (logo, solid bell, greeting, radar dial
+  that opens `/scan`), `HomeStatsRow`, `HomeActiveCard` (LIVE pill, 4-step timeline, Resume), `HomePromiseCard`, `Halo`,
+  `lib/home-stats.ts` (+ tests), tokens `homeBlue*`. `useHomeData` now asks for 100 sessions and returns `diagnosisTotal`;
+  Diagnoses = server total, Fixed / technician are counted from the loaded sessions (no backend counts endpoint). Removed from
+  Home (per the design): quick actions, Past diagnoses, Common issues, the ⋮ delete menu, the profile avatar. Dead files
+  deleted: `ActiveDiagnosisCard`, `HomeHeader`, `PastDiagnosisSection`, `QuickActions`, `ScanHero`, `ScannerMotif`. The
+  timeline text is generic (the mockup's "Inspect the inlet filter" is sample data). Bell is decorative: no dot and no handler
+  until the Notifications screen exists. The dock is unchanged (still green). tsc, lint, 205/205 tests. **Not viewed on web,
+  Android or iOS** (Home needs a signed-in session).
 - **Blue Welcome / Log in / Sign up / Account created: implemented, uncommitted (2026-12-15)** from the approved mockup
   `mockups/home-blue/auth-combined.html` (no Penpot boards). Includes your app icon on these screens, the radar and
   floating-picture loops (focus only, off under reduced motion), and `auth-*` tokens. Forgot Password and the rest of the
@@ -222,5 +232,6 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 | `Auth` page, `Forgot — 01`–`05` | 2026-12-08 |
 | `Forgot — 02k Resend limit` (message wording; board drawn after the code) | 2026-12-08 |
 | `auth-combined.html` mockup: Welcome, Log in, Sign up, Account created (with app icon and dial loops) | 2026-12-15 |
+| `home-combined.html` mockup: Home (dial, stats, timeline, promise; user asked to build it in chat) | 2026-12-15 |
 
 Database test, commit and live provider approvals do not carry over to a new session.

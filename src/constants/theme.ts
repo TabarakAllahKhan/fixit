@@ -393,6 +393,47 @@ export const authShadows = {
   focusRing: { boxShadow: '0px 0px 0px 4px rgba(11, 92, 240, 0.12)' },
 } as const;
 
+/**
+ * Blue Home (approved mockup `mockups/home-blue/home-combined.html`, 2026-12-14,
+ * revised 2026-12-15). Colours reuse `authColors`; these are the extras.
+ */
+export const homeBlueColors = {
+  /** Appliance picture tile gradient (`.appl-tile`, 160deg). */
+  tileFrom: '#F4F8FF',
+  tileTo: '#DDE9FF',
+  /** Opacity of the eight tick marks around the dial. */
+  tickOpacity: 0.35,
+} as const;
+
+/** Elevations of the blue Home; mirrored in tailwind.config.js `boxShadow`. */
+export const homeBlueShadows = {
+  card: { boxShadow: '0px 8px 24px 0px rgba(11, 40, 110, 0.07)' },
+  logoTile: { boxShadow: '0px 6px 16px 0px rgba(3, 20, 80, 0.3)' },
+  dialIcon: { boxShadow: '0px 6px 12px 0px rgba(6, 56, 181, 0.3)' },
+  /** Tab dock (`.tabbar`). */
+  dock: { boxShadow: '0px 12px 32px 0px rgba(11, 40, 110, 0.14)' },
+} as const;
+
+/**
+ * Motion of the blue Home, in ms. The entrance plays once (mockup `.rise`, 0.7s,
+ * 80ms stagger). The halo is the mockup's `breathe` keyframe on the LIVE dot and
+ * the current timeline step: a ring that grows `spread` dp while it fades out;
+ * `half` is one direction. It loops only while Home is focused (the approved
+ * breathing-dot loop) and rests under reduced motion.
+ */
+export const homeBlueMotion = {
+  entrance: {
+    bar: { delay: 0, duration: 700, offset: 16 },
+    greeting: { delay: 80, duration: 700, offset: 16 },
+    dial: { delay: 160, duration: 700, offset: 16 },
+    stats: { delay: 240, duration: 700, offset: 16 },
+    timeline: { delay: 320, duration: 700, offset: 16 },
+  },
+  halo: { half: 900, spread: 6, opacityFrom: 0.45 },
+  /** The promise card's check draws once. */
+  promiseCheck: { duration: 870 },
+} as const;
+
 /** Gradient stops of the appliance pictures around the Welcome dial (SVG only). */
 export const applianceArtColors = {
   body: ['#FFFFFF', '#DCE5F3'],
@@ -406,6 +447,8 @@ export const applianceArtColors = {
   foot: '#9AA8C0',
   handle: '#7F8EA9',
   base: '#13213F',
+  /** Water drop on the dishwasher. */
+  drop: '#6FC3FF',
   white: '#FFFFFF',
 } as const;
 
