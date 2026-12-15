@@ -1,8 +1,10 @@
 // Vision reader: the real Groq SDK and real sharp, with fetch stubbed. No request
 // leaves the process.
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { env } from '../../src/config/env.js';
@@ -227,5 +229,33 @@ describe('reading', () => {
 
   it('adds the small-photo hint', () => {
     expect(toStickerScanData(extraction(), { lowResolution: true }).message).toContain('closer');
+  });
+});
+
+// The label of a real phone photo (Midea split AC) that Vision once misread.
+// The responses are stubbed: this checks what we do with a reading, not how
+// accurately the model reads the photo.
+describe('Midea split AC label', () => {
+  const MODEL = 'MSAGC-18HRFN1-QC4G';
+  const midea = (modelNumber: string) =>
+    toStickerScanData(
+      extraction({ brand: 'Midea', brandEvidence: 'Midea', modelNumber, modelEvidence: `MODEL ${modelNumber}` }),
+      { lowResolution: false },
+    );
+
+  it.each([MODEL, 'MSAG-18PRFN-QACAG'])('offers the reading %s unaltered and only as a suggestion', (reading) => {
+    const result = midea(reading);
+    expect(result.brand).toEqual({ value: 'Midea', status: 'DETECTED', candidates: ['Midea'] });
+    expect(result.modelNumber).toEqual({ value: null, status: 'UNCERTAIN', candidates: [reading] });
+  });
+
+  // The photo is git-ignored, so this is skipped where it is absent.
+  const cameraPhoto = fileURLToPath(new URL('../ocr-real/fixtures/camera/midea-msagc-camera.jpg', import.meta.url));
+  it.skipIf(!existsSync(cameraPhoto))('sends the camera photo at the 2400 px cap', async () => {
+    await scan(cameraPhoto);
+    const url: string = sentBody().messages[0].content[1].image_url.url;
+    const meta = await sharp(Buffer.from(url.split(',')[1], 'base64')).metadata();
+    expect(meta).toMatchObject({ format: 'jpeg', width: 1800, height: 2400 });
+    expect(meta.exif).toBeUndefined();
   });
 });

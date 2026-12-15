@@ -1,9 +1,6 @@
 import { Stack } from 'expo-router';
 import { colors } from '@/constants/theme';
 
-// Deep links to /login or /signup still get Welcome underneath, so the header
-// back button always has somewhere to go.
-export const unstable_settings = { anchor: 'welcome' };
 
 export default function AuthLayout() {
   return (

@@ -6,8 +6,8 @@ behaviour lives in `PROJECT_PLAN.md`. Durable technical history, decisions and l
 Per-phase implementation diaries were removed on 2026-11-29; they remain in Git history (this file before
 that date).
 
-**Last consolidated:** 2026-11-29 (diagnosis-starts-as-a-chat + sticker OCR integration). **Last updated:** 2026-12-12
-(Groq Vision sticker OCR).
+**Last consolidated:** 2026-11-29 (diagnosis-starts-as-a-chat + sticker OCR integration). **Last updated:** 2026-12-14
+(Groq Vision sticker OCR device test).
 **Audited against source:** 2026-12-01 (routes, migrations and models matched at that date). Later changes
 are described in the sections below and in `CURRENT_STATUS.md`. Frontend consumers: `src/lib/` (auth: register/login/refresh/logout/me/change-password;
 diagnosis; appliances incl. delete; `/ocr/sticker`).
@@ -741,8 +741,9 @@ Mobile clients must reach the API at `http://<LAN-IP>:3000` (`EXPO_PUBLIC_API_UR
    jsDelivr on first use; seed host allowlist names an old Neon project.
 7. Database tests do not cover `DELETE /diagnosis/:id`, the `GET /diagnosis` `applianceId` filter or `sort=updated`,
    or `updatedAt` stamping on turn updates (pinned structurally only). Session-delete concurrency: §14.2.
-8. Groq Vision sticker OCR (§7.2): tested with mocked responses only. No live call, device run or deployment test of
-   the integration; accuracy on real phone photos is unmeasured; data-retention and Preview-model terms unconfirmed.
+8. Groq Vision sticker OCR (§7.2): automated tests use mocked responses. The user tested it on a physical device
+   against the Render deploy of `70df4d1` (user-reported 2026-12-14; results not recorded). QA testing on a preview
+   APK is pending; accuracy on real phone photos is unmeasured; data-retention and Preview-model terms unconfirmed.
 9. Groq timeouts (inferred from `groq-sdk` source, not proven at runtime): its error classes set no `error.name`, so
    `isAbort()` in `groq.service.ts` likely misses the SDK's abort. A timeout would then report `AI_INVALID_RESPONSE`
    instead of `AI_TIMEOUT` and not be retried. Affects research and parts; Vision OCR also checks elapsed time.
@@ -765,6 +766,7 @@ Dated records. Current state is in the root `CURRENT_STATUS.md`.
 | 2026-12-08 | Forgot Password app screens (uncommitted at this date) | Vitest 186/186, `tsc`, lint, Android export; user-reported device test of all cases |
 | 2026-12-09 | Auth concurrency hardening: change-password lock, re-read and code invalidation; login and refresh `FOR SHARE` (committed `21e38db`) | focused 16/16; DB-free 2,304/2,304; build passed; `test:db` 116/116 in 7 files on `fixit-test` (§5.1) |
 | 2026-12-12 | Groq Vision POC, then primary sticker OCR with Tesseract fallback (uncommitted at this date) | POC on 9 small web images: brand 7/7, model 7/7 exact, median 1.05 s locally. Integration: DB-free 2,729/2,729 with mocked Groq; typechecks, build, real OCR 3/3 passed |
+| 2026-12-14 | Groq Vision sticker OCR on a physical device against Render (`70df4d1`) | user-reported; individual results not recorded |
 
 ### 14.2 Diagnosis session deletion (2026-12-07)
 

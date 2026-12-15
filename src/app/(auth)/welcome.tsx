@@ -1,54 +1,79 @@
+import { useCallback, useState } from 'react';
 import { ScrollView, Text, View, useWindowDimensions } from 'react-native';
-import { useRouter } from 'expo-router';
-import { SafeAreaView } from '@/components/auth/AnimatedView';
-import { SoftGlow } from '@/components/auth/SoftGlow';
-import { WelcomeActions } from '@/components/auth/WelcomeActions';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AuthBackdrop } from '@/components/auth/AuthBackdrop';
+import { FocusedStatusBar } from '@/components/auth/FocusedStatusBar';
 import { WelcomeHero } from '@/components/auth/WelcomeHero';
-import { colors } from '@/constants/theme';
+import { authBlueMotion } from '@/constants/theme';
 
-/** Below this window height the hero and spacing tighten (360 × 640, 375 × 667). */
-const SHORT_VIEWPORT = 720;
+/** True once the splash has played, so sign-out or a lost session goes straight to Log in. */
+let splashPlayed = false;
 
 /**
- * Signed-out landing screen (approved Penpot "Auth — 01 Welcome"). The action
- * bar opens the shared auth form with the chosen tab active.
+ * Signed-out entry (approved mockup `auth-combined.html`, screen 1, without the
+ * description and action bar). It acts as the splash screen: it shows for a
+ * moment, then replaces itself with Log in. Signed-in users never see it.
  */
 export default function WelcomeScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
-  const short = height < SHORT_VIEWPORT;
+  const [skip] = useState(() => splashPlayed);
+  // 1 on phones about 750dp and taller; smaller dial below that.
+  const dialScale = Math.min(1, Math.max(0.7, (height - 440) / 312));
+
+  useFocusEffect(
+    useCallback(() => {
+      const timer = setTimeout(
+        () => {
+          splashPlayed = true;
+          router.replace('/login');
+        },
+        skip ? 0 : authBlueMotion.splash.duration,
+      );
+      return () => clearTimeout(timer);
+    }, [router, skip]),
+  );
 
   return (
-    <View className="flex-1 overflow-hidden bg-background">
-      <SoftGlow size={376} color={colors.brandSoft} className="-bottom-[88px] -left-[168px]" />
-      <SoftGlow size={160} color={colors.accentSoft} className="-right-[57px] -top-[88px]" />
-      <SafeAreaView edges={['top', 'bottom', 'left', 'right']} className="flex-1">
+    <View className="flex-1 overflow-hidden bg-auth-brand">
+      <FocusedStatusBar />
+      <AuthBackdrop />
+      {skip ? null : (
         <ScrollView
           className="flex-1"
-          contentContainerClassName={`grow justify-between gap-[32px] px-[24px] ${short ? 'pb-[24px] pt-[24px]' : 'pb-[40px] pt-[64px]'}`}
-          bounces={false}
+          contentContainerClassName="grow"
+          contentContainerStyle={{ paddingTop: insets.top + 10, paddingBottom: Math.max(40, insets.bottom + 6) }}
+          scrollEnabled={false}
           showsVerticalScrollIndicator={false}
         >
-          <View className={`w-full max-w-[440px] items-center self-center ${short ? 'gap-[24px]' : 'gap-[40px]'}`}>
-            <WelcomeHero short={short} />
-            <View className="w-full items-center gap-[16px]">
-              <Text
-                accessibilityRole="header"
-                className={`text-center font-manrope-bold text-primary ${short ? 'text-title-compact' : 'text-headline'}`}
-              >
-                {"Appliance problems?\nLet's figure them out."}
-              </Text>
-              <Text className="text-center font-manrope text-body-lg text-secondary">
-                Diagnose household appliances with AI.
-              </Text>
+          <View className="w-full max-w-[440px] grow self-center">
+            <Text className="text-center font-manrope-bold text-[18px] leading-[24px] tracking-[-0.18px] text-on-brand">
+              Fix-It
+            </Text>
+
+            <View className="grow justify-center">
+              <WelcomeHero scale={dialScale} />
+
+              <View className="mt-[4px] items-center px-[28px]">
+                <View className="h-[34px] flex-row items-center gap-[8px] rounded-[12px] border border-auth-surface/30 bg-auth-surface/15 px-[14px]">
+                  <View className="h-[14px] w-[14px] items-center justify-center rounded-full bg-auth-online/25">
+                    <View className="h-[8px] w-[8px] rounded-full bg-auth-online" />
+                  </View>
+                  <Text className="font-manrope-bold text-[12.5px] text-on-brand">AI appliance assistant</Text>
+                </View>
+                <Text
+                  accessibilityRole="header"
+                  className="mt-[16px] text-center font-manrope-bold text-[28px] leading-[33px] tracking-[-0.56px] text-on-brand"
+                >
+                  {"Appliance problems?\nLet's figure them out."}
+                </Text>
+              </View>
             </View>
           </View>
-
-          <View className="w-full max-w-[440px] self-center">
-            <WelcomeActions onSignUp={() => router.push('/signup')} onLogIn={() => router.push('/login')} />
-          </View>
         </ScrollView>
-      </SafeAreaView>
+      )}
     </View>
   );
 }

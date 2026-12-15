@@ -4,22 +4,34 @@ Snapshot of where the project is **now**. Read `CLAUDE.md` (rules), `PROJECT_PLA
 at the start of every session. Contracts, technical history and lessons are in `fixit-backend/CONTEXT.md` (history:
 §14). Replace stale content rather than appending. Do not trust this file blindly: check `git status`.
 
-**Last updated:** 2026-12-12.
+**Last updated:** 2026-12-15.
 
 ## 1. Now
 
+- **Blue Welcome / Log in / Sign up / Account created: implemented, uncommitted (2026-12-15)** from the approved mockup
+  `mockups/home-blue/auth-combined.html` (no Penpot boards). Includes your app icon on these screens, the radar and
+  floating-picture loops (focus only, off under reduced motion), and `auth-*` tokens. Forgot Password and the rest of the
+  app are still green. Compared with the mockup on web at 375×812; **not run on Android or iOS**. Local backend probes:
+  health ready 200, unknown login 401, invalid sign up 400. No real account was created. tsc, lint, 199/199 tests.
+  **Revision awaiting user approval (2026-12-15):** Welcome is now the splash (about 2.2 s, then replaces itself with Log in;
+  shown once per app run, signed-in users skip it), no description and no action bar; the top Log in | Sign up switch and back
+  button are gone; Sign up has "Already have an account? Log in". Implemented on the user's instruction before approval.
+  Keyboard jerk and blue flash (user-reported 2026-12-15) fixed: Log in / Sign up layout no longer changes with the
+  keyboard (`useKeyboardReveal` only scrolls). Also: the submit button stays above the keyboard on the password field, and autofill is off on the email / username fields (not on passwords). **Keyboard behaviour not yet confirmed on a device.**
 - **Sticker OCR (Tesseract): frozen.** `4c51619` is committed, deployed and measured on Render (2026-12-11): 3 / 9
   correct (2 are unreadable images), 1 partial, 5 not found, 0 wrong, avg 13.17 s; identical results to `927e0c2`.
-- **Groq Vision sticker OCR: implemented locally, uncommitted (2026-12-12).** Decision: **Groq Vision is the primary
-  OCR provider when enabled; Tesseract remains the fallback.** The code default is still `tesseract`, until the user
-  sets `OCR_STICKER_PROVIDER=groq` (and `GROQ_API_KEY`). Contract and mobile app unchanged (`CONTEXT.md` §7.2). Only
-  mocked tests: **no live call, device run or Render test** of the integration.
+- **Groq Vision sticker OCR: committed, pushed, deployed on Render (`70df4d1`) and tested by the user on a physical
+  device against the Render backend** (user-reported 2026-12-14; Render has `GROQ_API_KEY` and
+  `OCR_STICKER_PROVIDER=groq`; phone model and sticker results not recorded). QA will test separately on their own
+  phone with a preview APK; no QA results yet. Decision: **Groq Vision is the primary OCR provider when enabled; Tesseract remains the fallback.** The
+  code default is still `tesseract`; `groq` needs `OCR_STICKER_PROVIDER=groq` and `GROQ_API_KEY`. Contract and mobile
+  app unchanged (`CONTEXT.md` §7.2). Automated tests mock Groq.
 - **Vision POC** (2026-12-12, all 9 authorized requests used): brand 7/7 and model 7/7 exact on small web images (not
   phone photos), median 1.05 s locally; Tesseract on Render: brand 2/7, model 1/7. Zero Data Retention not confirmed.
 - **Forgot Password** (`7654bc6`), **Expo SDK 58.1.2** (`2986a61`), **auth concurrency hardening** (`21e38db`) and
   **`TRUST_PROXY_HOPS`** (`85fac41`) are committed and pushed. Render's real proxy hop count is **unverified**; the
   default `0` trusts no proxy.
-- A Render service is live (§3). No EAS QA APK is recorded as done. Recent features need device testing (§8).
+- A Render service is live (§3). QA testing with a preview APK is pending. Recent features need device testing (§8).
 
 ### Sticker OCR, Tesseract path (technical detail: `CONTEXT.md` §7.2)
 
@@ -30,19 +42,25 @@ at the start of every session. Contracts, technical history and lessons are in `
 ## 2. Git state
 
 - Branch `feat/backend-setup` (upstream `origin/feat/backend-setup`, the only remote branch).
-- `HEAD` is `4c51619` (level with the local upstream ref 2026-12-12) and is what Render ran on 2026-12-11.
-- Uncommitted: the Groq Vision integration in `fixit-backend/` (sources, tests, `.env.example`, `CONTEXT.md`),
-  `tests/vision-poc/`, `PROJECT_PLAN.md`, `CLAUDE.md` and this file. Push only when the user asks. A push auto-deploys to Render.
+- `HEAD` is `70df4d1`, level with the local upstream ref (2026-12-14), and is what Render runs (user-reported
+  2026-12-14).
+- Uncommitted: `fixit-backend/CONTEXT.md`, this file, and a one-line Vision prompt change with tests (2026-12-14):
+  `sticker-vision.ts`, `sticker-vision.service.test.ts`. Push only when the user asks. A push auto-deploys to Render.
+- That prompt change targets a user-reported misread of a Midea phone photo (`MSAGC-18HRFN1-QC4G` read as
+  `MSAG-18PRFN-QACAG`). **Not tested against Groq.** Mocked only: `npm test` 2,732/2,732, typechecks, build,
+  `test:ocr-real` 3/3 (last two before the test fixture moved). Photo kept git-ignored in
+  `tests/ocr-real/fixtures/camera/`.
 - `core.autocrlf=true` with no `.gitattributes`: see `CONTEXT.md` §14.6 before relying on a fresh checkout.
-- `fixit-backend/flow-docs/` is local only (includes the three password reset flows, 2026-12-08; after backend changes
-  run `node flow-docs/shared/build-source.cjs` from `fixit-backend/`). Obsidian vault `D:\fixit-vault` mirrors this file
-  in `Project/`.
+- `fixit-backend/flow-docs/` is local only (git-ignored). Updated 2026-12-14 for Groq Vision sticker OCR, the auth
+  locking (`21e38db`) and `TRUST_PROXY_HOPS`; after backend changes run `node flow-docs/shared/build-source.cjs` from
+  `fixit-backend/`. Obsidian vault `D:\fixit-vault` mirrors this file in `Project/`.
 
 ## 3. Release readiness: Render QA and EAS QA APK
 
 **Render: live.** Service `fixit` (`https://fixit-kmmj.onrender.com`), Free plan, Singapore, 0.15 CPU / 512 MB,
-auto-deploys `feat/backend-setup`; deploy of `4c51619` live and `/health/live` OK (2026-12-11). No
-health check path is configured. Env vars and database state were not inspected. **EAS QA APK: pending.**
+auto-deploys `feat/backend-setup`; `70df4d1` deployed with `GROQ_API_KEY` and `OCR_STICKER_PROVIDER=groq`
+(user-reported 2026-12-14). `/health/live` last agent-checked 2026-12-11 (on `4c51619`). No health check path is
+configured. Database state was not inspected. **QA testing with the preview APK: pending.**
 
 **Database (decided):** Render QA uses the existing Neon database `fixit-development-preserved`, which is also intended
 for eventual production. Before deployment:
@@ -61,8 +79,8 @@ for eventual production. Before deployment:
   approval; start with `npm start`. No `render.yaml` and no Node `engines` pin exist.
 - OCR downloads `eng.traineddata` on first use into ephemeral temp storage: expect a slow first OCR after a restart.
 
-**App / EAS (not done):**
-- The QA EAS environment must set `EXPO_PUBLIC_API_URL` to the Render **HTTPS** URL. EAS does not use the local
+**App / EAS (QA uses a preview APK; its build and API URL are not verified):**
+- `eas.json` holds no API URL, so the EAS `preview` environment must set `EXPO_PUBLIC_API_URL` to the Render **HTTPS** URL. EAS does not use the local
   gitignored `.env` (`CONTEXT.md` §10).
 - `android.buildType: "apk"` is on the `preview` profile (`74190d8`). A release APK likely blocks plain `http`: test
   a local backend with a development build.
@@ -84,6 +102,8 @@ Contract, rules, client behaviour and the auth concurrency review and tests: `CO
 
 | Check (latest run) | Result |
 | --- | --- |
+| Groq Vision sticker OCR on a physical device against Render `70df4d1` (user-reported 2026-12-14) | tested by the user; individual results not recorded |
+| `flow-docs` update (2026-12-14, agent-run): `source.js` regenerated; a script loaded all 5 pages' flow data and checked every path's steps and pipeline nodes. Not viewed in a browser; no backend code changed, so no tests run | 0 problems |
 | Groq Vision integration (2026-12-12, agent-run, local, mocked Groq, DB-free): `npm test` (includes the 57 POC tests), `typecheck`, `typecheck:test`, `build`, `test:ocr-real`, POC dry run | 2,729/2,729 in 60 files; passed; passed; passed; 3/3; hashes ok |
 | Sticker OCR final (2026-12-11, agent-run, local): `npm test`, sticker/OCR tests, `typecheck`, `typecheck:test`, `build`, `test:ocr-real`, 77-image comparison with `927e0c2`. No device run; Render OCR measured on the OLD deploy `927e0c2` only: 9 images, 3 correct / 1 partial / 5 not found / 0 wrong, avg 13.6 s | 2,622/2,622; 368/368; passed; passed; passed; 3/3; 76 identical, 1 better |
 | Auth concurrency work (2026-12-09, user-reported): focused service tests, `npm test`, `typecheck`, `typecheck:test`, `build` | 16/16; 2,304/2,304; passed; passed; passed |
@@ -97,8 +117,9 @@ Contract, rules, client behaviour and the auth concurrency review and tests: `CO
   `updatedAt` stamping on turn updates.
 - No screen rendering tests; hook tests mock React; auth hooks have no unit tests.
 - Real Brevo delivery was verified by the user on 2026-12-08 (§4); agents made no Brevo call.
-- Sticker OCR on a physical phone: initial user testing of Tesseract only (§1); none of Groq Vision.
-- **Not run:** backend `build` on the Forgot Password work, iOS, TalkBack, any Render or EAS QA build.
+- Sticker OCR on a physical phone: initial user testing of Tesseract (§1) and of Groq Vision (above); Vision accuracy
+  across real stickers is not measured.
+- **Not run:** backend `build` on the Forgot Password work, iOS, TalkBack, QA testing of the preview APK.
 
 ## 6. Databases
 
@@ -166,14 +187,13 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 
 ## 10. Next action
 
-1. **Groq Vision:** user reviews, then commits and pushes. Local phone test: in the backend `.env` set
-   `GROQ_API_KEY` and `OCR_STICKER_PROVIDER=groq`, restart `npm run dev` (it uses the `.env` database), scan from the
-   app, read the `[ocr-sticker:provider]` line. Then Render (same two variables) and QA. Before production: Groq
-   data-retention and Preview-model terms. Render OCR baselines are in the Obsidian vault, `OCR/Render Baselines/`
-   (two `ocrtest` accounts there still need cleanup).
-2. Render QA preparation (§3), each step with approval: read-only migration check of `fixit-development-preserved`,
-   Neon snapshot, env vars, service creation, then verify the proxy hop count.
-3. EAS QA APK (§3): `EXPO_PUBLIC_API_URL` = Render HTTPS URL, package ID decision.
+1. **QA test on the preview APK:** QA tests on their own phone against Render. Check that the APK was built with
+   `EXPO_PUBLIC_API_URL` = the Render HTTPS URL; during QA scans, read the `[ocr-sticker:provider]` lines in the
+   Render log. Before production: Groq data-retention and Preview-model terms. Render OCR baselines are in the
+   Obsidian vault, `OCR/Render Baselines/` (two `ocrtest` accounts there still need cleanup).
+2. Still open from Render QA preparation (§3), each step with approval: read-only migration check of
+   `fixit-development-preserved`, Neon snapshot before QA traffic, verify the proxy hop count.
+3. Package ID decision (`com.anonymous.fixit`) before wider distribution of the APK (§3).
 4. Before production: verified Render `TRUST_PROXY_HOPS`, email deliverability (§3).
 5. Device-test the items in §8; add database tests for the gaps in §5 (running them needs approval).
 6. Pending design: Diagnoses tab page, Appliances list follow-ups, the add-appliance decision.
@@ -194,5 +214,6 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 | `Delete — 01`–`12` | 2026-12-07 |
 | `Auth` page, `Forgot — 01`–`05` | 2026-12-08 |
 | `Forgot — 02k Resend limit` (message wording; board drawn after the code) | 2026-12-08 |
+| `auth-combined.html` mockup: Welcome, Log in, Sign up, Account created (with app icon and dial loops) | 2026-12-15 |
 
 Database test, commit and live provider approvals do not carry over to a new session.

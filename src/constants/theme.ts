@@ -338,3 +338,86 @@ export const type = {
     color: colors.secondary,
   },
 } as const;
+
+/**
+ * Blue-theme tokens for Welcome, Log in, Sign up and Account created, from the
+ * approved mockup `mockups/home-blue/auth-combined.html` (2026-12-15). Scoped
+ * with `auth` so screens not yet redesigned keep the tokens above. Mirrored in
+ * tailwind.config.js as `auth-*`.
+ */
+export const authColors = {
+  brand: '#0B5CF0',
+  brandPressed: '#0848C4',
+  brandDeep: '#0638B5',
+  brandSoft: '#EAF1FF',
+  brandLight: '#1D74FF',
+  accent: '#3FB8FF',
+  online: '#5CF2A0',
+  onBrand: '#FFFFFF',
+  onBrandMuted: 'rgba(255, 255, 255, 0.85)',
+  surface: '#FFFFFF',
+  background: '#F2F5FB',
+  border: '#E1E7F2',
+  textPrimary: '#0B1B3F',
+  textSecondary: '#45536F',
+  textMuted: '#5E6B88',
+  success: '#0E7A3E',
+  successBright: '#12A150',
+  successSoft: '#E3F6EA',
+  warning: '#9A5806',
+  warningBright: '#E28A08',
+  error: '#C42A1E',
+  errorSoft: '#FDE8E6',
+} as const;
+
+/** Elevations from the same mockup; mirrored in tailwind.config.js `boxShadow`. */
+export const authShadows = {
+  cta: { boxShadow: '0px 12px 28px 0px rgba(11, 92, 240, 0.35)' },
+  actionBar: { boxShadow: '0px 16px 36px 0px rgba(3, 20, 80, 0.3)' },
+  sheet: { boxShadow: '0px -18px 40px 0px rgba(3, 20, 80, 0.18)' },
+  segment: { boxShadow: '0px 6px 14px 0px rgba(3, 20, 80, 0.25)' },
+  tile: { boxShadow: '0px 10px 22px 0px rgba(3, 20, 80, 0.3)' },
+  satellite: { boxShadow: '0px 12px 24px 0px rgba(3, 20, 80, 0.35)' },
+  card: { boxShadow: '0px 24px 50px 0px rgba(0, 10, 40, 0.45)' },
+  dialCore: {
+    boxShadow: '0px 0px 0px 10px rgba(255, 255, 255, 0.14), 0px 20px 40px 0px rgba(3, 20, 80, 0.35)',
+  },
+  createdCore: {
+    boxShadow:
+      '0px 0px 0px 10px rgba(255, 255, 255, 0.14), 0px 0px 0px 26px rgba(255, 255, 255, 0.07), 0px 20px 40px 0px rgba(3, 20, 80, 0.35)',
+  },
+  focusRing: { boxShadow: '0px 0px 0px 4px rgba(11, 92, 240, 0.12)' },
+} as const;
+
+/** Gradient stops of the appliance pictures around the Welcome dial (SVG only). */
+export const applianceArtColors = {
+  body: ['#FFFFFF', '#DCE5F3'],
+  steel: ['#F4F7FC', '#C6D2E4'],
+  glass: ['#A8DEFF', '#2F86F6', '#0A3A9E'],
+  screen: ['#3FB8FF', '#0B5CF0', '#0638B5'],
+  outline: '#C5D0E3',
+  outlineStrong: '#B8C5DC',
+  drum: '#E6ECF7',
+  water: '#8FD3FF',
+  foot: '#9AA8C0',
+  handle: '#7F8EA9',
+  base: '#13213F',
+  white: '#FFFFFF',
+} as const;
+
+/**
+ * Motion of the approved blue auth screens, in ms. The dial and floating
+ * pictures loop only while Welcome is focused and rest under reduced motion.
+ * `confetti`, `check` and `progress` play once; `progress` matches the 900ms
+ * sign-up hand-off in `useSignupForm`.
+ */
+export const authBlueMotion = {
+  radar: { sweep: 4000, pulse: 2000 },
+  float: { distance: 8, half: 2000, delays: [0, 1300, 2600] },
+  confetti: { duration: 2500 },
+  check: { duration: 870 },
+  progress: { duration: 900 },
+  meter: { duration: 280 },
+  /** Welcome acts as the splash screen, then opens Log in. */
+  splash: { duration: 2200 },
+} as const;

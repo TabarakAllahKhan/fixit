@@ -61,6 +61,7 @@ export const RESPONSE_JSON_SCHEMA = {
 export const PROMPT = `Read this appliance rating sticker. Transcribe visible text only.
 - brand: the manufacturer brand printed on the sticker.
 - modelNumber: the value printed beside the model label, with every character and suffix exactly as printed. If there are indoor/outdoor rows, use the general Model row.
+- The photo may be tilted or the print small. Follow the model row along its slant and transcribe it one character at a time, keeping every letter, digit, hyphen and suffix in order. Look closely at look-alikes such as C/G, H/P, 1/I, 4/A and 0/O.
 - brandEvidence / modelEvidence: the visible text you read it from, copied verbatim. modelEvidence must contain the printed model label followed by the value.
 - Never infer from product knowledge, guess missing characters or silently correct ambiguous ones.
 - Return null when a value cannot be read confidently.

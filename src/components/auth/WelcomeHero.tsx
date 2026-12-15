@@ -1,68 +1,169 @@
-import { Text, View } from 'react-native';
-import { AuthLogoAnimation } from '@/components/auth/AuthLogoAnimation';
+import { useCallback } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import Animated, {
+  Easing,
+  cancelAnimation,
+  useAnimatedProps,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
+import Svg, { Circle } from 'react-native-svg';
+import { AppIconImage } from '@/components/auth/AppIconImage';
+import { ApplianceArt, type ApplianceArtKind } from '@/components/auth/ApplianceArt';
+import { authBlueMotion, authColors, authShadows } from '@/constants/theme';
+import { useLoopingValue } from '@/hooks/useLoopingValue';
 
-interface Props {
-  /** Short viewports (≤ ~700dp tall) get a tighter card with an 80dp logo. */
-  short: boolean;
-}
+export const DIAL_SIZE = 280;
+const CENTER = DIAL_SIZE / 2;
+const OUTER = 116;
+const INNER = 92;
+
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+
+const SATELLITES: { kind: ApplianceArtKind; left: number; top: number; delay: number }[] = [
+  { kind: 'washer', left: 22, top: 22, delay: authBlueMotion.float.delays[0] },
+  { kind: 'fridge', left: 230, top: 118, delay: authBlueMotion.float.delays[1] },
+  { kind: 'kettle', left: 38, top: 214, delay: authBlueMotion.float.delays[2] },
+];
 
 /**
- * Welcome "diagnostic-card" (Penpot "Auth — 01 Welcome"): brand-soft card,
- * faint geometric rings centred on the logo, scan corners, lime accents and
- * the "AI appliance assistant" chip. Decoration is hidden from screen readers;
- * the logo keeps its own "Fix-It logo" label.
+ * Welcome dial (approved mockup `auth-combined.html`): the radar sweep, a dashed
+ * ring, the app icon and three floating appliance pictures. `scale` shrinks the
+ * whole dial on short screens.
  */
-export function WelcomeHero({ short }: Props) {
+export function WelcomeHero({ scale }: { scale: number }) {
   return (
-    <View
-      className={`w-full items-center overflow-hidden rounded-sheet bg-brand-soft ${
-        short ? 'gap-[16px] p-[24px]' : 'gap-[24px] p-[32px]'
-      }`}
-    >
+    <View className="self-center" style={{ width: DIAL_SIZE * scale, height: DIAL_SIZE * scale }}>
       <View
-        pointerEvents="none"
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        className="absolute inset-[0px] items-center"
+        className="absolute h-[280px] w-[280px]"
+        style={{ left: (CENTER * scale) - CENTER, top: (CENTER * scale) - CENTER, transform: [{ scale }] }}
       >
-        <View
-          className={`absolute h-[312px] w-[312px] rounded-full border border-brand/5 ${
-            short ? '-top-[68px]' : '-top-[44px]'
-          }`}
-        />
-        <View
-          className={`absolute h-[272px] w-[272px] rounded-[80px] border border-brand/[0.08] ${
-            short ? '-top-[48px]' : '-top-[24px]'
-          }`}
-        />
-        <View
-          className={`absolute h-[208px] w-[208px] rounded-[56px] border border-brand/[0.14] ${
-            short ? '-top-[16px]' : 'top-[8px]'
-          }`}
-        />
-        <View className="absolute left-[40px] top-[40px] h-[16px] w-[16px] rounded-[4px] bg-accent" />
-        <View className="absolute bottom-[96px] right-[40px] h-[16px] w-[16px] rounded-[4px] bg-accent" />
-      </View>
-
-      <View className={`items-center justify-center ${short ? 'h-[128px] w-[128px]' : 'h-[160px] w-[160px]'}`}>
-        <View
-          pointerEvents="none"
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-          className="absolute inset-[12px]"
-        >
-          <View className="absolute left-[0px] top-[0px] h-[20px] w-[20px] rounded-tl-[10px] border-l-[2.5px] border-t-[2.5px] border-brand" />
-          <View className="absolute right-[0px] top-[0px] h-[20px] w-[20px] rounded-tr-[10px] border-r-[2.5px] border-t-[2.5px] border-brand" />
-          <View className="absolute bottom-[0px] right-[0px] h-[20px] w-[20px] rounded-br-[10px] border-b-[2.5px] border-r-[2.5px] border-brand" />
-          <View className="absolute bottom-[0px] left-[0px] h-[20px] w-[20px] rounded-bl-[10px] border-b-[2.5px] border-l-[2.5px] border-brand" />
+        <Radar />
+        <View className="absolute left-[72px] top-[72px] h-[136px] w-[136px] items-center justify-center rounded-full bg-auth-surface" style={authShadows.dialCore}>
+          <AppIconImage size={84} radius={18} />
         </View>
-        <AuthLogoAnimation size={short ? 80 : 96} />
-      </View>
-
-      <View className="flex-row items-center gap-[8px] rounded-[16px] bg-accent px-[16px] py-[8px]">
-        <View className="h-[8px] w-[8px] rounded-full bg-brand" />
-        <Text className="font-manrope-semibold text-caption text-primary">AI appliance assistant</Text>
+        {SATELLITES.map((satellite) => (
+          <Satellite key={satellite.kind} {...satellite} />
+        ))}
       </View>
     </View>
+  );
+}
+
+function Satellite({ kind, left, top, delay }: (typeof SATELLITES)[number]) {
+  const progress = useLoopingValue({ half: authBlueMotion.float.half, delay, rest: 0 });
+  const floatStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: -authBlueMotion.float.distance * progress.value }],
+  }));
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[{ position: 'absolute', left, top }, floatStyle]}
+    >
+      <View className="h-[56px] w-[56px] items-center justify-center rounded-[18px] bg-auth-surface/95" style={authShadows.satellite}>
+        <ApplianceArt kind={kind} size={44} />
+      </View>
+    </Animated.View>
+  );
+}
+
+/** A linear 0 → 1 cycle while the screen is focused; holds 0 under reduced motion. */
+function useCycle(duration: number): SharedValue<number> {
+  const reduceMotion = useReducedMotion();
+  const progress = useSharedValue(0);
+
+  useFocusEffect(
+    useCallback(() => {
+      progress.set(0);
+      if (reduceMotion) return undefined;
+      progress.set(withRepeat(withTiming(1, { duration, easing: Easing.linear }), -1, false));
+      return () => cancelAnimation(progress);
+    }, [reduceMotion, duration, progress]),
+  );
+
+  return progress;
+}
+
+function Radar() {
+  const sweep = useCycle(authBlueMotion.radar.sweep);
+  const pulse = useCycle(authBlueMotion.radar.pulse);
+
+  const clockwise = useAnimatedStyle(() => ({ transform: [{ rotate: `${sweep.value * 360}deg` }] }));
+  const counter = useAnimatedStyle(() => ({ transform: [{ rotate: `${-sweep.value * 360}deg` }] }));
+
+  return (
+    <View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={StyleSheet.absoluteFill}
+    >
+      <Svg width={DIAL_SIZE} height={DIAL_SIZE} style={StyleSheet.absoluteFill}>
+        <Pulse progress={pulse} offset={0} />
+        <Pulse progress={pulse} offset={0.5} />
+        <Circle cx={CENTER} cy={CENTER} r={OUTER} stroke={authColors.onBrand} strokeWidth={2} strokeOpacity={0.22} fill="none" />
+        <Circle cx={CENTER} cy={CENTER} r={INNER} stroke={authColors.onBrand} strokeWidth={1.5} strokeOpacity={0.14} fill="none" />
+        <Circle cx={CENTER} cy={CENTER} r={126} stroke={authColors.onBrand} strokeWidth={1} strokeOpacity={0.3} strokeDasharray="3 3" fill="none" />
+      </Svg>
+
+      <Animated.View style={[StyleSheet.absoluteFill, counter]}>
+        <Arc radius={INNER} fraction={0.12} width={3} color={authColors.accent} />
+      </Animated.View>
+
+      <Animated.View style={[StyleSheet.absoluteFill, clockwise]}>
+        <Arc radius={OUTER} fraction={0.22} width={5} color={authColors.onBrand} />
+        <Svg width={DIAL_SIZE} height={DIAL_SIZE} style={StyleSheet.absoluteFill}>
+          <Circle cx={CENTER} cy={24} r={12} fill={authColors.onBrand} fillOpacity={0.25} />
+          <Circle cx={CENTER} cy={24} r={6} fill={authColors.onBrand} />
+        </Svg>
+      </Animated.View>
+    </View>
+  );
+}
+
+/** Part of a circle, starting at 12 o'clock and running clockwise. */
+function Arc({ radius, fraction, width, color }: { radius: number; fraction: number; width: number; color: string }) {
+  const length = 2 * Math.PI * radius;
+  return (
+    <Svg width={DIAL_SIZE} height={DIAL_SIZE} style={StyleSheet.absoluteFill}>
+      <Circle
+        cx={CENTER}
+        cy={CENTER}
+        r={radius}
+        stroke={color}
+        strokeWidth={width}
+        strokeLinecap="round"
+        strokeDasharray={[length * fraction, length]}
+        transform={`rotate(-90 ${CENTER} ${CENTER})`}
+        fill="none"
+      />
+    </Svg>
+  );
+}
+
+/** Sonar ring: diameter 132 → 276 while it fades out. */
+function Pulse({ progress, offset }: { progress: SharedValue<number>; offset: number }) {
+  const animatedProps = useAnimatedProps(() => {
+    const phase = (progress.value + offset) % 1;
+    return { r: 66 + 72 * phase, strokeOpacity: 0.55 * (1 - phase) };
+  });
+
+  return (
+    <AnimatedCircle
+      cx={CENTER}
+      cy={CENTER}
+      stroke={authColors.onBrand}
+      strokeWidth={2}
+      fill="none"
+      animatedProps={animatedProps}
+    />
   );
 }

@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import {
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -20,17 +19,20 @@ import Animated, {
   withDelay,
   withTiming,
 } from 'react-native-reanimated';
-import { SafeAreaView } from '@/components/auth/AnimatedView';
-import { AuthFormField, AuthPasswordField } from '@/components/auth/AuthFormField';
-import { AuthHeader } from '@/components/auth/AuthHeader';
-import type { AuthMode } from '@/components/auth/AuthModeSwitcher';
-import { AuthNotice } from '@/components/auth/AuthNotice';
-import { AuthSubmitButton } from '@/components/auth/AuthSubmitButton';
-import { SoftGlow } from '@/components/auth/SoftGlow';
-import { authMotion, colors, shadows } from '@/constants/theme';
-import { useKeyboardVisible } from '@/hooks/useKeyboardVisible';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AccountCreatedView } from '@/components/auth/AccountCreatedView';
+import { AppIconImage } from '@/components/auth/AppIconImage';
+import { AuthBackdrop } from '@/components/auth/AuthBackdrop';
+import { BlueAuthBanner, BlueAuthField, BlueAuthPasswordField } from '@/components/auth/BlueAuthField';
+import { BlueSubmitButton } from '@/components/auth/BlueSubmitButton';
+import { FocusedStatusBar } from '@/components/auth/FocusedStatusBar';
+import { PasswordStrengthMeter } from '@/components/auth/PasswordStrengthMeter';
+import { authMotion, authShadows } from '@/constants/theme';
+import { useKeyboardReveal } from '@/hooks/useKeyboardReveal';
 import { useLoginForm, type LoginForm, type LoginFormRefs } from '@/hooks/useLoginForm';
 import { useSignupForm, type SignupForm, type SignupFormRefs } from '@/hooks/useSignupForm';
+import { normalizeUsername, validateEmail, validateUsername } from '@/lib/auth-validation';
+export type AuthMode = 'login' | 'signup';
 
 /** Below this window height the title block tightens (e.g. 360 × 640, 375 × 667). */
 const SHORT_VIEWPORT = 700;
@@ -42,20 +44,20 @@ const styles = StyleSheet.create({ grow: { flexGrow: 1 } });
 const COPY = {
   login: { title: 'Welcome back', subtitle: 'Log in to continue your diagnoses.' },
   signup: { title: 'Create your account', subtitle: 'Set up your Fix-It account to get started.' },
-  signupDone: { title: 'Account created', subtitle: 'Your Fix-It account is ready.' },
 } as const;
 
 interface Props {
-  /** Tab shown on open: `/login` → login, `/signup` → signup. */
+  /** Form shown on open: `/login` → login, `/signup` → signup. */
   initialMode: AuthMode;
 }
 
 /**
- * Shared Login / Signup screen (approved Penpot "Auth — 02 Login",
- * "03 Signup", "04 States", "04b Keyboard-Up", "05 Motion Spec").
+ * Shared Login / Signup screen (approved mockup `auth-combined.html`, screens
+ * 2–4; motion from Penpot "Auth — 05 Motion Spec").
  *
- * Both forms' state lives in their hooks for the whole visit, so switching
- * tabs only cross-fades the sheet contents; the header, title area and sheet
+ * Both forms' state lives in their hooks for the whole visit. The links under
+ * the button ("Create an account" / "Already have an account? Log in") switch
+ * form in place, cross-fading the sheet contents; the title area and sheet
  * stay mounted. Entrance: title 0–220ms, then the sheet rises 36 → 0 over
  * 180–480ms, all on the UI thread and skipped under reduced motion.
  */
@@ -66,7 +68,8 @@ export function AuthFormScreen({ initialMode }: Props) {
   const [mode, setMode] = useState<AuthMode>(initialMode);
 
   const reduceMotion = useReducedMotion();
-  const keyboardVisible = useKeyboardVisible();
+  const { areaRef, scrollRef, buttonRef, overlap, onScroll, reveal, focusField } = useKeyboardReveal();
+  const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const short = height < SHORT_VIEWPORT;
 
@@ -96,7 +99,7 @@ export function AuthFormScreen({ initialMode }: Props) {
     opacity: sheetIn.value,
     transform: [{ translateY: authMotion.sheet.offset * (1 - sheetIn.value) }],
   }));
-  // Tab switch = local state only (no navigation, header/logo stay mounted).
+  // Form switch = local state only (no navigation, the title area stays mounted).
   // Keyed `entering` fades start at opacity 0 on mount, so the incoming
   // content can never flash at full opacity first; layout transitions glide
   // the CTA and sheet instead of snapping. All skipped under reduced motion.
@@ -112,138 +115,166 @@ export function AuthFormScreen({ initialMode }: Props) {
     setMode(next);
   }
 
-  const signupDone = mode === 'signup' && signup.succeeded;
   const cta =
     mode === 'login'
       ? { label: 'Log in', loadingLabel: 'Logging in…', loading: login.submitting, submit: login.handleSubmit }
       : { label: 'Create account', loadingLabel: 'Creating account…', loading: signup.submitting, submit: signup.handleSubmit };
 
-  function goBack() {
-    if (router.canGoBack()) router.back();
-    else router.replace('/welcome');
+
+  if (mode === 'signup' && signup.succeeded) {
+    return <AccountCreatedView username={normalizeUsername(signup.username)} />;
   }
 
-  const copy = mode === 'login' ? COPY.login : signup.succeeded ? COPY.signupDone : COPY.signup;
-  const compact = keyboardVisible;
+  const copy = mode === 'login' ? COPY.login : COPY.signup;
+  // The keyboard never changes this layout; the screen only scrolls.
+  // A minimum, not a fixed height: larger text or a narrow screen wraps the subtitle
+  // onto more lines, and the sheet must move down instead of covering it.
+  const titleBox = short ? 'pb-[20px] pt-[16px]' : 'min-h-[120px] pb-[24px] pt-[16px]';
 
   return (
-    <View className="flex-1 overflow-hidden bg-background">
-      <SoftGlow size={160} color={colors.accentSoft} className="-right-[57px] -top-[88px]" />
-      <SafeAreaView edges={['top', 'left', 'right']} className="flex-1">
-        <AuthHeader mode={mode} onModeChange={changeMode} onBack={goBack} />
+    <View className="flex-1 overflow-hidden bg-auth-brand" style={{ paddingTop: insets.top + 10 }}>
+      <FocusedStatusBar />
+      <AuthBackdrop />
 
-        <KeyboardAvoidingView
+      <View ref={areaRef} collapsable={false} className="flex-1">
+        <ScrollView
+          ref={scrollRef}
           className="flex-1"
-          behavior={Platform.OS === 'android' ? 'padding' : undefined}
+          contentContainerClassName="grow"
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+          onScroll={onScroll}
+          scrollEventThrottle={16}
+          onContentSizeChange={reveal}
+          bounces={false}
+          overScrollMode="never"
+          showsVerticalScrollIndicator={false}
         >
-          <ScrollView
-            className="flex-1"
-            contentContainerClassName="grow"
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-            automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
-            bounces={false}
-            showsVerticalScrollIndicator={false}
-          >
-            <View className="w-full max-w-[480px] grow self-center">
-              {/* Animated.View carries only animated styles; layout and colors
-                  live on the plain className Views inside (see AnimatedView.ts). */}
-              <Animated.View style={titleStyle}>
-                <Animated.View layout={layoutTransition}>
-                  <View className={`px-[24px] ${compact ? 'py-[16px]' : short ? 'pb-[24px] pt-[16px]' : 'py-[32px]'}`}>
-                    <Animated.View key={`heading-${copy.title}`} entering={headingFade}>
-                      <View className="gap-[8px]">
+          <View className="w-full max-w-[480px] grow self-center">
+            {/* Animated.View carries only animated styles; layout and colors
+                live on the plain className Views inside (see AnimatedView.ts). */}
+            <Animated.View style={titleStyle}>
+                <View className={`px-[24px] ${titleBox}`}>
+                  <Animated.View key={`heading-${copy.title}`} entering={headingFade}>
+                    <View className="flex-row items-center gap-[14px]">
+                      <View
+                        className="h-[60px] w-[60px] items-center justify-center rounded-[18px] bg-auth-surface"
+                        style={authShadows.tile}
+                      >
+                        <AppIconImage size={46} radius={11} />
+                      </View>
+                      <View className="flex-1">
                         <Text
                           accessibilityRole="header"
-                          className={`font-manrope-bold text-primary ${compact ? 'text-title-compact' : 'text-display'}`}
+                          className="font-manrope-bold text-[26px] leading-[30px] tracking-[-0.52px] text-on-brand"
                         >
                           {copy.title}
                         </Text>
-                        {compact ? null : (
-                          <Text className="font-manrope text-body-lg text-secondary">{copy.subtitle}</Text>
-                        )}
+                        <Text className="mt-[4px] font-manrope-medium text-[14px] leading-[19px] text-on-brand/90">
+                          {copy.subtitle}
+                        </Text>
                       </View>
-                    </Animated.View>
-                  </View>
-                </Animated.View>
-              </Animated.View>
+                    </View>
+                  </Animated.View>
+                </View>
+            </Animated.View>
 
-              <Animated.View style={[styles.grow, sheetStyle]}>
-                <Animated.View layout={layoutTransition} style={styles.grow}>
-                  <View className="grow rounded-t-sheet bg-surface" style={shadows.sheet}>
-                    <SafeAreaView edges={['bottom']} className="grow">
-                      <View className={`px-[24px] ${compact ? 'gap-[16px] py-[24px]' : 'gap-[32px] pb-[40px] pt-[32px]'}`}>
-                        <Animated.View
-                          key={`fields-${mode}${signupDone ? '-done' : ''}`}
-                          entering={fieldsFade}
-                          layout={layoutTransition}
-                        >
-                          {mode === 'login' ? (
-                            <LoginFields
-                              form={login}
-                              passwordRef={loginRefs.passwordRef}
-                              compact={compact}
-                              onForgotPassword={() => router.navigate('/forgot-password')}
-                            />
-                          ) : (
-                            <SignupFields
-                              form={signup}
-                              usernameRef={signupRefs.usernameRef}
-                              passwordRef={signupRefs.passwordRef}
-                              compact={compact}
-                            />
-                          )}
-                        </Animated.View>
+            <Animated.View style={[styles.grow, sheetStyle]}>
+                <View
+                  className={`grow rounded-t-[30px] bg-auth-surface px-[24px] ${
+                    mode === 'signup' ? 'pt-[22px]' : 'pt-[26px]'
+                  }`}
+                  style={[
+                    authShadows.sheet,
+                    // White all the way behind the keyboard, so no blue shows.
+                    { paddingBottom: overlap ? overlap + 24 : Math.max(40, insets.bottom + 6) },
+                  ]}
+                >
+                  <Animated.View key={`fields-${mode}`} entering={fieldsFade} layout={layoutTransition}>
+                    {mode === 'login' ? (
+                      <LoginFields
+                        form={login}
+                        passwordRef={loginRefs.passwordRef}
+                        onFieldFocus={focusField}
+                        onForgotPassword={() => router.navigate('/forgot-password')}
+                      />
+                    ) : (
+                      <SignupFields
+                        form={signup}
+                        usernameRef={signupRefs.usernameRef}
+                        passwordRef={signupRefs.passwordRef}
+                        onFieldFocus={focusField}
+                      />
+                    )}
+                  </Animated.View>
 
-                        {signupDone ? null : (
-                          // The CTA stays mounted across tabs and glides to its new
-                          // position (240ms) while the fields above cross-fade.
-                          <Animated.View layout={layoutTransition}>
-                            <AuthSubmitButton
-                              label={cta.label}
-                              loadingLabel={cta.loadingLabel}
-                              loading={cta.loading}
-                              onPress={() => void cta.submit()}
-                            />
-                          </Animated.View>
-                        )}
-                      </View>
-                    </SafeAreaView>
-                  </View>
-                </Animated.View>
-              </Animated.View>
-            </View>
-          </ScrollView>
-        </KeyboardAvoidingView>
-      </SafeAreaView>
+                  {/* The CTA stays mounted across tabs and glides to its new
+                      position (240ms) while the fields above cross-fade. */}
+                  <Animated.View layout={layoutTransition}>
+                    <View
+                      ref={buttonRef}
+                      collapsable={false}
+                      className={mode === 'signup' ? 'mt-[10px]' : 'mt-[22px]'}
+                    >
+                      <BlueSubmitButton
+                        label={cta.label}
+                        loadingLabel={cta.loadingLabel}
+                        loading={cta.loading}
+                        onPress={() => void cta.submit()}
+                      />
+                    </View>
+                  </Animated.View>
+
+                  <Animated.View layout={layoutTransition}>
+                    <Pressable
+                      onPress={() => changeMode(mode === 'login' ? 'signup' : 'login')}
+                      accessibilityRole="button"
+                      accessibilityLabel={mode === 'login' ? 'Create an account' : 'Log in to an existing account'}
+                      className="mt-[3px] min-h-[44px] items-center justify-center"
+                    >
+                      <Text className="text-center font-manrope-semibold text-[13.5px] leading-[18px] text-auth-text-muted">
+                        {mode === 'login' ? 'New to Fix-It? ' : 'Already have an account? '}
+                        <Text className="font-manrope-bold text-auth-brand">
+                          {mode === 'login' ? 'Create an account' : 'Log in'}
+                        </Text>
+                      </Text>
+                    </Pressable>
+                  </Animated.View>
+                </View>
+            </Animated.View>
+          </View>
+        </ScrollView>
+      </View>
     </View>
   );
 }
-
 function LoginFields({
   form,
   passwordRef,
-  compact,
+  onFieldFocus,
   onForgotPassword,
 }: {
   form: LoginForm;
+  onFieldFocus: (isLast: boolean) => void;
   passwordRef: LoginFormRefs['passwordRef'];
-  compact: boolean;
   onForgotPassword: () => void;
 }) {
   // Fields + inline error; the CTA lives in the parent so it can stay mounted.
   return (
-    <View className={compact ? 'gap-[16px]' : 'gap-[32px]'}>
-      <View className={compact ? 'gap-[16px]' : 'gap-[24px]'}>
-        <AuthFormField
+    <View>
+      <View className="gap-[16px]">
+        <BlueAuthField
+          onFocus={() => onFieldFocus(false)}
           label="Email or username"
           value={form.identifier}
           onChangeText={form.onIdentifierChange}
           error={form.errors.identifier}
           placeholder="Enter email or username"
-          icon="account-outline"
-          autoComplete="username"
-          textContentType="username"
+          icon="user"
+          // No autofill dropdown: it opens over the form above the keyboard.
+          autoComplete="off"
+          importantForAutofill="no"
+          textContentType="none"
           keyboardType="default"
           autoCapitalize="none"
           autoCorrect={false}
@@ -253,37 +284,38 @@ function LoginFields({
           onSubmitEditing={() => passwordRef.current?.focus()}
         />
 
-        <View className={compact ? 'gap-[0px]' : 'gap-[8px]'}>
-          <AuthPasswordField
-            ref={passwordRef}
-            label="Password"
-            value={form.password}
-            onChangeText={form.onPasswordChange}
-            error={form.errors.password}
-            placeholder="Enter password"
-            autoComplete="current-password"
-            textContentType="password"
-            returnKeyType="done"
-            editable={!form.submitting}
-            onSubmitEditing={() => void form.handleSubmit()}
-          />
-          <View className="items-end">
+        <BlueAuthPasswordField
+
+          onFocus={() => onFieldFocus(true)}
+          ref={passwordRef}
+          label="Password"
+          value={form.password}
+          onChangeText={form.onPasswordChange}
+          error={form.errors.password}
+          placeholder="Enter password"
+          autoComplete="current-password"
+          textContentType="password"
+          returnKeyType="done"
+          editable={!form.submitting}
+          onSubmitEditing={() => void form.handleSubmit()}
+          labelAccessory={
+            // 44dp target that keeps the mockup's 18dp label line.
             <Pressable
               onPress={onForgotPassword}
               accessibilityRole="button"
               accessibilityLabel="Forgot password"
               accessibilityHint="Opens password reset"
-              hitSlop={8}
+              hitSlop={{ left: 8, right: 8 }}
               style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-              className="min-h-[44px] justify-center"
+              className="-my-[13px] min-h-[44px] justify-center"
             >
-              <Text className="font-manrope-semibold text-body text-brand">Forgot password?</Text>
+              <Text className="font-manrope-bold text-[13px] leading-[18px] text-auth-brand">Forgot password?</Text>
             </Pressable>
-          </View>
-        </View>
+          }
+        />
       </View>
 
-      {form.formError ? <AuthNotice message={form.formError} /> : null}
+      {form.formError ? <BlueAuthBanner message={form.formError} /> : null}
     </View>
   );
 }
@@ -292,30 +324,30 @@ function SignupFields({
   form,
   usernameRef,
   passwordRef,
-  compact,
+  onFieldFocus,
 }: {
   form: SignupForm;
+  onFieldFocus: (isLast: boolean) => void;
   usernameRef: SignupFormRefs['usernameRef'];
   passwordRef: SignupFormRefs['passwordRef'];
-  compact: boolean;
 }) {
-  if (form.succeeded) {
-    return <AuthNotice message="Account created. Opening Fix-It…" tone="success" />;
-  }
-
   // Fields + inline error; the CTA lives in the parent so it can stay mounted.
   return (
-    <View className={compact ? 'gap-[16px]' : 'gap-[32px]'}>
-      <View className={compact ? 'gap-[16px]' : 'gap-[24px]'}>
-        <AuthFormField
+    <View>
+      <View className="gap-[16px]">
+        <BlueAuthField
+          onFocus={() => onFieldFocus(false)}
           label="Email"
           value={form.email}
           onChangeText={form.onEmailChange}
           error={form.errors.email}
+          valid={validateEmail(form.email) === null}
           placeholder="you@example.com"
-          icon="email-outline"
-          autoComplete="email"
-          textContentType="emailAddress"
+          icon="mail"
+          // No autofill dropdown: it opens over the form above the keyboard.
+          autoComplete="off"
+          importantForAutofill="no"
+          textContentType="none"
           keyboardType="email-address"
           autoCapitalize="none"
           autoCorrect={false}
@@ -325,16 +357,20 @@ function SignupFields({
           onSubmitEditing={() => usernameRef.current?.focus()}
         />
 
-        <AuthFormField
+        <BlueAuthField
+
+          onFocus={() => onFieldFocus(false)}
           ref={usernameRef}
           label="Username"
           value={form.username}
           onChangeText={form.onUsernameChange}
           error={form.errors.username}
+          valid={validateUsername(form.username) === null}
           placeholder="yourname"
-          icon="account-outline"
-          autoComplete="username"
-          textContentType="username"
+          icon="user"
+          autoComplete="off"
+          importantForAutofill="no"
+          textContentType="none"
           autoCapitalize="none"
           autoCorrect={false}
           returnKeyType="next"
@@ -343,22 +379,26 @@ function SignupFields({
           onSubmitEditing={() => passwordRef.current?.focus()}
         />
 
-        <AuthPasswordField
-          ref={passwordRef}
-          label="Password"
-          value={form.password}
-          onChangeText={form.onPasswordChange}
-          error={form.errors.password}
-          placeholder="At least 8 characters"
-          autoComplete="new-password"
-          textContentType="newPassword"
-          returnKeyType="done"
-          editable={!form.submitting}
-          onSubmitEditing={() => void form.handleSubmit()}
-        />
+        <View>
+          <BlueAuthPasswordField
+            onFocus={() => onFieldFocus(true)}
+            ref={passwordRef}
+            label="Password"
+            value={form.password}
+            onChangeText={form.onPasswordChange}
+            error={form.errors.password}
+            placeholder="At least 8 characters"
+            autoComplete="new-password"
+            textContentType="newPassword"
+            returnKeyType="done"
+            editable={!form.submitting}
+            onSubmitEditing={() => void form.handleSubmit()}
+          />
+          <PasswordStrengthMeter password={form.password} />
+        </View>
       </View>
 
-      {form.formError ? <AuthNotice message={form.formError} /> : null}
+      {form.formError ? <BlueAuthBanner message={form.formError} /> : null}
     </View>
   );
 }

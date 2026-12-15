@@ -1,0 +1,75 @@
+import Svg, { Circle, Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
+import { applianceArtColors as art } from '@/constants/theme';
+
+export type ApplianceArtKind = 'washer' | 'fridge' | 'kettle';
+
+/** The mockup's 120-unit appliance pictures (`#a-washer`, `#a-fridge`, `#a-kettle`). */
+export function ApplianceArt({ kind, size }: { kind: ApplianceArtKind; size: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 120 120">
+      <Defs>
+        <LinearGradient id="artBody" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor={art.body[0]} />
+          <Stop offset="1" stopColor={art.body[1]} />
+        </LinearGradient>
+        <LinearGradient id="artSteel" x1="0" y1="0" x2="1" y2="1">
+          <Stop offset="0" stopColor={art.steel[0]} />
+          <Stop offset="1" stopColor={art.steel[1]} />
+        </LinearGradient>
+        <RadialGradient id="artGlass" cx="0.38" cy="0.32" r="0.8">
+          <Stop offset="0" stopColor={art.glass[0]} />
+          <Stop offset="0.45" stopColor={art.glass[1]} />
+          <Stop offset="1" stopColor={art.glass[2]} />
+        </RadialGradient>
+        <LinearGradient id="artScreen" x1="0" y1="0" x2="1" y2="1">
+          <Stop offset="0" stopColor={art.screen[0]} />
+          <Stop offset="0.55" stopColor={art.screen[1]} />
+          <Stop offset="1" stopColor={art.screen[2]} />
+        </LinearGradient>
+      </Defs>
+
+      {kind === 'washer' ? (
+        <>
+          <Rect x={22} y={12} width={76} height={98} rx={12} fill="url(#artBody)" stroke={art.outline} strokeWidth={2} />
+          <Path d="M22 32h76" stroke={art.outline} strokeWidth={2} />
+          <Circle cx={35} cy={22} r={4} fill={art.outline} />
+          <Circle cx={46} cy={22} r={2.5} fill={art.outline} />
+          <Rect x={58} y={18} width={22} height={8} rx={3} fill={art.screen[1]} />
+          <Circle cx={88} cy={22} r={4.5} fill={art.white} stroke={art.outlineStrong} strokeWidth={2} />
+          <Circle cx={60} cy={70} r={29} fill={art.drum} stroke={art.outlineStrong} strokeWidth={3} />
+          <Circle cx={60} cy={70} r={22} fill="url(#artGlass)" />
+          <Path d="M38 73c7-5 15 5 22 0s15-5 22 0a22 22 0 0 1-44 0z" fill={art.water} opacity={0.55} />
+          <Path d="M47 59a16 16 0 0 1 12-5" stroke={art.white} strokeWidth={3} strokeLinecap="round" fill="none" opacity={0.75} />
+          <Rect x={28} y={108} width={12} height={4} rx={2} fill={art.foot} />
+          <Rect x={80} y={108} width={12} height={4} rx={2} fill={art.foot} />
+        </>
+      ) : null}
+
+      {kind === 'fridge' ? (
+        <>
+          <Rect x={32} y={6} width={56} height={106} rx={10} fill="url(#artSteel)" stroke={art.outlineStrong} strokeWidth={2} />
+          <Path d="M32 44h56" stroke={art.outlineStrong} strokeWidth={2} />
+          <Rect x={39} y={18} width={4} height={18} rx={2} fill={art.handle} />
+          <Rect x={39} y={54} width={4} height={32} rx={2} fill={art.handle} />
+          <Rect x={62} y={16} width={18} height={11} rx={3} fill="url(#artScreen)" />
+          <Path d="M78 52v50" stroke={art.white} strokeWidth={3} strokeLinecap="round" opacity={0.7} />
+          <Rect x={38} y={110} width={10} height={4} rx={2} fill={art.foot} />
+          <Rect x={72} y={110} width={10} height={4} rx={2} fill={art.foot} />
+        </>
+      ) : null}
+
+      {kind === 'kettle' ? (
+        <>
+          <Path d="M20 40c-4-5 4-8 0-14M30 34c-4-5 4-8 0-14" stroke={art.foot} strokeWidth={3} fill="none" strokeLinecap="round" opacity={0.6} />
+          <Path d="M86 56c14 0 18 8 18 18s-4 18-14 22" fill="none" stroke={art.handle} strokeWidth={7} strokeLinecap="round" />
+          <Path d="M30 58 14 50l4 14 12 6z" fill="url(#artSteel)" stroke={art.outlineStrong} strokeWidth={2} strokeLinejoin="round" />
+          <Path d="M34 48h52l8 52a8 8 0 0 1-8 9H34a8 8 0 0 1-8-9z" fill="url(#artBody)" stroke={art.outline} strokeWidth={2} />
+          <Path d="M38 48c2-12 10-18 22-18s20 6 22 18z" fill="url(#artSteel)" stroke={art.outlineStrong} strokeWidth={2} />
+          <Rect x={54} y={22} width={12} height={9} rx={4} fill={art.handle} />
+          <Rect x={44} y={62} width={8} height={34} rx={4} fill="url(#artGlass)" />
+          <Rect x={26} y={106} width={68} height={7} rx={3.5} fill={art.base} />
+        </>
+      ) : null}
+    </Svg>
+  );
+}

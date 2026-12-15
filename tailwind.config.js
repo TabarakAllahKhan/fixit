@@ -37,6 +37,26 @@ module.exports = {
         'warning-soft': '#FBF1DD',
         error: '#D85C52',
         'error-soft': '#FDF0EF',
+        // Blue auth screens (theme.ts `authColors`), approved mockup 2026-12-15.
+        auth: {
+          brand: '#0B5CF0',
+          'brand-pressed': '#0848C4',
+          'brand-deep': '#0638B5',
+          'brand-soft': '#EAF1FF',
+          accent: '#3FB8FF',
+          online: '#5CF2A0',
+          surface: '#FFFFFF',
+          background: '#F2F5FB',
+          border: '#E1E7F2',
+          text: '#0B1B3F',
+          'text-secondary': '#45536F',
+          'text-muted': '#5E6B88',
+          success: '#0E7A3E',
+          'success-soft': '#E3F6EA',
+          warning: '#9A5806',
+          error: '#C42A1E',
+          'error-soft': '#FDE8E6',
+        },
       },
       // Text roles (theme.ts colors.textPrimary / textSecondary / textMuted / textOnBrand).
       textColor: {
@@ -79,6 +99,12 @@ module.exports = {
         pill: '999px',
       },
       boxShadow: {
+        // Blue auth elevations (theme.ts `authShadows`).
+        'auth-cta': '0px 12px 28px 0px rgba(11, 92, 240, 0.35)',
+        'auth-action-bar': '0px 16px 36px 0px rgba(3, 20, 80, 0.3)',
+        'auth-sheet': '0px -18px 40px 0px rgba(3, 20, 80, 0.18)',
+        'auth-tile': '0px 10px 22px 0px rgba(3, 20, 80, 0.3)',
+        'auth-card': '0px 24px 50px 0px rgba(0, 10, 40, 0.45)',
         sheet: '0px -8px 32px 0px rgba(25, 39, 34, 0.05)',
         cta: '0px 8px 16px 0px rgba(23, 107, 91, 0.18)',
         'action-bar': '0px 12px 32px 0px rgba(25, 39, 34, 0.08)',
