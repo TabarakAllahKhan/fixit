@@ -5,23 +5,29 @@ interface Props {
   label: string;
   loadingLabel: string;
   loading?: boolean;
+  /** Greyed out and inert (the mockup's `.submit.off`: no shadow, pale fill). */
+  disabled?: boolean;
   onPress: () => void;
 }
 
 /** CTA of the blue auth sheet (`.au-sheet .submit`): 56dp, 18 radius. */
-export function BlueSubmitButton({ label, loadingLabel, loading = false, onPress }: Props) {
+export function BlueSubmitButton({ label, loadingLabel, loading = false, disabled = false, onPress }: Props) {
+  const off = disabled && !loading;
+
   return (
-    <View className="rounded-[18px]" style={authShadows.cta}>
+    <View className="rounded-[18px]" style={off ? undefined : authShadows.cta}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={loading ? loadingLabel : label}
-        accessibilityState={{ disabled: loading, busy: loading }}
-        disabled={loading}
+        accessibilityState={{ disabled: loading || disabled, busy: loading }}
+        disabled={loading || disabled}
         onPress={onPress}
-        android_ripple={{ color: authColors.brandPressed }}
-        className="h-[56px] w-full flex-row items-center justify-center gap-[8px] overflow-hidden rounded-[18px] bg-auth-brand px-[20px]"
+        android_ripple={off ? undefined : { color: authColors.brandPressed }}
+        className={`h-[56px] w-full flex-row items-center justify-center gap-[8px] overflow-hidden rounded-[18px] px-[20px] ${
+          off ? 'bg-auth-brand-off' : 'bg-auth-brand'
+        }`}
         style={({ pressed }) =>
-          pressed && !loading ? { backgroundColor: authColors.brandPressed, transform: [{ scale: 0.985 }] } : undefined
+          pressed && !loading && !off ? { backgroundColor: authColors.brandPressed, transform: [{ scale: 0.985 }] } : undefined
         }
       >
         {loading ? <ActivityIndicator color={authColors.onBrand} size="small" /> : null}

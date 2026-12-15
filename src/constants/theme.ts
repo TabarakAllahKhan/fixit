@@ -350,6 +350,10 @@ export const authColors = {
   brandPressed: '#0848C4',
   brandDeep: '#0638B5',
   brandSoft: '#EAF1FF',
+  /** Badge behind the "Password reset" check (`resetDone`). */
+  brandTint: '#E5EEFF',
+  /** Fill of a disabled CTA (`.submit.off`). */
+  brandOff: '#C9D6F0',
   brandLight: '#1D74FF',
   accent: '#3FB8FF',
   online: '#5CF2A0',
@@ -418,6 +422,10 @@ export const authBlueMotion = {
   check: { duration: 870 },
   progress: { duration: 900 },
   meter: { duration: 280 },
+  /** Forgot password tile icons (`lock`, `mail`, `key`): frames at 60 fps, looping while the step is open (still under reduced motion). */
+  tile: { lock: { frames: 150 }, mail: { frames: 120 }, key: { frames: 140 } },
+  /** `resetDone` (30 fps): dots gather f6–30, badge springs f28, check draws f36–56, 70 frames in all. */
+  resetDone: { duration: 2334, gatherStart: 6, gatherEnd: 30, badgeAt: 28, drawStart: 36, drawEnd: 56, frames: 70 },
   /** Welcome acts as the splash screen, then opens Log in. */
   splash: { duration: 2200 },
 } as const;

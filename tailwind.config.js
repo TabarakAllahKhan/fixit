@@ -43,6 +43,8 @@ module.exports = {
           'brand-pressed': '#0848C4',
           'brand-deep': '#0638B5',
           'brand-soft': '#EAF1FF',
+          'brand-tint': '#E5EEFF',
+          'brand-off': '#C9D6F0',
           accent: '#3FB8FF',
           online: '#5CF2A0',
           surface: '#FFFFFF',

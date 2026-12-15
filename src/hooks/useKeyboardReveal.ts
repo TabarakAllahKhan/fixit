@@ -90,5 +90,17 @@ export function useKeyboardReveal() {
     [reveal],
   );
 
-  return { areaRef, scrollRef, buttonRef, overlap, onScroll, reveal, focusField };
+  /**
+   * Back to the top with no keyboard padding. For screens whose focused field
+   * unmounts (a step change): the keyboard-hide event may then never arrive,
+   * which would leave the sheet scrolled past its content.
+   */
+  const reset = useCallback(() => {
+    keyboardTop.current = null;
+    scrollY.current = 0;
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+    setOverlap(0);
+  }, []);
+
+  return { areaRef, scrollRef, buttonRef, overlap, onScroll, reveal, focusField, reset };
 }

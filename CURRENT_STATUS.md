@@ -18,6 +18,13 @@ at the start of every session. Contracts, technical history and lessons are in `
   button are gone; Sign up has "Already have an account? Log in". Implemented on the user's instruction before approval.
   Keyboard jerk and blue flash (user-reported 2026-12-15) fixed: Log in / Sign up layout no longer changes with the
   keyboard (`useKeyboardReveal` only scrolls). Also: the submit button stays above the keyboard on the password field, and autofill is off on the email / username fields (not on passwords). **Keyboard behaviour not yet confirmed on a device.**
+- **Blue Forgot Password: implemented, uncommitted (2026-12-15)** from the approved mockup `mockups/home-blue/forgot.html`
+  (5 screens; the user's chat request to build it counted as the go-ahead, no Penpot board). Only JSX and styling changed;
+  `useForgotPasswordForm`, `password-reset.ts`, `auth-api.ts` and the backend are untouched. New: `ForgotTileIcon`
+  (lock / mail / key loops), `ResetDoneView`, `AuthConfetti` (moved out of `AccountCreatedView`), restyled `ResetCodeInput`,
+  `BlueSubmitButton` `disabled`, tokens `brandTint` / `brandOff`. Checks: tsc, lint, 199/199 frontend tests, backend
+  2,732/2,732 (DB-free), backend typecheck. **Not viewed on web, Android or iOS.** The tile loops and caret blink still need
+  loop approval under CLAUDE.md §4.
 - **Sticker OCR (Tesseract): frozen.** `4c51619` is committed, deployed and measured on Render (2026-12-11): 3 / 9
   correct (2 are unreadable images), 1 partial, 5 not found, 0 wrong, avg 13.17 s; identical results to `927e0c2`.
 - **Groq Vision sticker OCR: committed, pushed, deployed on Render (`70df4d1`) and tested by the user on a physical
