@@ -16,7 +16,15 @@ export function AuthBackdrop({
   glowAt = 0.38,
   midStop = 0.42,
   fadeAt = 0.8,
+  glowX = 0.5,
+  glowRadius = [294, 224],
+  glowOpacity = 0.55,
 }: {
+  /** Horizontal centre of the glow, as a fraction of the width (Notifications: 0.85). */
+  glowX?: number;
+  /** Horizontal and vertical radius of the glow in dp. */
+  glowRadius?: readonly [number, number];
+  glowOpacity?: number;
   /** Height of the sky glow, as a fraction of the backdrop (Home: 0.62). */
   glowAt?: number;
   /** Where the middle gradient stop sits (Home: 0.4). */
@@ -64,12 +72,12 @@ export function AuthBackdrop({
               <Stop offset="1" stopColor={authColors.brandDeep} />
             </LinearGradient>
             <RadialGradient id="authGlow">
-              <Stop offset="0" stopColor={authColors.accent} stopOpacity={0.55} />
+              <Stop offset="0" stopColor={authColors.accent} stopOpacity={glowOpacity} />
               <Stop offset="1" stopColor={authColors.accent} stopOpacity={0} />
             </RadialGradient>
           </Defs>
           <Rect width={width} height={height} fill="url(#authSky)" />
-          <Ellipse cx={width / 2} cy={height * glowAt} rx={420 * 0.7} ry={320 * 0.7} fill="url(#authGlow)" />
+          <Ellipse cx={width * glowX} cy={height * glowAt} rx={glowRadius[0]} ry={glowRadius[1]} fill="url(#authGlow)" />
           {dotRows(width, height, fadeAt).map((row) => (
             <Path key={row.y} d={row.d} fill={authColors.onBrand} fillOpacity={row.opacity} />
           ))}

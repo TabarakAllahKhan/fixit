@@ -18,9 +18,12 @@ export type ResetPending = 'send' | 'resend' | 'verify' | 'reset';
 /**
  * Forgot password flow state. Email, code and passwords live only here, in
  * memory: never in route params, storage or logs. Nothing is sent without an
- * explicit action, and nothing signs the user in.
+ * explicit action. After a successful reset, `signIn` (when given) logs the
+ * user in with the new password so they land on Home, not on Login.
  */
-export function useForgotPasswordForm() {
+export function useForgotPasswordForm(
+  signIn?: (input: { email: string; password: string }) => Promise<unknown>,
+) {
   const [step, setStep] = useState<ResetStep>('email');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -178,13 +181,33 @@ export function useForgotPasswordForm() {
     setConfirmationError(nextConfirmationError);
     if (nextPasswordError || nextConfirmationError) return;
 
-    await run('reset', () => resetPassword(normalizeEmail(email), code, password), () => {
-      verifiedCodeRef.current = null;
-      setCode('');
-      setPassword('');
-      setConfirmation('');
-      setStep('done');
-    });
+    const address = normalizeEmail(email);
+    const newPassword = password;
+    let signedIn = false;
+    await run(
+      'reset',
+      async () => {
+        await resetPassword(address, code, newPassword);
+        // The reset itself returns no tokens, so log in with the new password.
+        // If that fails the password is still changed: fall back to the Done step.
+        if (signIn) {
+          try {
+            await signIn({ email: address, password: newPassword });
+            signedIn = true;
+          } catch {
+            signedIn = false;
+          }
+        }
+      },
+      () => {
+        verifiedCodeRef.current = null;
+        setCode('');
+        setPassword('');
+        setConfirmation('');
+        // Once signed in, the protected routes take the user to Home.
+        if (!signedIn) setStep('done');
+      },
+    );
   }
 
   /**

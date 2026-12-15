@@ -6,7 +6,7 @@ import type { Appliance } from '@/types/home';
  * one), so the glyph is a best guess from the words the user typed. Anything
  * unrecognised falls back to the plug.
  */
-export type ApplianceIconKind = 'washer' | 'dishwasher' | 'kettle' | 'fridge' | 'plug';
+export type ApplianceIconKind = 'washer' | 'dishwasher' | 'kettle' | 'fridge' | 'ac' | 'micro' | 'tv' | 'plug';
 
 export function getApplianceIconKind(
   appliance: Pick<Appliance, 'brand' | 'modelNumber' | 'nickname'>,
@@ -21,6 +21,9 @@ export function getApplianceIconKind(
   if (/\b(washer|washing|laundry)\b/.test(text)) return 'washer';
   if (/\bkettle\b/.test(text)) return 'kettle';
   if (/\b(fridge|refrigerator|freezer)\b/.test(text)) return 'fridge';
+  if (/\b(ac|a\/c|air[\s-]*con(ditioner|ditioning)?|split\s*unit|hvac)\b/.test(text)) return 'ac';
+  if (/\b(microwave|micro\s*wave)\b/.test(text)) return 'micro';
+  if (/\b(tv|television|smart\s*tv|led\s*tv|oled|qled)\b/.test(text)) return 'tv';
   return 'plug';
 }
 

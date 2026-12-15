@@ -25,6 +25,14 @@ describe('getApplianceIconKind', () => {
     expect(getApplianceIconKind({ ...base, nickname: 'Dish washer' })).toBe('dishwasher');
   });
 
+  it('recognises air conditioners, microwaves and TVs', () => {
+    expect(getApplianceIconKind({ ...base, nickname: 'Bedroom AC' })).toBe('ac');
+    expect(getApplianceIconKind({ ...base, nickname: 'Split air conditioner' })).toBe('ac');
+    expect(getApplianceIconKind({ ...base, nickname: 'Microwave' })).toBe('micro');
+    expect(getApplianceIconKind({ ...base, nickname: 'Living room TV' })).toBe('tv');
+    expect(getApplianceIconKind({ ...base, nickname: 'Samsung television' })).toBe('tv');
+  });
+
   it('falls back to the plug when nothing matches', () => {
     expect(getApplianceIconKind(base)).toBe('plug');
     expect(getApplianceIconKind({ ...base, brand: 'Bosch', modelNumber: 'SMS46' })).toBe('plug');

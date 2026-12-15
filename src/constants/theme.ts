@@ -434,6 +434,42 @@ export const homeBlueMotion = {
   promiseCheck: { duration: 870 },
 } as const;
 
+/**
+ * Notifications screen (approved mockup `mockups/home-blue/notifications-screen.html`,
+ * 2026-12-15). Colours reuse `authColors`; these are the extras, mirrored in
+ * tailwind.config.js as `notify-*`.
+ */
+export const notificationColors = {
+  /** Technician-required card. */
+  techBackground: '#FFF8F7',
+  techBorder: '#F6C9C4',
+  /** Card that was already read. */
+  readBackground: '#FBFCFE',
+  /** Appliance picture tile gradient (160deg). */
+  tileFrom: '#F4F8FF',
+  tileTo: '#DBE8FF',
+  /** Frosted buttons on the blue header (`.gl`). */
+  glass: 'rgba(255, 255, 255, 0.16)',
+  glassBorder: 'rgba(255, 255, 255, 0.25)',
+  /** Home bell count badge. */
+  badge: '#C42A1E',
+} as const;
+
+export const notificationShadows = {
+  actLive: { boxShadow: '0px 6px 14px 0px rgba(11, 92, 240, 0.25)' },
+  actTech: { boxShadow: '0px 6px 14px 0px rgba(196, 42, 30, 0.22)' },
+} as const;
+
+/**
+ * Notifications motion. The bell swings once while the screen opens (the
+ * mockup's `bellSolid`, 60 fps frames) and the red dot pops in after it; nothing
+ * loops, and reduced motion shows the final frame.
+ */
+export const notificationMotion = {
+  swing: { frames: [8, 10, 10, 10, 8], degrees: [16, -14, 10, -6, 0], frameMs: 1000 / 60 },
+  dot: { startFrame: 40, peakFrame: 52, endFrame: 62, peakScale: 1.25 },
+} as const;
+
 /** Gradient stops of the appliance pictures around the Welcome dial (SVG only). */
 export const applianceArtColors = {
   body: ['#FFFFFF', '#DCE5F3'],
@@ -447,8 +483,15 @@ export const applianceArtColors = {
   foot: '#9AA8C0',
   handle: '#7F8EA9',
   base: '#13213F',
-  /** Water drop on the dishwasher. */
+  /** Water drop on the dishwasher; also the AC airflow. */
   drop: '#6FC3FF',
+  /** Microwave door glass. */
+  dark: ['#22355E', '#0A1430'],
+  /** AC vent slot, label chip, power light; microwave keypad dots. */
+  vent: '#D2DCEB',
+  chip: '#E3EAF5',
+  power: '#12A150',
+  keypad: '#A9B6CC',
   white: '#FFFFFF',
 } as const;
 

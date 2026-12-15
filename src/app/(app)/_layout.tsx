@@ -18,7 +18,9 @@ export default function AppLayout() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         {/* Draws its own app bar (Penpot "Profile — 02"). */}
         <Stack.Screen name="change-password" options={{ headerShown: false }} />
-        <Stack.Screen name="scan" options={{ title: 'Scan sticker' }} />
+        {/* Draws its own blue header (mockup "notifications-screen"). */}
+        <Stack.Screen name="notifications" options={{ headerShown: false }} />
+        <Stack.Screen name="scan"options={{ title: 'Scan sticker' }} />
         <Stack.Screen name="appliances/new" options={{ title: 'New appliance' }} />
         {/* Appliance Details and per-appliance history draw their own app bar (Penpot "Appliance"). */}
         <Stack.Screen name="appliances/[id]/index" options={{ headerShown: false }} />

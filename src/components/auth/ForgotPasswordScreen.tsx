@@ -33,7 +33,8 @@ import { PasswordStrengthMeter } from '@/components/auth/PasswordStrengthMeter';
 import { ResetCodeInput } from '@/components/auth/ResetCodeInput';
 import { ResetDoneView } from '@/components/auth/ResetDoneView';
 import { authColors, authMotion, authShadows } from '@/constants/theme';
-import { useForgotPasswordForm, type ForgotPasswordForm } from '@/hooks/useForgotPasswordForm';
+import { useAuth } from '@/context/AuthContext';
+import { useForgotPasswordForm,type ForgotPasswordForm } from '@/hooks/useForgotPasswordForm';
 import { useKeyboardReveal } from '@/hooks/useKeyboardReveal';
 import { INVALID_CODE_MESSAGE, formatCountdown, type ResetStep } from '@/lib/password-reset';
 
@@ -83,7 +84,8 @@ type Reveal = ReturnType<typeof useKeyboardReveal>;
  */
 export function ForgotPasswordScreen() {
   const router = useRouter();
-  const form = useForgotPasswordForm();
+  const { signIn } = useAuth();
+  const form = useForgotPasswordForm(signIn);
   const { step, goBack } = form;
 
   const reduceMotion = useReducedMotion();

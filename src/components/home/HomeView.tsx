@@ -18,20 +18,42 @@ interface Props {
   loading: boolean;
   error: string | null;
   breath: SharedValue<number>;
+  /** Unread notifications for the bell. */
+  unreadCount: number;
   onDiagnose: () => void;
+  onOpenNotifications: () => void;
   onResume: (id: string) => void;
   onRetry: () => void;
 }
 
 /** The blue Home layout (approved mockup `home-combined.html`); data and handlers come from the route. */
-export function HomeView({ greeting, stats, session, artKind, loading, error, breath, onDiagnose, onResume, onRetry }: Props) {
+export function HomeView({
+  greeting,
+  stats,
+  session,
+  artKind,
+  loading,
+  error,
+  breath,
+  unreadCount,
+  onDiagnose,
+  onOpenNotifications,
+  onResume,
+  onRetry,
+}: Props) {
   const insets = useSafeAreaInsets();
 
   return (
     <View className="flex-1 bg-auth-background">
       <FocusedStatusBar />
       <ScrollView bounces={false} overScrollMode="never" showsVerticalScrollIndicator={false}>
-        <HomeTop topInset={insets.top + 9} greeting={greeting} onDiagnose={onDiagnose} />
+        <HomeTop
+          topInset={insets.top + 9}
+          greeting={greeting}
+          unreadCount={unreadCount}
+          onDiagnose={onDiagnose}
+          onOpenNotifications={onOpenNotifications}
+        />
         <View className="-mt-[32px] rounded-t-[32px] bg-auth-background p-[24px]">
           <HomeStatsRow stats={stats} />
           <HomeActiveCard

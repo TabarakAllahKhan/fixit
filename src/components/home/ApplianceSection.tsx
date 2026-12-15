@@ -31,6 +31,9 @@ const ICON_NAMES = {
   dishwasher: 'dishwasher',
   kettle: 'kettle-outline',
   fridge: 'fridge-outline',
+  ac: 'air-conditioner',
+  micro: 'microwave',
+  tv: 'television',
   plug: 'power-plug-outline',
 } as const satisfies Record<ApplianceIconKind, string>;
 

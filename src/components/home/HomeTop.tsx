@@ -1,10 +1,12 @@
-import { StyleSheet, Text, View } from 'react-native';
-import Svg, { Line, Path } from 'react-native-svg';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Svg, { Line } from 'react-native-svg';
 import { AppIconImage } from '@/components/auth/AppIconImage';
 import { AuthBackdrop } from '@/components/auth/AuthBackdrop';
 import { Radar } from '@/components/auth/WelcomeHero';
 import { Entrance, PressableScale } from '@/components/home/motion';
+import { BellSolid } from '@/components/notifications/BellSolid';
 import { authColors, homeBlueColors, homeBlueMotion, homeBlueShadows, authShadows } from '@/constants/theme';
+import { formatBadgeCount } from '@/lib/notifications';
 
 const DIAL = 280;
 /** Eight tick marks around the dial (mockup `.ticks`). */
@@ -23,7 +25,10 @@ interface Props {
   /** Space for the status bar and notch. */
   topInset: number;
   greeting: string;
+  /** Unread notifications; the bell shows this number when above zero. */
+  unreadCount: number;
   onDiagnose: () => void;
+  onOpenNotifications: () => void;
 }
 
 /**
@@ -31,7 +36,7 @@ interface Props {
  * greeting and the diagnose dial. The dial opens the scan screen, which also
  * offers manual entry.
  */
-export function HomeTop({ topInset, greeting, onDiagnose }: Props) {
+export function HomeTop({ topInset, greeting, unreadCount, onDiagnose, onOpenNotifications }: Props) {
   return (
     <View className="overflow-hidden px-[24px] pb-[64px]" style={{ paddingTop: topInset }}>
       <AuthBackdrop glowAt={0.62} midStop={0.4} fadeAt={0.85} />
@@ -45,13 +50,29 @@ export function HomeTop({ topInset, greeting, onDiagnose }: Props) {
             <AppIconImage size={36} radius={7} />
           </View>
           <Text className="flex-1 font-manrope-bold text-[20px] leading-[27px] tracking-[-0.4px] text-on-brand">Fixit</Text>
-          <View
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              unreadCount > 0
+                ? `Notifications, ${unreadCount} new`
+                : 'Notifications'
+            }
+            onPress={onOpenNotifications}
             className="h-[44px] w-[44px] items-center justify-center"
+            style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
           >
-            <BellSolid />
-          </View>
+            <BellSolid size={26} />
+            {unreadCount > 0 ? (
+              // The mockup's `.count-badge`: an 18dp red pill with a 2dp ring in the header blue.
+              <View className="absolute right-[0px] top-[2px] min-w-[22px] items-center justify-center rounded-full bg-auth-brand p-[2px]">
+                <View className="h-[18px] min-w-[18px] items-center justify-center rounded-full bg-notify-badge px-[5px]">
+                  <Text className="font-manrope-bold text-[10.5px] leading-[14px] text-on-brand">
+                    {formatBadgeCount(unreadCount)}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
+          </Pressable>
         </View>
       </Entrance>
 
@@ -102,18 +123,5 @@ export function HomeTop({ topInset, greeting, onDiagnose }: Props) {
         </View>
       </Entrance>
     </View>
-  );
-}
-
-/** The mockup's solid white bell (`#i-bell-solid`), 26dp. */
-function BellSolid() {
-  return (
-    <Svg width={26} height={26} viewBox="0 0 24 24">
-      <Path
-        fill={authColors.onBrand}
-        d="M12 2.6a1.5 1.5 0 0 1 1.5 1.5v.5a5.6 5.6 0 0 1 4.1 5.4v3.6l1.8 2.7a1 1 0 0 1-.8 1.6H5.4a1 1 0 0 1-.8-1.6l1.8-2.7V10a5.6 5.6 0 0 1 4.1-5.4v-.5A1.5 1.5 0 0 1 12 2.6Z"
-      />
-      <Path fill={authColors.onBrand} d="M9.3 19.4h5.4a2.7 2.7 0 0 1-5.4 0Z" />
-    </Svg>
   );
 }

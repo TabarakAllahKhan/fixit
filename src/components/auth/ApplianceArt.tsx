@@ -1,9 +1,9 @@
 import Svg, { Circle, Defs, LinearGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { applianceArtColors as art } from '@/constants/theme';
 
-export type ApplianceArtKind = 'washer' | 'fridge' | 'kettle' | 'dishwasher' | 'plug';
+export type ApplianceArtKind = 'washer' | 'fridge' | 'kettle' | 'dishwasher' | 'ac' | 'micro' | 'tv' | 'plug';
 
-/** The mockup's 120-unit appliance pictures (`#a-washer`, `#a-fridge`, `#a-kettle`, `#a-dishwasher`, `#a-plug`). */
+/** The mockup's 120-unit appliance pictures (`#a-washer`, `#a-fridge`, `#a-kettle`, `#a-dishwasher`, `#a-ac`, `#a-micro`, `#a-tv`, `#a-plug`). */
 export function ApplianceArt({ kind, size }: { kind: ApplianceArtKind; size: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 120 120">
@@ -21,6 +21,10 @@ export function ApplianceArt({ kind, size }: { kind: ApplianceArtKind; size: num
           <Stop offset="0.45" stopColor={art.glass[1]} />
           <Stop offset="1" stopColor={art.glass[2]} />
         </RadialGradient>
+        <LinearGradient id="artDark" x1="0" y1="0" x2="1" y2="1">
+          <Stop offset="0" stopColor={art.dark[0]} />
+          <Stop offset="1" stopColor={art.dark[1]} />
+        </LinearGradient>
         <LinearGradient id="artScreen" x1="0" y1="0" x2="1" y2="1">
           <Stop offset="0" stopColor={art.screen[0]} />
           <Stop offset="0.55" stopColor={art.screen[1]} />
@@ -69,6 +73,54 @@ export function ApplianceArt({ kind, size }: { kind: ApplianceArtKind; size: num
           <Path d="M60 74c-5 7-7 10-7 13a7 7 0 0 0 14 0c0-3-2-6-7-13z" fill={art.drop} />
           <Rect x={26} y={108} width={10} height={4} rx={2} fill={art.foot} />
           <Rect x={84} y={108} width={10} height={4} rx={2} fill={art.foot} />
+        </>
+      ) : null}
+
+      {kind === 'ac' ? (
+        <>
+          <Rect x={8} y={30} width={104} height={40} rx={12} fill="url(#artBody)" stroke={art.outline} strokeWidth={2} />
+          <Path d="M14 56h92" stroke={art.outline} strokeWidth={2} />
+          <Rect x={18} y={60} width={84} height={5} rx={2.5} fill={art.vent} />
+          <Circle cx={98} cy={42} r={2.6} fill={art.power} />
+          <Rect x={18} y={39} width={24} height={5} rx={2.5} fill={art.chip} />
+          <Path
+            d="M30 80c7 5 7 12 0 18M60 80c7 5 7 12 0 18M90 80c7 5 7 12 0 18"
+            stroke={art.drop}
+            strokeWidth={3.5}
+            fill="none"
+            strokeLinecap="round"
+          />
+        </>
+      ) : null}
+
+      {kind === 'micro' ? (
+        <>
+          <Rect x={8} y={28} width={104} height={66} rx={10} fill="url(#artBody)" stroke={art.outline} strokeWidth={2} />
+          <Rect x={16} y={36} width={66} height={50} rx={6} fill="url(#artDark)" />
+          <Path d="M24 42h18L30 80h-8z" fill={art.white} opacity={0.08} />
+          <Rect x={88} y={38} width={18} height={8} rx={2} fill={art.screen[1]} />
+          <Circle cx={91} cy={55} r={2} fill={art.keypad} />
+          <Circle cx={97} cy={55} r={2} fill={art.keypad} />
+          <Circle cx={103} cy={55} r={2} fill={art.keypad} />
+          <Circle cx={91} cy={62} r={2} fill={art.keypad} />
+          <Circle cx={97} cy={62} r={2} fill={art.keypad} />
+          <Circle cx={103} cy={62} r={2} fill={art.keypad} />
+          <Circle cx={97} cy={77} r={5} fill={art.white} stroke={art.outlineStrong} strokeWidth={2} />
+          <Rect x={16} y={94} width={10} height={4} rx={2} fill={art.foot} />
+          <Rect x={94} y={94} width={10} height={4} rx={2} fill={art.foot} />
+        </>
+      ) : null}
+
+      {kind === 'tv' ? (
+        <>
+          <Rect x={8} y={20} width={104} height={66} rx={8} fill={art.base} />
+          <Rect x={13} y={25} width={94} height={56} rx={4} fill="url(#artScreen)" />
+          <Path
+            d="M13 70c20-16 40 6 60-8s26-4 34-2V77a4 4 0 0 1-4 4H17a4 4 0 0 1-4-4z"
+            fill={art.white}
+            opacity={0.12}
+          />
+          <Path d="M50 86l-6 14h32l-6-14" fill={art.outlineStrong} />
         </>
       ) : null}
 

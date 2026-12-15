@@ -50,11 +50,13 @@ vi.mock('@/lib/api', () => ({
   },
 }));
 
+let signInMock: ((input: { email: string; password: string }) => Promise<unknown>) | undefined;
+
 function render() {
   react.cursor = 0;
   // React is mocked above, so this plain call stands in for a component render.
   // eslint-disable-next-line react-hooks/rules-of-hooks
-  return useForgotPasswordForm();
+  return useForgotPasswordForm(signInMock);
 }
 
 function unmount() {
@@ -91,6 +93,7 @@ beforeEach(() => {
   react.slots = [];
   react.effects = [];
   vi.resetAllMocks();
+  signInMock = undefined;
   vi.mocked(requestPasswordReset).mockResolvedValue(ok);
   vi.mocked(verifyResetCode).mockResolvedValue(ok);
   vi.mocked(resetPassword).mockResolvedValue(ok);
@@ -121,6 +124,28 @@ describe('useForgotPasswordForm', () => {
     expect(resetPassword).toHaveBeenCalledWith('alex@example.com', '012345', 'new-password');
     expect(render()).toMatchObject({ step: 'done', code: '', password: '', confirmation: '' });
     expect(render().goBack()).toBe(false);
+  });
+
+  it('signs in with the new password after a reset so the user lands on Home', async () => {
+    const signIn = vi.fn().mockResolvedValue({});
+    signInMock = signIn;
+    await reachPasswordStep();
+    typePasswords();
+    await render().submitPassword();
+
+    expect(signIn).toHaveBeenCalledWith({ email: 'alex@example.com', password: 'new-password' });
+    expect(render().step).not.toBe('done');
+    expect(render()).toMatchObject({ code: '', password: '', confirmation: '', pending: null });
+  });
+
+  it('falls back to the Done step when the automatic sign-in fails', async () => {
+    signInMock = vi.fn().mockRejectedValue(new Error('offline'));
+    await reachPasswordStep();
+    typePasswords();
+    await render().submitPassword();
+
+    expect(render().step).toBe('done');
+    expect(render().formError).toBeNull();
   });
 
   it('never submits a code on its own and needs all six digits', async () => {

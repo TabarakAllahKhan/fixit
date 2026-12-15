@@ -59,6 +59,15 @@ module.exports = {
           error: '#C42A1E',
           'error-soft': '#FDE8E6',
         },
+        // Notifications screen (theme.ts `notificationColors`).
+        notify: {
+          'tech-bg': '#FFF8F7',
+          'tech-border': '#F6C9C4',
+          'read-bg': '#FBFCFE',
+          glass: 'rgba(255, 255, 255, 0.16)',
+          'glass-border': 'rgba(255, 255, 255, 0.25)',
+          badge: '#C42A1E',
+        },
       },
       // Text roles (theme.ts colors.textPrimary / textSecondary / textMuted / textOnBrand).
       textColor: {
@@ -111,6 +120,9 @@ module.exports = {
         'home-card': '0px 8px 24px 0px rgba(11, 40, 110, 0.07)',
         'home-logo-tile': '0px 6px 16px 0px rgba(3, 20, 80, 0.3)',
         'home-dial-icon': '0px 6px 12px 0px rgba(6, 56, 181, 0.3)',
+        // Notifications (theme.ts `notificationShadows`).
+        'notify-act-live': '0px 6px 14px 0px rgba(11, 92, 240, 0.25)',
+        'notify-act-tech': '0px 6px 14px 0px rgba(196, 42, 30, 0.22)',
         sheet: '0px -8px 32px 0px rgba(25, 39, 34, 0.05)',
         cta: '0px 8px 16px 0px rgba(23, 107, 91, 0.18)',
         'action-bar': '0px 12px 32px 0px rgba(25, 39, 34, 0.08)',

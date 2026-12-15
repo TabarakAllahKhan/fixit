@@ -15,9 +15,21 @@ at the start of every session. Contracts, technical history and lessons are in `
   Diagnoses = server total, Fixed / technician are counted from the loaded sessions (no backend counts endpoint). Removed from
   Home (per the design): quick actions, Past diagnoses, Common issues, the ⋮ delete menu, the profile avatar. Dead files
   deleted: `ActiveDiagnosisCard`, `HomeHeader`, `PastDiagnosisSection`, `QuickActions`, `ScanHero`, `ScannerMotif`. The
-  timeline text is generic (the mockup's "Inspect the inlet filter" is sample data). Bell is decorative: no dot and no handler
-  until the Notifications screen exists. The dock is unchanged (still green). tsc, lint, 205/205 tests. **Not viewed on web,
-  Android or iOS** (Home needs a signed-in session).
+  timeline text is generic (the mockup's "Inspect the inlet filter" is sample data). The bell now opens Notifications (below).
+  The dock is unchanged (still green). **Not viewed on web, Android or iOS** (Home needs a signed-in session).
+- **Notifications screen: implemented, uncommitted (2026-12-15)** from the approved mockup
+  `mockups/home-blue/notifications-screen.html` + `notif.css` (no Penpot board; the user's chat request counted as the
+  go-ahead). Route `(app)/notifications` (opens from the Home bell, no header, Back returns). New: `lib/notifications.ts`
+  (+ tests), `lib/notification-store.ts`, `hooks/useNotifications.ts`, `components/notifications/*` (`NotificationsView`,
+  `NotificationCard`, `CaughtUp`, `BellSolid` / `SwingingBell`), tokens `notificationColors` / `notificationShadows` /
+  `notificationMotion`, `AuthIcon` shield / chat / arrow, `AuthBackdrop` glow props. Built from the same `GET /diagnosis` list
+  as Home: **no backend change**. Rules: an OPEN diagnosis with no verdict becomes "Unfinished diagnosis" **3 minutes** after
+  its last activity (the user's number; the mockup note says about 24 h); an OPEN `TECHNICIAN_REQUIRED` one shows at once as
+  "Technician required"; closed technician alerts show under Earlier (newest 3). The Home bell shows the unread count
+  (9+ cap). Tapping a card marks it read and opens `/diagnose/:id`; **Mark all read removes every notification** (keys include
+  `updatedAt`, so new activity notifies again). Read / cleared state is a small JSON file per account in the document folder
+  (memory only on web). The bell swing and red dot play once. tsc, lint, 222/222 tests. **Not viewed on web, Android or iOS;
+  the 3-minute timing and navigation are not device-tested.** No push notifications (only while the app is open).
 - **Blue Welcome / Log in / Sign up / Account created: implemented, uncommitted (2026-12-15)** from the approved mockup
   `mockups/home-blue/auth-combined.html` (no Penpot boards). Includes your app icon on these screens, the radar and
   floating-picture loops (focus only, off under reduced motion), and `auth-*` tokens. Forgot Password and the rest of the
@@ -233,5 +245,6 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 | `Forgot — 02k Resend limit` (message wording; board drawn after the code) | 2026-12-08 |
 | `auth-combined.html` mockup: Welcome, Log in, Sign up, Account created (with app icon and dial loops) | 2026-12-15 |
 | `home-combined.html` mockup: Home (dial, stats, timeline, promise; user asked to build it in chat) | 2026-12-15 |
+| `notifications-screen.html` mockup: Notifications (4 screens; user asked to build it in chat) | 2026-12-15 |
 
 Database test, commit and live provider approvals do not carry over to a new session.

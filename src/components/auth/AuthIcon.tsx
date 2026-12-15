@@ -1,6 +1,6 @@
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
-export type AuthIconName = 'back' | 'user' | 'lock' | 'mail' | 'eye' | 'eyeOff' | 'check' | 'alert';
+export type AuthIconName = 'back' | 'user' | 'lock' | 'mail' | 'eye' | 'eyeOff' | 'check' | 'alert' | 'shield' | 'chat' | 'arrow';
 
 interface Props {
   name: AuthIconName;
@@ -60,6 +60,19 @@ export function AuthIcon({ name, color, size = 18, strokeWidth = 1.8 }: Props) {
         </>
       ) : null}
       {name === 'check' ? <Path d="m5 12.5 4.5 4.5L19 7" /> : null}
+      {name === 'shield' ? (
+        <>
+          <Path d="M12 3.5 19 6v5.7c0 4.2-2.7 7.4-7 9-4.3-1.6-7-4.8-7-9V6z" />
+          <Path d="m9 12 2 2 4-4" />
+        </>
+      ) : null}
+      {name === 'chat' ? <Path d="M4.5 6.5h15v9h-8l-4 3.5v-3.5h-3z" /> : null}
+      {name === 'arrow' ? (
+        <>
+          <Path d="M5 12h13" />
+          <Path d="m13 7 5 5-5 5" />
+        </>
+      ) : null}
       {name === 'alert' ? (
         <>
           <Path d="M10.4 4.8 3.2 17a2 2 0 0 0 1.7 3h14.2a2 2 0 0 0 1.7-3L13.6 4.8a1.8 1.8 0 0 0-3.2 0Z" />
