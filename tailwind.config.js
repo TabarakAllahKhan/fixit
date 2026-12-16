@@ -68,6 +68,14 @@ module.exports = {
           'glass-border': 'rgba(255, 255, 255, 0.25)',
           badge: '#C42A1E',
         },
+        // Blue Profile screen (theme.ts `profileBlueColors`).
+        profile: {
+          skeleton: '#E6ECF6',
+          ring: 'rgba(255, 255, 255, 0.07)',
+          eyebrow: 'rgba(255, 255, 255, 0.16)',
+          'eyebrow-border': 'rgba(255, 255, 255, 0.28)',
+          scrim: 'rgba(5, 18, 52, 0.5)',
+        },
       },
       // Text roles (theme.ts colors.textPrimary / textSecondary / textMuted / textOnBrand).
       textColor: {
@@ -123,6 +131,11 @@ module.exports = {
         // Notifications (theme.ts `notificationShadows`).
         'notify-act-live': '0px 6px 14px 0px rgba(11, 92, 240, 0.25)',
         'notify-act-tech': '0px 6px 14px 0px rgba(196, 42, 30, 0.22)',
+        // Blue Profile (theme.ts `profileBlueShadows`).
+        'profile-avatar': '0px 16px 32px 0px rgba(3, 20, 80, 0.35)',
+        'profile-badge': '0px 8px 16px 0px rgba(3, 20, 80, 0.3)',
+        'profile-sheet': '0px -16px 40px 0px rgba(5, 18, 52, 0.2)',
+        'profile-danger': '0px 12px 24px 0px rgba(196, 42, 30, 0.3)',
         sheet: '0px -8px 32px 0px rgba(25, 39, 34, 0.05)',
         cta: '0px 8px 16px 0px rgba(23, 107, 91, 0.18)',
         'action-bar': '0px 12px 32px 0px rgba(25, 39, 34, 0.08)',

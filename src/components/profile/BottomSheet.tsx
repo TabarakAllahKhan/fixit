@@ -11,7 +11,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { initialWindowMetrics, SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
-import { sheetMotion } from '@/constants/theme';
+import { profileBlueShadows, sheetMotion } from '@/constants/theme';
 
 interface Props extends PropsWithChildren {
   visible: boolean;
@@ -29,7 +29,7 @@ const timing = { duration: sheetMotion.duration, easing: Easing.out(Easing.cubic
  * Bottom padding floor. Inside a Modal, Android can report a 0 inset while still
  * drawing behind the 3-button bar (48dp), so 56dp keeps the actions above it.
  */
-const MIN_BOTTOM_PADDING = Platform.OS === 'android' ? 56 : 24;
+const MIN_BOTTOM_PADDING = Platform.OS === 'android' ? 56 : 40;
 
 interface SurfaceProps extends PropsWithChildren {
   onEscape: () => void;
@@ -43,11 +43,11 @@ function SheetSurface({ onEscape, children }: SurfaceProps) {
     <View
       accessibilityViewIsModal
       onAccessibilityEscape={onEscape}
-      className="w-full max-w-[480px] items-center gap-2 self-center rounded-t-sheet bg-surface px-6 pt-2"
-      style={{ paddingBottom: Math.max(insets.bottom, MIN_BOTTOM_PADDING) }}
+      className="w-full max-w-[480px] self-center rounded-t-[32px] bg-auth-surface px-[24px] pt-[12px]"
+      style={[profileBlueShadows.sheet, { paddingBottom: Math.max(insets.bottom, MIN_BOTTOM_PADDING) }]}
     >
-      <View className="h-1 w-10 rounded-pill bg-line-strong" />
-      <View className="w-full gap-2">{children}</View>
+      <View className="mb-[16px] h-[5px] w-[40px] self-center rounded-[3px] bg-auth-border" />
+      <View className="w-full">{children}</View>
     </View>
   );
 }
@@ -145,7 +145,7 @@ export function BottomSheet({ visible, onRequestClose, onClosed, swipeEnabled = 
               accessibilityRole="button"
               accessibilityLabel="Close"
               onPress={onRequestClose}
-              className="flex-1 bg-heading/40"
+              className="flex-1 bg-profile-scrim"
             />
           </Animated.View>
           <GestureDetector gesture={pan}>

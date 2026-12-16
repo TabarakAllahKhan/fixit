@@ -470,6 +470,73 @@ export const notificationMotion = {
   dot: { startFrame: 40, peakFrame: 52, endFrame: 62, peakScale: 1.25 },
 } as const;
 
+/**
+ * Blue Profile (approved mockup `mockups/home-blue/profile.html`, 2026-12-14).
+ * Colours otherwise reuse `authColors`; these are the extras, mirrored in
+ * tailwind.config.js as `profile-*`.
+ */
+export const profileBlueColors = {
+  /** Loading placeholder of an activity number. */
+  skeleton: '#E6ECF6',
+  /** Large ring drawn behind the header (`.vp-top::after`). */
+  ring: 'rgba(255, 255, 255, 0.07)',
+  /** FIXIT ACCOUNT pill. */
+  eyebrow: 'rgba(255, 255, 255, 0.16)',
+  eyebrowBorder: 'rgba(255, 255, 255, 0.28)',
+  /** Initials disc (`.avatar-lg`): radial gradient from the top left. */
+  avatarFrom: '#FFFFFF',
+  avatarTo: '#DBE8FF',
+  /** Sheet backdrop (`.scrim`). */
+  scrim: 'rgba(5, 18, 52, 0.5)',
+} as const;
+
+export const profileBlueShadows = {
+  avatar: { boxShadow: '0px 16px 32px 0px rgba(3, 20, 80, 0.35)' },
+  badge: { boxShadow: '0px 8px 16px 0px rgba(3, 20, 80, 0.3)' },
+  sheet: { boxShadow: '0px -16px 40px 0px rgba(5, 18, 52, 0.2)' },
+  danger: { boxShadow: '0px 12px 24px 0px rgba(196, 42, 30, 0.3)' },
+} as const;
+
+/**
+ * Blue Profile motion. The sections rise once (mockup `.rise`, 0.7 s, 80 ms
+ * stagger; the avatar and the FIXIT ACCOUNT row share a step with their
+ * neighbours). `activity` is the frame timing of the mockup's Remotion
+ * composition (`remotion-activity.js`, 30 fps): a short loading shimmer, then
+ * each number counts up while its ring fills, then pops. The shimmer repeats
+ * only while the numbers are still loading, for at most `loadingMs`, and rests
+ * under reduced motion. `ringLoop` is the Lottie avatar ring and `iconLoop`
+ * the other Lottie icons: they play only while Profile is focused (or the sheet
+ * is open) and show a still frame under reduced motion.
+ */
+export const profileBlueMotion = {
+  entrance: {
+    bar: { delay: 0, duration: 700, offset: 16 },
+    avatar: { delay: 80, duration: 700, offset: 16 },
+    identity: { delay: 160, duration: 700, offset: 16 },
+    activity: { delay: 240, duration: 700, offset: 16 },
+    account: { delay: 320, duration: 700, offset: 16 },
+    security: { delay: 400, duration: 700, offset: 16 },
+  },
+  activity: {
+    fps: 30,
+    loadEnd: 20,
+    countFrames: 42,
+    /** Second tile starts this many frames after the first. */
+    stagger: 6,
+    /** Frames after the count ends, for the final pop. */
+    tail: 12,
+    enterSpring: { damping: 16, stiffness: 140 },
+    popSpring: { damping: 9, stiffness: 180 },
+    popAmount: 0.08,
+    /** Shimmer / spinner cycle while loading, in frames. */
+    shimmerFrames: 24,
+    /** Four shimmer cycles (24 frames at 30 fps = 800 ms each). */
+    loadingCycles: 4,
+  },
+  /** Lottie still frame (fraction of the animation) under reduced motion. */
+  stillProgress: 0.5,
+} as const;
+
 /** Gradient stops of the appliance pictures around the Welcome dial (SVG only). */
 export const applianceArtColors = {
   body: ['#FFFFFF', '#DCE5F3'],

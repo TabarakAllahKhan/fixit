@@ -17,6 +17,18 @@ at the start of every session. Contracts, technical history and lessons are in `
   deleted: `ActiveDiagnosisCard`, `HomeHeader`, `PastDiagnosisSection`, `QuickActions`, `ScanHero`, `ScannerMotif`. The
   timeline text is generic (the mockup's "Inspect the inlet filter" is sample data). The bell now opens Notifications (below).
   The dock is unchanged (still green). **Not viewed on web, Android or iOS** (Home needs a signed-in session).
+- **Blue Profile: implemented, uncommitted (2026-12-15)** from the approved mockup `mockups/home-blue/profile.html` +
+  `profile.css` (approved 2026-12-14; no Penpot board). Only JSX and styling changed: `useProfileStats`, `ProfileAvatarContext`,
+  sign out, photo choose / remove and the routes are untouched, so the backend wiring is the same (`GET /appliances` total,
+  diagnosis count, `AuthContext`). New: `ProfileAvatar`, `ProfileIcon`, `LottieIcon`, `constants/lottie.ts`,
+  `lib/profile-activity-motion.ts` (+ tests), tokens `profileBlue*` / `profile-*`, `assets/lottie/*.json` (avatarRing, sparkle,
+  lock, signOut, photo, exported from the mockup's `lottie-anims.js`). **Lottie:** `lottie-react-native` (+ web peer
+  `@lottiefiles/dotlottie-react`) installed again for these loops; they play only while Profile is focused and show a still
+  frame under reduced motion. **Remotion** cannot run in React Native: the activity card is the same composition (30 fps frame
+  maths, count-up, ring, pop) driven by one Reanimated clock, as the mockup says. The shimmer repeats only while a number is
+  still loading (4 cycles, then "—"). Sheets now follow the mockup, including Cancel buttons (Remove photo still only with a
+  photo); the photo-error text shows as a red pill in the header. tsc, lint, 237/237 tests, web and Android export bundle.
+  **Not viewed on web, Android or iOS** (needs a signed-in session); Lottie loops and sheet layout are not device-tested.
 - **Notifications screen: implemented, uncommitted (2026-12-15)** from the approved mockup
   `mockups/home-blue/notifications-screen.html` + `notif.css` (no Penpot board; the user's chat request counted as the
   go-ahead). Route `(app)/notifications` (opens from the Home bell, no header, Back returns). New: `lib/notifications.ts`
@@ -246,5 +258,6 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 | `auth-combined.html` mockup: Welcome, Log in, Sign up, Account created (with app icon and dial loops) | 2026-12-15 |
 | `home-combined.html` mockup: Home (dial, stats, timeline, promise; user asked to build it in chat) | 2026-12-15 |
 | `notifications-screen.html` mockup: Notifications (4 screens; user asked to build it in chat) | 2026-12-15 |
+| `profile.html` mockup: Profile, photo sheet, sign-out sheet (Remotion activity card, Lottie icons; user asked to build it in chat) | approved 2026-12-14, built 2026-12-15 |
 
 Database test, commit and live provider approvals do not carry over to a new session.

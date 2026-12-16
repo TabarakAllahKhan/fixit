@@ -1,21 +1,27 @@
-import type { ComponentProps } from 'react';
 import { Text, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { colors, shadows } from '@/constants/theme';
+import { ProfileIcon, type ProfileIconName } from '@/components/profile/ProfileIcon';
+import { authColors, homeBlueShadows } from '@/constants/theme';
 
 interface RowProps {
-  icon: ComponentProps<typeof Ionicons>['name'];
+  icon: ProfileIconName;
   label: string;
   value: string;
+  first?: boolean;
 }
 
-function DetailRow({ icon, label, value }: RowProps) {
+function DetailRow({ icon, label, value, first = false }: RowProps) {
   return (
-    <View className="min-h-[64px] flex-row items-center gap-4 py-2">
-      <Ionicons name={icon} size={24} color={colors.brand} />
+    <View
+      className={`min-h-[64px] flex-row items-center gap-[12px] px-[12px] py-[8px] ${
+        first ? 'rounded-[18px]' : 'rounded-b-[18px] border-t border-auth-border'
+      }`}
+    >
+      <View className="h-[44px] w-[44px] items-center justify-center rounded-[14px] bg-auth-brand-soft">
+        <ProfileIcon name={icon} color={authColors.brand} />
+      </View>
       <View className="min-w-0 flex-1">
-        <Text className="font-manrope-medium text-caption text-secondary">{label}</Text>
-        <Text className="font-manrope-semibold text-card-title text-primary" numberOfLines={1}>
+        <Text className="font-manrope-semibold text-[12px] leading-[16px] text-auth-text-muted">{label}</Text>
+        <Text numberOfLines={1} className="font-manrope-bold text-[15px] leading-[20px] text-auth-text">
           {value}
         </Text>
       </View>
@@ -25,13 +31,17 @@ function DetailRow({ icon, label, value }: RowProps) {
 
 export function AccountDetailsCard({ username, email }: { username: string; email: string }) {
   return (
-    <View className="rounded-card border border-border bg-surface px-4 pb-1 pt-4" style={shadows.card}>
-      <Text accessibilityRole="header" className="pb-2 font-manrope-bold text-section-title text-primary">
+    <View>
+      <Text
+        accessibilityRole="header"
+        className="mb-[12px] font-manrope-bold text-[17px] leading-[23px] tracking-[-0.17px] text-auth-text"
+      >
         Account details
       </Text>
-      <DetailRow icon="person-outline" label="Username" value={username} />
-      <View className="h-px bg-border" />
-      <DetailRow icon="mail-outline" label="Email" value={email} />
+      <View className="rounded-[24px] bg-auth-surface p-[8px]" style={homeBlueShadows.card}>
+        <DetailRow first icon="user" label="Username" value={username} />
+        <DetailRow icon="mail" label="Email" value={email} />
+      </View>
     </View>
   );
 }

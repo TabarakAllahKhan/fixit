@@ -25,6 +25,11 @@ export function useProfileStats(): ProfileStats {
           countDiagnosisSessions(accessToken),
         ]);
         if (!active) return;
+        // The UI shows "—" for a failed count; say why during development.
+        if (__DEV__) {
+          if (appliances.status === 'rejected') console.warn('Appliance count failed:', appliances.reason);
+          if (diagnoses.status === 'rejected') console.warn('Diagnosis count failed:', diagnoses.reason);
+        }
         setStats({
           appliances: appliances.status === 'fulfilled' ? appliances.value.total : null,
           diagnoses: diagnoses.status === 'fulfilled' ? diagnoses.value : null,

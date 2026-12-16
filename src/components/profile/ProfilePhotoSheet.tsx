@@ -1,8 +1,9 @@
 import { useCallback, useRef } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { BottomSheet } from '@/components/profile/BottomSheet';
-import { colors } from '@/constants/theme';
+import { LottieIcon } from '@/components/profile/LottieIcon';
+import { ProfileIcon } from '@/components/profile/ProfileIcon';
+import { authColors } from '@/constants/theme';
 
 interface Props {
   visible: boolean;
@@ -24,14 +25,23 @@ export function ProfilePhotoSheet({ visible, hasPhoto, onChoose, onRemove, onClo
 
   return (
     <BottomSheet visible={visible} onRequestClose={onClose} onClosed={handleClosed}>
-      <View className="gap-1 pt-2">
-        <Text accessibilityRole="header" className="font-manrope-bold text-section-title text-primary">
-          Profile photo
+      <View className="mt-[8px] h-[96px] w-[96px] items-center justify-center self-center rounded-[32px] bg-auth-brand-soft">
+        <LottieIcon name="photo" size={88} />
+      </View>
+      <Text
+        accessibilityRole="header"
+        className="mt-[16px] text-center font-manrope-bold text-[22px] leading-[30px] tracking-[-0.22px] text-auth-text"
+      >
+        Profile photo
+      </Text>
+      <View className="mt-[8px] flex-row items-center justify-center gap-[6px]">
+        <ProfileIcon name="shield" size={16} strokeWidth={2.2} color={authColors.textMuted} />
+        <Text className="font-manrope-semibold text-[12px] leading-[16px] text-auth-text-muted">
+          Saved only on this device.
         </Text>
-        <Text className="font-manrope-medium text-body-sm text-secondary">Saved only on this device.</Text>
       </View>
 
-      <View>
+      <View className="mt-[24px] gap-[8px]">
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Choose from library"
@@ -39,10 +49,10 @@ export function ProfilePhotoSheet({ visible, hasPhoto, onChoose, onRemove, onClo
             chooseAfterClose.current = true;
             onClose();
           }}
-          className="min-h-[56px] flex-row items-center gap-4 active:opacity-70"
+          className="min-h-[56px] flex-row items-center gap-[12px] rounded-[18px] bg-auth-background px-[16px] active:opacity-70"
         >
-          <Ionicons name="image-outline" size={24} color={colors.brand} />
-          <Text className="flex-1 font-manrope-bold text-card-title text-primary">Choose from library</Text>
+          <ProfileIcon name="image" color={authColors.brand} />
+          <Text className="flex-1 font-manrope-bold text-[15px] leading-[20px] text-auth-text">Choose from library</Text>
         </Pressable>
         {hasPhoto ? (
           <Pressable
@@ -52,13 +62,22 @@ export function ProfilePhotoSheet({ visible, hasPhoto, onChoose, onRemove, onClo
               onRemove();
               onClose();
             }}
-            className="min-h-[56px] flex-row items-center gap-4 border-t border-border active:opacity-70"
+            className="min-h-[56px] flex-row items-center gap-[12px] rounded-[18px] bg-auth-background px-[16px] active:opacity-70"
           >
-            <Ionicons name="trash-outline" size={24} color={colors.errorStrong} />
-            <Text className="flex-1 font-manrope-bold text-card-title text-error-strong">Remove photo</Text>
+            <ProfileIcon name="trash" color={authColors.error} />
+            <Text className="flex-1 font-manrope-bold text-[15px] leading-[20px] text-auth-error">Remove photo</Text>
           </Pressable>
         ) : null}
       </View>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Cancel"
+        onPress={onClose}
+        className="mt-[16px] min-h-[48px] w-full items-center justify-center rounded-[16px] bg-auth-background active:opacity-70"
+      >
+        <Text className="font-manrope-bold text-[15px] leading-[20px] text-auth-text">Cancel</Text>
+      </Pressable>
     </BottomSheet>
   );
 }
