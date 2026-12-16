@@ -7,10 +7,9 @@ import {
   View,
 } from 'react-native';
 import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
+import { AnimatedApplianceArt } from '@/components/appliances/AnimatedApplianceArt';
 import { DetailsIcon } from '@/components/appliances/DetailsIcon';
-import { ApplianceArt } from '@/components/auth/ApplianceArt';
 import { BreathingDot, PressableScale } from '@/components/home/motion';
-import { LottieIcon } from '@/components/profile/LottieIcon';
 import { appliancesShadows, authColors, homeMotion } from '@/constants/theme';
 import { useLoopingValue } from '@/hooks/useLoopingValue';
 import { getApplianceCardText } from '@/lib/appliance-card';
@@ -100,13 +99,7 @@ function SpotlightCard({
           </View>
 
           <View className="mt-[4px] h-[180px] w-[180px] self-center">
-            <ApplianceArt kind={kind} size={180} />
-            {kind === 'washer' ? (
-              // Centred on the door glass: (60, 70) of the 120-unit art, drawn at 1.5×.
-              <View className="absolute left-[57px] top-[72px] h-[66px] w-[66px] overflow-hidden rounded-full">
-                <LottieIcon name="washerSpin" size={66} />
-              </View>
-            ) : null}
+            <AnimatedApplianceArt kind={kind} size={180} />
           </View>
 
           <View className="flex-row gap-[8px] rounded-[20px] border border-appliances-glass-border bg-appliances-glass p-[12px]">

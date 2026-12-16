@@ -10,8 +10,8 @@ import { authColors, authShadows, homeBlueShadows, tabDock } from '@/constants/t
  * Blue floating dock (approved mockups in `mockups/home-blue`, `.tabbar` in
  * `styles.css`): a white rounded bar inset 28dp from the sides and 16dp from the
  * bottom, icon-only 44dp tabs, and the raised scan button in a fixed 64dp middle
- * column. It sits in the layout flow below the screens and owns the bottom
- * safe-area inset. The scan button opens the sticker scanner.
+ * column. It floats over the screens on a clear wrapper (tab screens pad their
+ * content with `useTabDockSpace`) and owns the bottom safe-area inset. The scan button opens the sticker scanner.
  */
 
 const TAB_ICON = 24;
@@ -143,7 +143,11 @@ export function FloatingTabBar({ state, descriptors, emitter, navigateToTab, ins
   const scanAfter = Math.floor(state.routes.length / 2) - 1;
 
   return (
-    <View className="bg-auth-background px-[28px] pt-[8px]" style={{ paddingBottom: tabDock.bottom(insets.bottom) }}>
+    <View
+      pointerEvents="box-none"
+      className="absolute inset-x-0 bottom-0 px-[28px] pt-[8px]"
+      style={{ paddingBottom: tabDock.bottom(insets.bottom) }}
+    >
       <View
         accessibilityRole="tablist"
         className="h-[64px] flex-row items-center rounded-dock bg-auth-surface/[0.94] px-[8px]"

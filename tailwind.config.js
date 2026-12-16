@@ -58,6 +58,7 @@ module.exports = {
           warning: '#9A5806',
           error: '#C42A1E',
           'error-soft': '#FDE8E6',
+          'error-wash': '#FFF8F7',
         },
         // Notifications screen (theme.ts `notificationColors`).
         notify: {

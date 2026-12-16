@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
+import { AnimatedApplianceArt } from '@/components/appliances/AnimatedApplianceArt';
 import { SESSION_TONES } from '@/components/appliances/session-tones';
-import { ApplianceArt } from '@/components/auth/ApplianceArt';
 import { AuthIcon } from '@/components/auth/AuthIcon';
 import { PressableScale } from '@/components/home/motion';
 import { authColors, detailsShadows, homeBlueShadows } from '@/constants/theme';
@@ -49,7 +49,7 @@ export function ApplianceGridCard({ item, known, onPress }: Props) {
         importantForAccessibility="no-hide-descendants"
         className="my-[4px] flex-1 items-center justify-center"
       >
-        <ApplianceArt kind={kind} size={84} />
+        <AnimatedApplianceArt kind={kind} size={84} />
       </View>
 
       <View className="h-[36px] flex-row items-center justify-between gap-[4px] rounded-[12px] bg-auth-background pl-[10px] pr-[4px]">

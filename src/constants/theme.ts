@@ -372,6 +372,8 @@ export const authColors = {
   warningBright: '#E28A08',
   error: '#C42A1E',
   errorSoft: '#FDE8E6',
+  /** Fill of a field with an error (`.pwbox.bad`). */
+  errorWash: '#FFF8F7',
 } as const;
 
 /** Elevations from the same mockup; mirrored in tailwind.config.js `boxShadow`. */
@@ -420,6 +422,8 @@ export const homeBlueShadows = {
  */
 export const tabDock = {
   height: 64,
+  /** Clearance above the bar. */
+  gap: 8,
   bottom: (inset: number) => (inset > 34 ? inset + 8 : 16),
 } as const;
 
@@ -671,4 +675,14 @@ export const detailsMotion = {
   count: { from: 8, to: 34 },
   line: { from: 4, to: 24 },
   dot: { from: 30, stagger: 6, spring: { damping: 10, stiffness: 190 } },
+} as const;
+
+/**
+ * Change password, Concept B "Blue Shield" (mockup `mockups/home-blue/password.html`).
+ * `handoff` is the "Password updated" moment before sign-out: `duration` ms play
+ * `frames` frames of the mockup's `updated` composition. It plays once; reduced
+ * motion shows the last frame (the pause stays, so the message can be read).
+ */
+export const passwordMotion = {
+  handoff: { duration: 2200, frames: 110 },
 } as const;

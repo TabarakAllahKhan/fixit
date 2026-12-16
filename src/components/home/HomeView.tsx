@@ -7,6 +7,7 @@ import { HomeActiveCard } from '@/components/home/HomeActiveCard';
 import { HomePromiseCard } from '@/components/home/HomePromiseCard';
 import { HomeStatsRow } from '@/components/home/HomeStatsRow';
 import { HomeTop } from '@/components/home/HomeTop';
+import { useTabDockSpace } from '@/hooks/useTabDockSpace';
 import type { HomeStats } from '@/lib/home-stats';
 import type { DiagnosisSummary } from '@/types/home';
 
@@ -42,11 +43,17 @@ export function HomeView({
   onRetry,
 }: Props) {
   const insets = useSafeAreaInsets();
+  const dockSpace = useTabDockSpace();
 
   return (
     <View className="flex-1 bg-auth-background">
       <FocusedStatusBar />
-      <ScrollView bounces={false} overScrollMode="never" showsVerticalScrollIndicator={false}>
+      <ScrollView
+        bounces={false}
+        overScrollMode="never"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: dockSpace }}
+      >
         <HomeTop
           topInset={insets.top + 9}
           greeting={greeting}

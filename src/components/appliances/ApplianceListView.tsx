@@ -12,6 +12,7 @@ import {
   filterApplianceOverviews,
   type ApplianceFilter,
 } from '@/lib/appliance-overview';
+import { useTabDockSpace } from '@/hooks/useTabDockSpace';
 import type { Appliance, DiagnosisSession } from '@/types/home';
 
 interface Props {
@@ -88,6 +89,7 @@ export function ApplianceListView({
   onStartDiagnosis,
 }: Props) {
   const insets = useSafeAreaInsets();
+  const dockSpace = useTabDockSpace();
   const { width } = useWindowDimensions();
   const [filter, setFilter] = useState<ApplianceFilter>('all');
   const known = sessions !== null;
@@ -199,7 +201,7 @@ export function ApplianceListView({
             </View>
           )}
           columnWrapperStyle={{ gap: GAP }}
-          contentContainerStyle={{ flexGrow: 1, paddingHorizontal: SIDE, paddingBottom: 32, gap: GAP }}
+          contentContainerStyle={{ flexGrow: 1, paddingHorizontal: SIDE, paddingBottom: 32 + dockSpace, gap: GAP }}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl

@@ -9,6 +9,7 @@ import { colors } from '@/constants/theme';
 import { useDeleteDiagnosis } from '@/hooks/useDeleteDiagnosis';
 import { useDeletedDiagnosisIds } from '@/hooks/useDeletedDiagnosisIds';
 import { useDiagnosisHistory } from '@/hooks/useDiagnosisHistory';
+import { useTabDockSpace } from '@/hooks/useTabDockSpace';
 import { removeDeletedDiagnoses } from '@/lib/diagnosis-deletion';
 
 /**
@@ -18,6 +19,7 @@ import { removeDeletedDiagnoses } from '@/lib/diagnosis-deletion';
 export default function Diagnoses() {
   const router = useRouter();
   const { history, refresh } = useDiagnosisHistory();
+  const dockSpace = useTabDockSpace();
   const openDiagnosis = useCallback((id: string) => router.push(`/diagnose/${id}`), [router]);
   const deletion = useDeleteDiagnosis();
   const menuId = deletion.stage.step === 'menu' ? deletion.stage.id : null;
@@ -49,7 +51,8 @@ export default function Diagnoses() {
             />
           )}
           ItemSeparatorComponent={() => <View className="h-3" />}
-          contentContainerClassName="px-6 pb-8 pt-4"
+          contentContainerClassName="px-6 pt-4"
+          contentContainerStyle={{ paddingBottom: 32 + dockSpace }}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.brand} colors={[colors.brand]} />
           }

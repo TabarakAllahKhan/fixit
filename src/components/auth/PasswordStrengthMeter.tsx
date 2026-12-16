@@ -12,13 +12,22 @@ const TONES = {
   Strong: { fill: 'bg-auth-success', text: 'text-auth-success' },
 } as const;
 
-/** Sign-up password meter (the mockup's `strength` composition, signup mode). */
-export function PasswordStrengthMeter({ password }: { password: string }) {
+interface Props {
+  password: string;
+  /** Change password: also show the "different from your current one" rule. */
+  currentPassword?: string;
+  /** Leaves out the rules, for screens with little height. */
+  hideRules?: boolean;
+}
+
+/** Password meter (the mockup's `strength` composition). A hint only. */
+export function PasswordStrengthMeter({ password, currentPassword, hideRules }: Props) {
   const { segments, label, lengthOk } = passwordStrength(password);
   const tone = TONES[label];
+  const different = password.length > 0 && password !== currentPassword;
 
   return (
-    <View className="mt-[10px] min-h-[74px]">
+    <View className={`mt-[10px] ${hideRules ? '' : 'min-h-[74px]'}`}>
       <View className="flex-row gap-[5px]">
         {[0, 1, 2, 3].map((index) => (
           <Segment key={index} filled={index < segments} fill={tone.fill} />
@@ -34,20 +43,29 @@ export function PasswordStrengthMeter({ password }: { password: string }) {
           {`${password.length} / 72 characters`}
         </Text>
       </View>
-      <View className="mt-[8px] h-[22px] flex-row items-center gap-[8px]">
-        <View
-          className={`h-[18px] w-[18px] items-center justify-center rounded-full ${
-            lengthOk ? 'bg-auth-success' : 'border-2 border-auth-border bg-auth-surface'
-          }`}
-        >
-          {lengthOk ? <AuthIcon name="check" color={authColors.onBrand} size={12} strokeWidth={3.5} /> : null}
-        </View>
-        <Text
-          className={`font-manrope-semibold text-[12.5px] ${lengthOk ? 'text-auth-success' : 'text-auth-text-muted'}`}
-        >
-          8 to 72 characters
-        </Text>
+      {hideRules ? null : (
+        <>
+          <Rule met={lengthOk} text="8 to 72 characters" first />
+          {currentPassword === undefined ? null : <Rule met={different} text="Different from your current one" />}
+        </>
+      )}
+    </View>
+  );
+}
+
+function Rule({ met, text, first }: { met: boolean; text: string; first?: boolean }) {
+  return (
+    <View className={`${first ? 'mt-[8px]' : 'mt-[2px]'} h-[22px] flex-row items-center gap-[8px]`}>
+      <View
+        className={`h-[18px] w-[18px] items-center justify-center rounded-full ${
+          met ? 'bg-auth-success' : 'border-2 border-auth-border bg-auth-surface'
+        }`}
+      >
+        {met ? <AuthIcon name="check" color={authColors.onBrand} size={12} strokeWidth={3.5} /> : null}
       </View>
+      <Text className={`font-manrope-semibold text-[12.5px] ${met ? 'text-auth-success' : 'text-auth-text-muted'}`}>
+        {text}
+      </Text>
     </View>
   );
 }

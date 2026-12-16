@@ -13,12 +13,14 @@ import { profileBlueMotion } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useProfileAvatar } from '@/context/ProfileAvatarContext';
 import { useProfileStats } from '@/hooks/useProfileStats';
+import { useTabDockSpace } from '@/hooks/useTabDockSpace';
 
 export default function ProfileScreen() {
   const router = useRouter();
   const { user, signOut } = useAuth();
   const { uri, choosePhoto, removePhoto, error: photoError } = useProfileAvatar();
   const stats = useProfileStats();
+  const dockSpace = useTabDockSpace();
   const [sheet, setSheet] = useState<'photo' | 'signOut' | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const signingOutRef = useRef(false);
@@ -44,7 +46,12 @@ export default function ProfileScreen() {
   return (
     <View className="flex-1 bg-auth-background">
       <FocusedStatusBar />
-      <ScrollView bounces={false} overScrollMode="never" showsVerticalScrollIndicator={false}>
+      <ScrollView
+        bounces={false}
+        overScrollMode="never"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: dockSpace }}
+      >
         <ProfileHeader username={username} error={photoError} onEditPhoto={() => setSheet('photo')} />
         <View className="-mt-[40px] gap-[24px] rounded-t-[32px] bg-auth-background p-[24px]">
           <Entrance spec={motion.activity}>

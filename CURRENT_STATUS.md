@@ -8,6 +8,24 @@ at the start of every session. Contracts, technical history and lessons are in `
 
 ## 1. Now
 
+- **Appliances tab picture loops: implemented, uncommitted (2026-12-16, user chat request; no board).** The details
+  screen's washer swirl and kettle steam now play on the spotlight and grid cards (`AnimatedApplianceArt`), only while
+  the tab is focused, still under reduced motion. Other kinds have no loop. tsc, lint, 263/263 tests. **Not viewed.**
+  **Awaiting approval:** loops for the other 8 kinds, preview `mockups/home-blue/appliance-loops.html` (+ `.js`); no app
+  code yet. On `approved`: export to `assets/lottie/`, register in `constants/lottie.ts`, use in `AnimatedApplianceArt`.
+- **Floating tab dock: implemented, uncommitted (2026-12-16, user chat request; no board).** The grey strip behind the dock
+  is gone: its wrapper is clear and absolute, and screens scroll behind it (replaces "stays in the layout flow" below).
+  Home, Appliances, Diagnoses and Profile pad their content with `hooks/useTabDockSpace.ts`. tsc, lint, 263/263 tests.
+  **Not viewed on web, Android or iOS.**
+- **Change password, Concept B "Blue Shield": implemented, uncommitted (2026-12-16)** from `mockups/home-blue/password.html`
+  (no Penpot board). The user chose **B** in chat, replacing the earlier Concept A approval (the vault note
+  `Approved Design File Names.md` still says A). No scrolling: the header and meter shrink to the height available
+  (`lib/password-layout.ts`); scrolling remains only as a fallback for enlarged text or very small screens. New logic,
+  approved in chat: a 2.2 s "Password updated" screen before sign-out (`useChangePasswordForm` `done`); Back is blocked
+  there. Validation, API call, messages and backend unchanged. tsc, lint, 263/263 frontend and 2,750/2,750 backend tests.
+  Web at 375 wide against a mock API: no scroll at 812 / 640 / 480 high, wrong password, short password, success to
+  sign-in. Local backend: health ready 200, `change-password` without a valid token 401; **no real password change was
+  made**. **Not run on Android or iOS** (keyboard fit unconfirmed).
 - **Home promise-card check loop slowed (2026-12-16, approved by user chat request), uncommitted:** 870 ms → 2400 ms
   per cycle, continuous while Home is focused (`homeBlueMotion.promiseCheckLoop`). Also fixed: under reduced motion the
   check was invisible; it now shows fully drawn. Not seen on a device.
@@ -280,6 +298,7 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 | Penpot page / boards | Approved |
 | --- | --- |
 | `dock-compact.html` mockup: compact tab dock (third version) | 2026-12-16 |
+| `password.html` mockup: Change password **Concept B** (3 screens, avatarRing / lock loops; user asked to build it in chat) | 2026-12-16 |
 | Auth `01`–`05` | date not recorded |
 | Brand Assets V2 rev 5 and blink | date not recorded |
 | Home Rev 3, `Home — 04 Motion Spec` (3 ambient loops) | 2026-12-02 |
