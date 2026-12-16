@@ -8,6 +8,28 @@ at the start of every session. Contracts, technical history and lessons are in `
 
 ## 1. Now
 
+- **Home promise-card check loop slowed (2026-12-16, approved by user chat request), uncommitted:** 870 ms → 2400 ms
+  per cycle, continuous while Home is focused (`homeBlueMotion.promiseCheckLoop`). Also fixed: under reduced motion the
+  check was invisible; it now shows fully drawn. Not seen on a device.
+- **Blue Appliances tab: implemented, uncommitted (2026-12-16)** from the approved mockup
+  `mockups/home-blue/appliances-combined.html` (no Penpot board; the user's chat request counted as the go-ahead). Spotlight
+  carousel (5 most recently active), status filters, two-column grid; cards open Appliance details, the spotlight button
+  opens `/diagnose/new?applianceId`. **No backend change:** statuses and counts come from all pages of
+  `GET /diagnosis?sort=updated` (up to 1,000 sessions), grouped by `applianceId` (`useApplianceActivity`,
+  `lib/appliance-overview.ts`). New `ApplianceSpotlight`, `ApplianceGridCard`; `ApplianceRow` deleted; tab header hidden.
+  **Device fixes (2026-12-16, user chat request):** spotlight gradient fills the whole card, card shadow no longer clipped, page dots removed (user's request; the mockup has them), selected filter chip is blue (user's choice; the mockup has navy). Not yet seen on a device.
+  Checked on web at 375 wide against a mock API (cards, filters, navigation, diagnoses failure and Retry, empty).
+  **Not run on Android / iOS or against the real backend.** Open: grid says "Fixed" where details says "Completed";
+  the list picture ignores the backend's `applianceKind`; the empty state and intake form keep the old green style; Home
+  stat numbers render out of place on web (seen, not changed).
+- **Compact tab dock: approved in chat and implemented, uncommitted (2026-12-16)** from `mockups/home-blue/dock-compact.html`
+  (third version). Supersedes the sizes in the next entry: 64dp bar, 28dp sides (widened from 32 on the user's request after a device check), 8dp above, 16dp below, 44dp tabs, 24dp
+  icons, 56dp scan button raised 24dp, dock radius 24. tsc, lint, 254/254 tests. **Not viewed on web, Android or iOS.**
+- **Blue tab dock: implemented, uncommitted (2026-12-16)** from the `.tabbar` in the `mockups/home-blue` HTML mockups and
+  `styles.css` (user's chat request). 72dp bar, 16dp sides, 24dp bottom, 48dp icon-only tabs (active has a soft blue
+  tile), 64dp scan button in a 72dp column. The mockups use static SVG icons in the dock, **no Lottie**. The dock stays
+  in the layout flow (content does not scroll behind it as in the mockup). `Toast` follows the new height. tsc, lint,
+  244/244 tests. **Not viewed on web, Android or iOS.**
 - **Blue Appliance details: implemented, uncommitted (2026-12-16)** from the approved mockup
   `mockups/home-blue/appliance-details.html` (no Penpot board; the user's chat request counted as the go-ahead). Scope set
   by the user: **this screen only**. `useApplianceDetails`, navigation and delete are unchanged; no backend change. New:
@@ -30,7 +52,7 @@ at the start of every session. Contracts, technical history and lessons are in `
   Home (per the design): quick actions, Past diagnoses, Common issues, the ⋮ delete menu, the profile avatar. Dead files
   deleted: `ActiveDiagnosisCard`, `HomeHeader`, `PastDiagnosisSection`, `QuickActions`, `ScanHero`, `ScannerMotif`. The
   timeline text is generic (the mockup's "Inspect the inlet filter" is sample data). The bell now opens Notifications (below).
-  The dock is unchanged (still green). **Not viewed on web, Android or iOS** (Home needs a signed-in session).
+  The dock was redesigned on 2026-12-16 (above). **Not viewed on web, Android or iOS** (Home needs a signed-in session).
 - **Blue Profile: implemented, uncommitted (2026-12-15)** from the approved mockup `mockups/home-blue/profile.html` +
   `profile.css` (approved 2026-12-14; no Penpot board). Only JSX and styling changed: `useProfileStats`, `ProfileAvatarContext`,
   sign out, photo choose / remove and the routes are untouched, so the backend wiring is the same (`GET /appliances` total,
@@ -257,6 +279,7 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 
 | Penpot page / boards | Approved |
 | --- | --- |
+| `dock-compact.html` mockup: compact tab dock (third version) | 2026-12-16 |
 | Auth `01`–`05` | date not recorded |
 | Brand Assets V2 rev 5 and blink | date not recorded |
 | Home Rev 3, `Home — 04 Motion Spec` (3 ambient loops) | 2026-12-02 |
@@ -274,5 +297,6 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 | `notifications-screen.html` mockup: Notifications (4 screens; user asked to build it in chat) | 2026-12-15 |
 | `profile.html` mockup: Profile, photo sheet, sign-out sheet (Remotion activity card, Lottie icons; user asked to build it in chat) | approved 2026-12-14, built 2026-12-15 |
 | `appliance-details.html` mockup: Appliance details (user asked to build it in chat) | approved 2026-12-15, built 2026-12-16 |
+| `appliances-combined.html` mockup: Appliances tab (user asked to build it in chat) | approved 2026-12-14, built 2026-12-16 |
 
 Database test, commit and live provider approvals do not carry over to a new session.

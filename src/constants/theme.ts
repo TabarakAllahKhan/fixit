@@ -242,7 +242,7 @@ export const radius = {
   /** Approved Home hero card (Penpot Home 01); Tailwind `rounded-hero`. */
   hero: 24,
   /** Floating tab dock (Penpot Home 01); Tailwind `rounded-dock`. */
-  dock: 28,
+  dock: 24,
   /** Small icon badge on Home cards; Tailwind `rounded-badge`. */
   badge: 10,
   /** Chat message bubbles (Penpot "Diagnosis Chat"); Tailwind `rounded-bubble`. */
@@ -415,6 +415,15 @@ export const homeBlueShadows = {
 } as const;
 
 /**
+ * Tab dock placement (`.tabbar`): 64dp tall, 16dp off the screen edge. A bottom
+ * inset larger than a home indicator (Android button navigation) lifts it clear.
+ */
+export const tabDock = {
+  height: 64,
+  bottom: (inset: number) => (inset > 34 ? inset + 8 : 16),
+} as const;
+
+/**
  * Motion of the blue Home, in ms. The entrance plays once (mockup `.rise`, 0.7s,
  * 80ms stagger). The halo is the mockup's `breathe` keyframe on the LIVE dot and
  * the current timeline step: a ring that grows `spread` dp while it fades out;
@@ -432,6 +441,11 @@ export const homeBlueMotion = {
   halo: { half: 900, spread: 6, opacityFrom: 0.45 },
   /** The promise card's check draws once. */
   promiseCheck: { duration: 870 },
+  /**
+   * Home promise card: one cycle of the continuous check loop. The other values
+   * are fractions of the cycle; after `tickEnd` the drawn check holds until `fadeStart`.
+   */
+  promiseCheckLoop: { duration: 2400, ringEnd: 0.42, tickStart: 0.28, tickEnd: 0.6, fadeStart: 0.88 },
 } as const;
 
 /**
@@ -610,6 +624,37 @@ export const detailsShadows = {
   current: { boxShadow: '0px 0px 0px 2px #0B5CF0, 0px 8px 24px 0px rgba(11, 40, 110, 0.07)' },
   dialog: { boxShadow: '0px 24px 60px 0px rgba(5, 14, 40, 0.35)' },
   appIcon: { boxShadow: '0px 10px 22px 0px rgba(11, 92, 240, 0.25)' },
+} as const;
+
+/**
+ * Blue Appliances tab (approved mockup `mockups/home-blue/appliances-combined.html`,
+ * 2026-12-14). Colours otherwise reuse `authColors`; these are the extras,
+ * mirrored in tailwind.config.js as `appliances-*`.
+ */
+export const appliancesColors = {
+  /** Ring drawn in the spotlight card's corner (`.spot::before`). */
+  ring: 'rgba(255, 255, 255, 0.07)',
+  /** Spotlight stats strip. */
+  glass: 'rgba(255, 255, 255, 0.14)',
+  glassBorder: 'rgba(255, 255, 255, 0.22)',
+  /** Status pill on the spotlight. */
+  pill: 'rgba(255, 255, 255, 0.18)',
+  pillBorder: 'rgba(255, 255, 255, 0.3)',
+  /** Page dot that is not current. */
+} as const;
+
+export const appliancesShadows = {
+  spot: { boxShadow: '0px 14px 24px 0px rgba(6, 56, 181, 0.3)' },
+  spotCta: { boxShadow: '0px 10px 24px 0px rgba(3, 20, 80, 0.25)' },
+} as const;
+
+/** The tab's sections rise once (mockup `.rise`, 0.7 s, 80 ms stagger). */
+export const appliancesMotion = {
+  entrance: {
+    header: { delay: 0, duration: 700, offset: 16 },
+    spotlight: { delay: 80, duration: 700, offset: 16 },
+    filters: { delay: 160, duration: 700, offset: 16 },
+  },
 } as const;
 
 /**

@@ -18,42 +18,37 @@ const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 const RING_LENGTH = 2 * Math.PI * 20;
 const TICK_LENGTH = 27;
+const { duration, ringEnd, tickStart, tickEnd, fadeStart } = homeBlueMotion.promiseCheckLoop;
 
 /** Ring + tick draw-on from the mockup's `check` Lottie, looping while Home is focused. */
 function HomeCheckDraw() {
   const reduceMotion = useReducedMotion();
-  const progress = useSharedValue(reduceMotion ? 1 : 0);
+  // `fadeStart` is the fully drawn, fully opaque frame: the static one under reduced motion.
+  const progress = useSharedValue(reduceMotion ? fadeStart : 0);
 
   useFocusEffect(
     useCallback(() => {
       if (reduceMotion) {
-        progress.set(1);
+        progress.set(fadeStart);
         return undefined;
       }
 
       progress.set(0);
       progress.set(
-        withRepeat(
-          withTiming(1, {
-            duration: homeBlueMotion.promiseCheck.duration,
-            easing: Easing.out(Easing.cubic),
-          }),
-          -1,
-          false,
-        ),
+        withRepeat(withTiming(1, { duration, easing: Easing.linear }), -1, false),
       );
       return () => cancelAnimation(progress);
     }, [progress, reduceMotion]),
   );
 
   const ringProps = useAnimatedProps(() => ({
-    strokeDashoffset: RING_LENGTH * (1 - interpolate(progress.value, [0, 36 / 52], [0, 1], 'clamp')),
-    opacity: interpolate(progress.value, [0, 0.86, 1], [1, 1, 0], 'clamp'),
+    strokeDashoffset: RING_LENGTH * (1 - interpolate(progress.value, [0, ringEnd], [0, 1], 'clamp')),
+    opacity: interpolate(progress.value, [0, fadeStart, 1], [1, 1, 0], 'clamp'),
   }));
   const tickProps = useAnimatedProps(() => ({
-    strokeDashoffset: TICK_LENGTH * (1 - interpolate(progress.value, [24 / 52, 1], [0, 1], 'clamp')),
+    strokeDashoffset: TICK_LENGTH * (1 - interpolate(progress.value, [tickStart, tickEnd], [0, 1], 'clamp')),
     opacity:
-      progress.value > 24 / 52 ? interpolate(progress.value, [0, 0.86, 1], [1, 1, 0], 'clamp') : 0,
+      progress.value > tickStart ? interpolate(progress.value, [0, fadeStart, 1], [1, 1, 0], 'clamp') : 0,
   }));
 
   return (

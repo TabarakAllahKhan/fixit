@@ -42,6 +42,26 @@ export function listApplianceDiagnoses(
   return authenticatedRequest<Paginated<DiagnosisSession>>(`/diagnosis?${query}`, { method: 'GET' }, accessToken);
 }
 
+// The backend's page cap; ten pages (1,000 sessions) bounds one screen load.
+const ACTIVITY_PAGE_SIZE = 100;
+const MAX_ACTIVITY_PAGES = 10;
+
+/** The user's diagnosis sessions across all appliances, most recent activity first. */
+export async function listAllDiagnoses(accessToken: string | null): Promise<DiagnosisSession[]> {
+  const sessions: DiagnosisSession[] = [];
+  for (let page = 1; page <= MAX_ACTIVITY_PAGES; page += 1) {
+    const result = await authenticatedRequest<Paginated<DiagnosisSession>>(
+      `/diagnosis?sort=updated&page=${page}&limit=${ACTIVITY_PAGE_SIZE}`,
+      { method: 'GET' },
+      accessToken,
+    );
+    sessions.push(...result.items);
+    if (page >= result.totalPages) break;
+  }
+  // Offset paging over `updatedAt` can repeat a session that moved between pages.
+  return [...new Map(sessions.map((session) => [session.id, session])).values()];
+}
+
 /** Permanently deletes one owned session and its messages (never the appliance). */
 export function deleteDiagnosisSession(accessToken: string | null, sessionId: string): Promise<{ message: string }> {
   return authenticatedRequest<{ message: string }>(sessionPath(sessionId), { method: 'DELETE' }, accessToken);

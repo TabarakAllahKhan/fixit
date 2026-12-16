@@ -78,6 +78,14 @@ module.exports = {
           outline: '#CDD7E8',
           scrim: 'rgba(5, 14, 40, 0.48)',
         },
+        // Blue Appliances tab (theme.ts `appliancesColors`).
+        appliances: {
+          ring: 'rgba(255, 255, 255, 0.07)',
+          glass: 'rgba(255, 255, 255, 0.14)',
+          'glass-border': 'rgba(255, 255, 255, 0.22)',
+          pill: 'rgba(255, 255, 255, 0.18)',
+          'pill-border': 'rgba(255, 255, 255, 0.3)',
+        },
         // Blue Profile screen (theme.ts `profileBlueColors`).
         profile: {
           skeleton: '#E6ECF6',
@@ -120,7 +128,7 @@ module.exports = {
         field: '16px',
         card: '16px',
         hero: '24px',
-        dock: '28px',
+        dock: '24px',
         badge: '10px',
         bubble: '20px',
         composer: '24px',
@@ -151,6 +159,9 @@ module.exports = {
         'details-current': '0px 0px 0px 2px #0B5CF0, 0px 8px 24px 0px rgba(11, 40, 110, 0.07)',
         'details-dialog': '0px 24px 60px 0px rgba(5, 14, 40, 0.35)',
         'details-app-icon': '0px 10px 22px 0px rgba(11, 92, 240, 0.25)',
+        // Blue Appliances tab (theme.ts `appliancesShadows`).
+        'appliances-spot': '0px 14px 24px 0px rgba(6, 56, 181, 0.3)',
+        'appliances-spot-cta': '0px 10px 24px 0px rgba(3, 20, 80, 0.25)',
         sheet: '0px -8px 32px 0px rgba(25, 39, 34, 0.05)',
         cta: '0px 8px 16px 0px rgba(23, 107, 91, 0.18)',
         'action-bar': '0px 12px 32px 0px rgba(25, 39, 34, 0.08)',

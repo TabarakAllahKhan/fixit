@@ -1,28 +1,32 @@
 import { Fragment, type ReactNode } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import { useRouter } from 'expo-router';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { PressableScale } from '@/components/home/motion';
-import { authColors, authShadows, homeBlueShadows } from '@/constants/theme';
+import { authColors, authShadows, homeBlueShadows, tabDock } from '@/constants/theme';
 
 /*
- * Blue floating dock (approved mockup `home-combined.html`, `.tabbar`): a white
- * rounded bar inset 16dp from the screen edges with the raised scan button in
- * the middle. It sits in the layout flow below the screens and owns the bottom
+ * Blue floating dock (approved mockups in `mockups/home-blue`, `.tabbar` in
+ * `styles.css`): a white rounded bar inset 28dp from the sides and 16dp from the
+ * bottom, icon-only 44dp tabs, and the raised scan button in a fixed 64dp middle
+ * column. It sits in the layout flow below the screens and owns the bottom
  * safe-area inset. The scan button opens the sticker scanner.
  */
 
-const ICON = 24;
+const TAB_ICON = 24;
+const SCAN_ICON = 26;
+/** The scan button's gradient area: 56dp less its 4dp white ring. */
+const SCAN_FILL = 48;
 
 function TabIcon({ routeName, color, active }: { routeName: string; color: string; active: boolean }): ReactNode {
   const props = {
-    width: ICON,
-    height: ICON,
+    width: TAB_ICON,
+    height: TAB_ICON,
     viewBox: '0 0 24 24',
     fill: 'none',
     stroke: color,
-    strokeWidth: active ? 2.2 : 1.8,
+    strokeWidth: active ? 2 : 1.7,
     strokeLinecap: 'round' as const,
     strokeLinejoin: 'round' as const,
   };
@@ -46,9 +50,8 @@ function TabIcon({ routeName, color, active }: { routeName: string; color: strin
     case 'diagnoses':
       return (
         <Svg {...props}>
-          <Path d="M4 12a8 8 0 1 0 2.4-5.7" />
-          <Path d="M4 4.5v3.6h3.6" />
-          <Path d="M12 8v4.3l2.8 1.7" />
+          <Path d="M6.8 4h10.4A2.8 2.8 0 0 1 20 6.8v7.4a2.8 2.8 0 0 1-2.8 2.8H12l-4 3.4V17H6.8A2.8 2.8 0 0 1 4 14.2V6.8A2.8 2.8 0 0 1 6.8 4z" />
+          <Path d="M8.4 10.5h.01M12 10.5h.01M15.6 10.5h.01" strokeWidth={2.4} />
         </Svg>
       );
     case 'profile':
@@ -82,21 +85,14 @@ function TabItem({ label, routeName, focused, accessibilityLabel, onPress, onLon
       accessibilityState={{ selected: focused }}
       onPress={onPress}
       onLongPress={onLongPress}
-      containerStyle={{ minWidth: 56 }}
-      className="min-h-[48px] min-w-[56px] items-center justify-center gap-[4px]"
+      className={`h-[44px] w-[44px] items-center justify-center rounded-[14px] ${focused ? 'bg-auth-brand-soft' : ''}`}
     >
       <TabIcon routeName={routeName} color={color} active={focused} />
-      <Text
-        className={`font-manrope-semibold text-[11px] leading-[15px] ${focused ? 'text-auth-brand' : 'text-auth-text-muted'}`}
-        numberOfLines={1}
-      >
-        {label}
-      </Text>
     </PressableScale>
   );
 }
 
-/** The raised scan button: 60dp, brand gradient, white ring (`.tab-fab`). */
+/** The raised scan button: 56dp, brand gradient inside a 4dp white ring (`.tab-fab`). */
 function ScanButton({ onPress }: { onPress: () => void }) {
   return (
     <PressableScale
@@ -104,12 +100,11 @@ function ScanButton({ onPress }: { onPress: () => void }) {
       accessibilityLabel="Scan sticker"
       accessibilityHint="Opens the sticker scanner"
       onPress={onPress}
-      containerStyle={{ marginTop: -32 }}
-      className="h-[60px] w-[60px] items-center justify-center rounded-[20px] bg-auth-surface"
+      className="h-[56px] w-[56px] rounded-[20px] border-[4px] border-auth-surface bg-auth-surface"
       style={authShadows.cta}
     >
-      <View className="h-[52px] w-[52px] items-center justify-center overflow-hidden rounded-[16px]">
-        <Svg width={52} height={52} style={{ position: 'absolute' }}>
+      <View className="h-[48px] w-[48px] items-center justify-center overflow-hidden rounded-[16px]">
+        <Svg width={SCAN_FILL} height={SCAN_FILL} style={{ position: 'absolute' }}>
           <Defs>
             <LinearGradient id="dockFab" x1="0.158" y1="-0.092" x2="0.842" y2="1.092">
               <Stop offset="0" stopColor={authColors.accent} />
@@ -117,16 +112,16 @@ function ScanButton({ onPress }: { onPress: () => void }) {
               <Stop offset="1" stopColor={authColors.brandDeep} />
             </LinearGradient>
           </Defs>
-          <Rect width={52} height={52} fill="url(#dockFab)" />
+          <Rect width={SCAN_FILL} height={SCAN_FILL} fill="url(#dockFab)" />
         </Svg>
         <View>
           <Svg
-            width={ICON}
-            height={ICON}
+            width={SCAN_ICON}
+            height={SCAN_ICON}
             viewBox="0 0 24 24"
             fill="none"
             stroke={authColors.onBrand}
-            strokeWidth={1.8}
+            strokeWidth={2}
             strokeLinecap="round"
             strokeLinejoin="round"
           >
@@ -148,10 +143,10 @@ export function FloatingTabBar({ state, descriptors, emitter, navigateToTab, ins
   const scanAfter = Math.floor(state.routes.length / 2) - 1;
 
   return (
-    <View className="bg-auth-background px-[16px] pt-[8px]" style={{ paddingBottom: Math.max(insets.bottom, 12) + 8 }}>
+    <View className="bg-auth-background px-[28px] pt-[8px]" style={{ paddingBottom: tabDock.bottom(insets.bottom) }}>
       <View
         accessibilityRole="tablist"
-        className="h-[72px] flex-row items-center justify-around rounded-[28px] bg-auth-surface/95 px-[8px]"
+        className="h-[64px] flex-row items-center rounded-dock bg-auth-surface/[0.94] px-[8px]"
         style={[homeBlueShadows.dock]}
       >
         {state.routes.map((route, index) => {
@@ -169,15 +164,21 @@ export function FloatingTabBar({ state, descriptors, emitter, navigateToTab, ins
 
           return (
             <Fragment key={route.key}>
-              <TabItem
-                label={label}
-                routeName={route.name}
-                focused={focused}
-                accessibilityLabel={options.tabBarAccessibilityLabel}
-                onPress={onPress}
-                onLongPress={onLongPress}
-              />
-              {index === scanAfter ? <ScanButton onPress={() => router.push('/scan')} /> : null}
+              <View className="flex-1 items-center">
+                <TabItem
+                  label={label}
+                  routeName={route.name}
+                  focused={focused}
+                  accessibilityLabel={options.tabBarAccessibilityLabel}
+                  onPress={onPress}
+                  onLongPress={onLongPress}
+                />
+              </View>
+              {index === scanAfter ? (
+                <View className="-mt-[24px] w-[64px] items-center">
+                  <ScanButton onPress={() => router.push('/scan')} />
+                </View>
+              ) : null}
             </Fragment>
           );
         })}
