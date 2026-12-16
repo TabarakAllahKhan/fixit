@@ -370,6 +370,8 @@ export const authColors = {
   successSoft: '#E3F6EA',
   warning: '#9A5806',
   warningBright: '#E28A08',
+  /** Unresolved and abandoned marks (`.badge.unres`). */
+  neutral: '#9AA6BD',
   error: '#C42A1E',
   errorSoft: '#FDE8E6',
   /** Fill of a field with an error (`.pwbox.bad`). */

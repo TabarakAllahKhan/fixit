@@ -8,11 +8,15 @@ at the start of every session. Contracts, technical history and lessons are in `
 
 ## 1. Now
 
-- **Appliances tab picture loops: implemented, uncommitted (2026-12-16, user chat request; no board).** The details
-  screen's washer swirl and kettle steam now play on the spotlight and grid cards (`AnimatedApplianceArt`), only while
-  the tab is focused, still under reduced motion. Other kinds have no loop. tsc, lint, 263/263 tests. **Not viewed.**
-  **Awaiting approval:** loops for the other 8 kinds, preview `mockups/home-blue/appliance-loops.html` (+ `.js`); no app
-  code yet. On `approved`: export to `assets/lottie/`, register in `constants/lottie.ts`, use in `AnimatedApplianceArt`.
+- **Blue Diagnoses tab, one screen: implemented, uncommitted (2026-12-16, user chat requests; no board).** The most
+  recently active appliance, then every in-progress diagnosis with all past ones beneath (all appliances; each card names
+  its own). The `past-diagnoses` screen, outcome donut, compact rows and "See all" are removed; the header search button
+  now opens a field on this screen. ⋮ opens the delete dialog. No backend change: `useDiagnosisHistory` loads all pages.
+  Card thumbnails loop too (2026-12-16, user chat request). tsc, lint, 270/270 tests. **Not viewed on web, Android or iOS.**
+- **Appliance picture loops: implemented, uncommitted (2026-12-16, user chat requests; no board).** Washer swirl, kettle
+  steam and now the other 8 kinds (`mockups/home-blue/appliance-loops.js` → `assets/lottie/art*.json`) play on the
+  Appliances spotlight and grid, the Diagnoses header and Appliance details, only while focused, still under reduced
+  motion. Diagnosis card pictures loop too; Home, notifications and welcome stay still. **Not viewed.**
 - **Floating tab dock: implemented, uncommitted (2026-12-16, user chat request; no board).** The grey strip behind the dock
   is gone: its wrapper is clear and absolute, and screens scroll behind it (replaces "stays in the layout flow" below).
   Home, Appliances, Diagnoses and Profile pad their content with `hooks/useTabDockSpace.ts`. tsc, lint, 263/263 tests.
@@ -291,7 +295,7 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 3. Package ID decision (`com.anonymous.fixit`) before wider distribution of the APK (§3).
 4. Before production: verified Render `TRUST_PROXY_HOPS`, email deliverability (§3).
 5. Device-test the items in §8; add database tests for the gaps in §5 (running them needs approval).
-6. Pending design: Diagnoses tab page, Appliances list follow-ups, the add-appliance decision.
+6. Pending design: Appliances list follow-ups, the add-appliance decision.
 
 ## 11. Approval records
 
@@ -317,5 +321,9 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 | `profile.html` mockup: Profile, photo sheet, sign-out sheet (Remotion activity card, Lottie icons; user asked to build it in chat) | approved 2026-12-14, built 2026-12-15 |
 | `appliance-details.html` mockup: Appliance details (user asked to build it in chat) | approved 2026-12-15, built 2026-12-16 |
 | `appliances-combined.html` mockup: Appliances tab (user asked to build it in chat) | approved 2026-12-14, built 2026-12-16 |
+
+| `diagnoses-combined.html` mockup: Diagnoses tab without appliance chips (user asked to build it in chat) | approved 2026-12-14, built 2026-12-16 |
+| Diagnoses on one screen, past screen and stats removed (user chat request; no board) | 2026-12-16 |
+| `appliance-loops.html`: loops for the other 8 appliance kinds (user asked to add them in chat) | 2026-12-16 |
 
 Database test, commit and live provider approvals do not carry over to a new session.

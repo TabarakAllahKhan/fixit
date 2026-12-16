@@ -56,6 +56,8 @@ module.exports = {
           success: '#0E7A3E',
           'success-soft': '#E3F6EA',
           warning: '#9A5806',
+          'warning-bright': '#E28A08',
+          neutral: '#9AA6BD',
           error: '#C42A1E',
           'error-soft': '#FDE8E6',
           'error-wash': '#FFF8F7',

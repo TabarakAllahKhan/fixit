@@ -2,6 +2,7 @@
  * Lottie animations of the blue screens. Exported from the approved mockups
  * (`mockups/home-blue/lottie-anims.js`: avatarRing, sparkle, lock, signOut,
  * photo; Appliance details: washerSpin, steam, trash) as Bodymovin JSON, 60 fps.
+ * The `art…` picture loops come from `mockups/home-blue/appliance-loops.js`.
  */
 export const lottieSources = {
   avatarRing: require('../../assets/lottie/avatarRing.json'),
@@ -12,6 +13,14 @@ export const lottieSources = {
   washerSpin: require('../../assets/lottie/washerSpin.json'),
   steam: require('../../assets/lottie/steam.json'),
   trash: require('../../assets/lottie/trash.json'),
+  artFridge: require('../../assets/lottie/artFridge.json'),
+  artDishwasher: require('../../assets/lottie/artDishwasher.json'),
+  artAc: require('../../assets/lottie/artAc.json'),
+  artMicro: require('../../assets/lottie/artMicro.json'),
+  artTv: require('../../assets/lottie/artTv.json'),
+  artOven: require('../../assets/lottie/artOven.json'),
+  artDryer: require('../../assets/lottie/artDryer.json'),
+  artPlug: require('../../assets/lottie/artPlug.json'),
 } as const;
 
 export type LottieName = keyof typeof lottieSources;

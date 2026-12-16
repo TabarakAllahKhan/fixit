@@ -35,6 +35,12 @@ export function useDeleteDiagnosis({ onDeleted }: { onDeleted?: (id: string) => 
     setStage({ step: 'menu', id, anchor });
   }, []);
 
+  /** Straight to the confirmation, for screens whose ⋮ has no menu (blue Diagnoses). */
+  const openConfirm = useCallback((id: string) => {
+    setError(null);
+    setStage({ step: 'confirm', id });
+  }, []);
+
   const askDelete = useCallback(() => {
     setStage((current) => (current.step === 'menu' ? { step: 'confirm', id: current.id } : current));
   }, []);
@@ -65,7 +71,7 @@ export function useDeleteDiagnosis({ onDeleted }: { onDeleted?: (id: string) => 
     onDeleted?.(id);
   }, [accessToken, onDeleted, showToast, stage]);
 
-  return { stage, deleting, error, isDeleting, openMenu, askDelete, close, confirm };
+  return { stage, deleting, error, isDeleting, openMenu, openConfirm, askDelete, close, confirm };
 }
 
 export type DeleteDiagnosisController = ReturnType<typeof useDeleteDiagnosis>;

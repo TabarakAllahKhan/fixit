@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { ApplianceArtLoop } from '@/components/appliances/AnimatedApplianceArt';
 import { monoFontFamily, SESSION_TONES } from '@/components/appliances/session-tones';
 import { AppIconImage } from '@/components/auth/AppIconImage';
 import { ApplianceArt, type ApplianceArtKind } from '@/components/auth/ApplianceArt';
@@ -69,6 +70,7 @@ export function DetailsHero({ kind, brand, modelNumber, status }: HeroProps) {
       <View className="h-[148px] w-[148px] items-center justify-center rounded-[40px] bg-details-art" style={detailsShadows.art}>
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           <ApplianceArt kind={kind} size={128} />
+          <ApplianceArtLoop kind={kind} size={128} />
         </View>
         {kind === 'washer' ? (
           // Centred on the door glass (50%, 58% of the tile).
