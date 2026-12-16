@@ -9,6 +9,8 @@ export interface Appliance {
   nickname: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Guessed by the backend from the chats; sent by the single-appliance request only. Display only. */
+  applianceKind?: string | null;
 }
 
 export type DiagnosisStatus = 'OPEN' | 'COMPLETED' | 'ABANDONED';

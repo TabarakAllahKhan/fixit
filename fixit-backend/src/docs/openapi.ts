@@ -181,6 +181,25 @@ export const openApiSpec = {
           updatedAt: { type: 'string', format: 'date-time' },
         },
       },
+      ApplianceDetailDto: {
+        type: 'object',
+        additionalProperties: false,
+        description:
+          'ApplianceDto plus applianceKind, a display-only guess read from the appliance\'s chats on request. It is never stored and never used by diagnosis.',
+        required: ['id', 'brand', 'modelNumber', 'createdAt', 'updatedAt', 'applianceKind'],
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+          brand: { type: 'string', maxLength: 120 },
+          modelNumber: { type: 'string', nullable: true, maxLength: 80 },
+          createdAt: { type: 'string', format: 'date-time' },
+          updatedAt: { type: 'string', format: 'date-time' },
+          applianceKind: {
+            type: 'string',
+            nullable: true,
+            enum: ['washer', 'dishwasher', 'dryer', 'fridge', 'ac', 'microwave', 'oven', 'kettle', 'tv', null],
+          },
+        },
+      },
       PaginatedApplianceDto: {
         type: 'object',
         additionalProperties: false,
@@ -913,7 +932,7 @@ export const openApiSpec = {
               required: ['success', 'data'],
               properties: {
                 success: { type: 'boolean', enum: [true] },
-                data: { $ref: '#/components/schemas/ApplianceDto' },
+                data: { $ref: '#/components/schemas/ApplianceDetailDto' },
               },
             },
           },

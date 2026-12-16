@@ -1,6 +1,6 @@
-import { ActivityIndicator, Modal, Pressable, Text, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { colors, shadows } from '@/constants/theme';
+import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { LottieIcon } from '@/components/profile/LottieIcon';
+import { authColors, detailsShadows } from '@/constants/theme';
 
 interface Props {
   visible: boolean;
@@ -25,7 +25,7 @@ function cascadeCopy(count: number): string {
   return `${history} This cannot be undone.`;
 }
 
-/** Penpot "09 Delete confirmation": names the appliance and states that its whole history goes with it. */
+/** Delete confirmation: names the appliance and states that its whole history goes with it. */
 export function DeleteApplianceModal({
   visible,
   applianceName,
@@ -37,37 +37,42 @@ export function DeleteApplianceModal({
 }: Props) {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={deleting ? undefined : onCancel} statusBarTranslucent>
-      <View className="flex-1 items-center justify-center bg-heading/50 px-6">
+      <View className="flex-1 items-center justify-center bg-details-scrim px-[24px]">
         <View
           accessibilityViewIsModal
-          className="w-full max-w-[420px] gap-4 rounded-hero bg-surface p-6"
-          style={shadows.menu}
+          className="max-h-[90%] w-full max-w-[420px] rounded-[28px] bg-auth-surface"
+          style={detailsShadows.dialog}
         >
-          <View className="h-12 w-12 items-center justify-center rounded-pill bg-error-soft">
-            <Ionicons name="trash-outline" size={22} color={colors.errorStrong} />
-          </View>
-          <Text accessibilityRole="header" className="font-manrope-bold text-hero-title text-primary">
-            Delete {applianceName}?
-          </Text>
-          <Text className="font-manrope-medium text-body text-secondary">{cascadeCopy(diagnosisCount)}</Text>
-          {error ? (
-            <Text accessibilityLiveRegion="polite" className="font-manrope-semibold text-body-sm text-error-strong">
-              {error}
+          <ScrollView bounces={false} contentContainerClassName="p-[22px]" showsVerticalScrollIndicator={false}>
+            <View className="h-[56px] w-[56px] items-center justify-center rounded-full bg-auth-error-soft">
+              <LottieIcon name="trash" size={48} />
+            </View>
+            <Text
+              accessibilityRole="header"
+              className="mt-[14px] font-manrope-bold text-[21px] leading-[29px] tracking-[-0.21px] text-auth-text"
+            >
+              Delete {applianceName}?
             </Text>
-          ) : null}
-          <View className="gap-2">
+            <Text className="mt-[6px] font-manrope-medium text-[14px] leading-[21px] text-auth-text-secondary">
+              {cascadeCopy(diagnosisCount)}
+            </Text>
+            {error ? (
+              <Text accessibilityLiveRegion="polite" className="mt-[8px] font-manrope-semibold text-[13px] leading-[18px] text-auth-error">
+                {error}
+              </Text>
+            ) : null}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={error ? 'Try deleting again' : 'Delete appliance'}
               accessibilityState={{ disabled: deleting, busy: deleting }}
               disabled={deleting}
               onPress={onConfirm}
-              className={`h-[52px] flex-row items-center justify-center gap-2 rounded-pill bg-error-strong ${
+              className={`mt-[18px] h-[52px] flex-row items-center justify-center gap-[8px] rounded-full bg-auth-error ${
                 deleting ? 'opacity-60' : ''
               }`}
             >
-              {deleting ? <ActivityIndicator size="small" color={colors.white} /> : null}
-              <Text className="font-manrope-bold text-card-title text-on-brand">
+              {deleting ? <ActivityIndicator size="small" color={authColors.onBrand} /> : null}
+              <Text className="font-manrope-bold text-[15px] leading-[20px] text-on-brand">
                 {deleting ? 'Deleting…' : error ? 'Try again' : 'Delete appliance'}
               </Text>
             </Pressable>
@@ -76,13 +81,13 @@ export function DeleteApplianceModal({
               accessibilityLabel="Cancel"
               disabled={deleting}
               onPress={onCancel}
-              className={`h-[52px] items-center justify-center rounded-pill border border-line-strong ${
+              className={`mt-[10px] h-[52px] items-center justify-center rounded-full border-[1.5px] border-details-outline ${
                 deleting ? 'opacity-40' : ''
               }`}
             >
-              <Text className="font-manrope-bold text-card-title text-primary">Cancel</Text>
+              <Text className="font-manrope-bold text-[15px] leading-[20px] text-auth-text">Cancel</Text>
             </Pressable>
-          </View>
+          </ScrollView>
         </View>
       </View>
     </Modal>

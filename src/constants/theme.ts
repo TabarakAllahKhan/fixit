@@ -582,3 +582,48 @@ export const authBlueMotion = {
   /** Welcome acts as the splash screen, then opens Log in. */
   splash: { duration: 2200 },
 } as const;
+
+/**
+ * Blue Appliance details (approved mockup `mockups/home-blue/appliance-details.html`,
+ * 2026-12-15). Colours otherwise reuse `authColors`; these are the extras,
+ * mirrored in tailwind.config.js as `details-*`.
+ */
+export const detailsColors = {
+  /** White tile behind the appliance picture (`.ad-art`). */
+  art: 'rgba(255, 255, 255, 0.96)',
+  /** Outline of the model tag and the "No diagnoses yet" pill on blue. */
+  tagBorder: 'rgba(255, 255, 255, 0.24)',
+  /** Abandoned / unresolved tiles and pills. */
+  neutralSoft: '#ECEFF5',
+  warningSoft: '#FFF3DD',
+  errorBorder: '#F6C9C4',
+  /** Outlined Cancel button of the delete dialog. */
+  outline: '#CDD7E8',
+  /** Delete dialog backdrop. */
+  scrim: 'rgba(5, 14, 40, 0.48)',
+} as const;
+
+/** Elevations of the same mockup; mirrored in tailwind.config.js `boxShadow`. */
+export const detailsShadows = {
+  art: { boxShadow: '0px 0px 0px 10px rgba(255, 255, 255, 0.12), 0px 20px 40px 0px rgba(3, 20, 80, 0.35)' },
+  /** 2dp brand outline of the in-progress card, plus the card shadow. */
+  current: { boxShadow: '0px 0px 0px 2px #0B5CF0, 0px 8px 24px 0px rgba(11, 40, 110, 0.07)' },
+  dialog: { boxShadow: '0px 24px 60px 0px rgba(5, 14, 40, 0.35)' },
+  appIcon: { boxShadow: '0px 10px 22px 0px rgba(11, 92, 240, 0.25)' },
+} as const;
+
+/**
+ * The stats card's motion: the mockup's `applianceStats` Remotion composition
+ * (30 fps frames, plays once, "↻" replays). Reduced motion shows the last frame.
+ */
+export const detailsMotion = {
+  fps: 30,
+  saved: 2,
+  total: 6,
+  last: 10,
+  statFrames: 14,
+  statRise: 8,
+  count: { from: 8, to: 34 },
+  line: { from: 4, to: 24 },
+  dot: { from: 30, stagger: 6, spring: { damping: 10, stiffness: 190 } },
+} as const;

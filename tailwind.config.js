@@ -68,6 +68,16 @@ module.exports = {
           'glass-border': 'rgba(255, 255, 255, 0.25)',
           badge: '#C42A1E',
         },
+        // Blue Appliance details (theme.ts `detailsColors`).
+        details: {
+          art: 'rgba(255, 255, 255, 0.96)',
+          'tag-border': 'rgba(255, 255, 255, 0.24)',
+          'neutral-soft': '#ECEFF5',
+          'warning-soft': '#FFF3DD',
+          'error-border': '#F6C9C4',
+          outline: '#CDD7E8',
+          scrim: 'rgba(5, 14, 40, 0.48)',
+        },
         // Blue Profile screen (theme.ts `profileBlueColors`).
         profile: {
           skeleton: '#E6ECF6',
@@ -136,6 +146,11 @@ module.exports = {
         'profile-badge': '0px 8px 16px 0px rgba(3, 20, 80, 0.3)',
         'profile-sheet': '0px -16px 40px 0px rgba(5, 18, 52, 0.2)',
         'profile-danger': '0px 12px 24px 0px rgba(196, 42, 30, 0.3)',
+        // Blue Appliance details (theme.ts `detailsShadows`).
+        'details-art': '0px 0px 0px 10px rgba(255, 255, 255, 0.12), 0px 20px 40px 0px rgba(3, 20, 80, 0.35)',
+        'details-current': '0px 0px 0px 2px #0B5CF0, 0px 8px 24px 0px rgba(11, 40, 110, 0.07)',
+        'details-dialog': '0px 24px 60px 0px rgba(5, 14, 40, 0.35)',
+        'details-app-icon': '0px 10px 22px 0px rgba(11, 92, 240, 0.25)',
         sheet: '0px -8px 32px 0px rgba(25, 39, 34, 0.05)',
         cta: '0px 8px 16px 0px rgba(23, 107, 91, 0.18)',
         'action-bar': '0px 12px 32px 0px rgba(25, 39, 34, 0.08)',

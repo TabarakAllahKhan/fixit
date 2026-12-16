@@ -19,6 +19,10 @@ Fix-It diagnoses **any** electrical household appliance. There is **no
 appliance type/category** anywhere (database, API, UI). The user never picks
 or types an appliance type.
 
+One display-only exception (requested by the user on 2026-12-16): `GET /appliances/:id` returns
+`applianceKind`, guessed from the appliance's saved chats to choose its picture. It is computed on
+request, never stored, never asked for, and never used by diagnosis, safety or parts.
+
 | Field | Required |
 | --- | --- |
 | Brand | Yes |

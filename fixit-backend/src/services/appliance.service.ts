@@ -8,6 +8,7 @@ import {
 } from '../types/appliance.dto.js';
 import { toPaginatedDto } from '../types/diagnosis.dto.js';
 import { HttpError } from '../utils/httpError.js';
+import { inferApplianceKind, type ApplianceKind } from './appliance-kind.js';
 import type {
   ApplianceIdParam,
   CreateApplianceInput,
@@ -66,7 +67,32 @@ export async function listAppliances(userId: string, query: ListAppliancesQuery)
   return toPaginatedDto(appliances.map(toApplianceDto), total, page, limit);
 }
 
-export async function getApplianceById(userId: string, params: ApplianceIdParam): Promise<ApplianceDto> {
+// Bounds on what is read to guess the picture: the machine is named early in a chat.
+const KIND_SESSION_LIMIT = 5;
+const KIND_MESSAGE_LIMIT = 10;
+
+// The picture is decoration, so a failed read must not fail the appliance request.
+async function readApplianceKind(userId: string, applianceId: string): Promise<ApplianceKind | null> {
+  try {
+    const sessions = await prisma.diagnosisSession.findMany({
+      where: { applianceId, userId },
+      orderBy: { updatedAt: 'desc' },
+      take: KIND_SESSION_LIMIT,
+      select: {
+        symptom: true,
+        messages: { orderBy: { createdAt: 'asc' }, take: KIND_MESSAGE_LIMIT, select: { role: true, content: true } },
+      },
+    });
+    return inferApplianceKind(sessions);
+  } catch {
+    return null;
+  }
+}
+
+export async function getApplianceById(
+  userId: string,
+  params: ApplianceIdParam,
+): Promise<ApplianceDto & { applianceKind?: ApplianceKind | null }> {
   // A nonexistent id and someone else's appliance share one response so this
   // lookup cannot be used to enumerate other users' appliances.
   const appliance = await prisma.appliance.findFirst({
@@ -78,7 +104,7 @@ export async function getApplianceById(userId: string, params: ApplianceIdParam)
     throw applianceNotFound();
   }
 
-  return toApplianceDto(appliance);
+  return { ...toApplianceDto(appliance), applianceKind: await readApplianceKind(userId, params.id) };
 }
 
 export async function updateAppliance(

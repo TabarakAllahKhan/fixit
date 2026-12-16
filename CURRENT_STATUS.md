@@ -4,10 +4,24 @@ Snapshot of where the project is **now**. Read `CLAUDE.md` (rules), `PROJECT_PLA
 at the start of every session. Contracts, technical history and lessons are in `fixit-backend/CONTEXT.md` (history:
 §14). Replace stale content rather than appending. Do not trust this file blindly: check `git status`.
 
-**Last updated:** 2026-12-15.
+**Last updated:** 2026-12-16.
 
 ## 1. Now
 
+- **Blue Appliance details: implemented, uncommitted (2026-12-16)** from the approved mockup
+  `mockups/home-blue/appliance-details.html` (no Penpot board; the user's chat request counted as the go-ahead). Scope set
+  by the user: **this screen only**. `useApplianceDetails`, navigation and delete are unchanged; no backend change. New:
+  `DetailsHeader`, `ApplianceStatsCard`, `DetailsSessionCard` (the history screen keeps `ApplianceSessionCard`),
+  `DetailsIcon`, `session-tones`, `lib/appliance-summary.ts` (+ tests), `details-*` tokens, `washerSpin` / `steam` / `trash`
+  Lotties. `ApplianceArt` gradient ids are now unique (hidden screens blanked the fills on web). Compared with the mockup on
+  web against a mock API (all 5 states, delete failure and retry, routes). **Not run on Android or iOS.** The washer swirl and steam loops are approved. The picture is guessed from brand / model / issue words, so a
+  brand-only appliance with no diagnoses shows a plug.
+- **Picture from chats (2026-12-16, uncommitted):** the backend's `appliance-kind.ts` reads up to 5 sessions × 10 messages
+  (user words first, then the assistant's) and `GET /appliances/:id` returns `applianceKind`. No migration, no extra AI
+  call. Only Appliance details uses it; list, Home and notifications still guess from typed words. Needs a backend
+  restart / redeploy. Oven and dryer pictures (`mockups/home-blue/appliance-art-oven-dryer.html`) and the washer swirl and
+  kettle steam loops: **approved in chat 2026-12-16**; pictures added to `ApplianceArt`.
+  Backend 2,750 and frontend 244 tests pass; not tried against real chats.
 - **Blue Home: implemented, uncommitted (2026-12-15)** from the approved mockup `mockups/home-blue/home-combined.html`
   (no Penpot board; the user's chat request counted as the go-ahead). New: `HomeTop` (logo, solid bell, greeting, radar dial
   that opens `/scan`), `HomeStatsRow`, `HomeActiveCard` (LIVE pill, 4-step timeline, Resume), `HomePromiseCard`, `Halo`,
@@ -259,5 +273,6 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 | `home-combined.html` mockup: Home (dial, stats, timeline, promise; user asked to build it in chat) | 2026-12-15 |
 | `notifications-screen.html` mockup: Notifications (4 screens; user asked to build it in chat) | 2026-12-15 |
 | `profile.html` mockup: Profile, photo sheet, sign-out sheet (Remotion activity card, Lottie icons; user asked to build it in chat) | approved 2026-12-14, built 2026-12-15 |
+| `appliance-details.html` mockup: Appliance details (user asked to build it in chat) | approved 2026-12-15, built 2026-12-16 |
 
 Database test, commit and live provider approvals do not carry over to a new session.

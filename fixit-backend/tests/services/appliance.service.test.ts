@@ -17,6 +17,7 @@ const { prisma } = vi.hoisted(() => ({
     },
     // Used by the deletion tests to prove exactly which rows are removed.
     diagnosisSession: {
+      findMany: vi.fn(),
       delete: vi.fn(),
       deleteMany: vi.fn(),
       update: vi.fn(),
@@ -91,6 +92,7 @@ beforeEach(() => {
   prisma.appliance.findFirst.mockResolvedValue(applianceRow());
   prisma.appliance.update.mockResolvedValue(applianceRow({ brand: 'Updated Brand' }));
   prisma.appliance.delete.mockResolvedValue(applianceRow());
+  prisma.diagnosisSession.findMany.mockResolvedValue([]);
 });
 
 describe('createAppliance', () => {
@@ -234,11 +236,28 @@ describe('getApplianceById', () => {
       where: { id: applianceId, userId },
       select: applianceDtoSelect,
     });
-    expect(result).toEqual(toApplianceDto(applianceRecord));
-    expect(Object.keys(result).sort()).toEqual([...DTO_KEYS].sort());
+    expect(result).toEqual({ ...toApplianceDto(applianceRecord), applianceKind: null });
+    expect(Object.keys(result).sort()).toEqual([...DTO_KEYS, 'applianceKind'].sort());
     expect(result).not.toHaveProperty('userId');
     expect(result).not.toHaveProperty('category');
     expect(result).not.toHaveProperty('nickname');
+  });
+
+  it('guesses the kind from this owner\'s chats only', async () => {
+    prisma.diagnosisSession.findMany.mockResolvedValueOnce([
+      { symptom: 'My washing machine shakes', messages: [] },
+    ]);
+
+    const result = await getApplianceById(userId, { id: applianceId });
+
+    expect(result.applianceKind).toBe('washer');
+    expect(prisma.diagnosisSession.findMany.mock.calls[0][0].where).toEqual({ applianceId, userId });
+  });
+
+  it('still returns the appliance when the chats cannot be read', async () => {
+    prisma.diagnosisSession.findMany.mockRejectedValueOnce(new Error('database unavailable'));
+
+    await expect(getApplianceById(userId, { id: applianceId })).resolves.toMatchObject({ applianceKind: null });
   });
 
   it('returns APPLIANCE_NOT_FOUND for a missing appliance', async () => {
