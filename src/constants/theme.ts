@@ -378,6 +378,27 @@ export const authColors = {
   errorWash: '#FFF8F7',
 } as const;
 
+/**
+ * Sticker scanner camera (approved mockup `mockups/home-blue/scanner.html`,
+ * Concept B). Colours otherwise reuse `authColors`; these sit on the live
+ * preview. Mirrored in tailwind.config.js as `scan-*`.
+ */
+export const scanColors = {
+  camera: '#05091A',
+  scrim: 'rgba(5, 9, 26, 0.55)',
+  barFade: 'rgba(5, 9, 26, 0.75)',
+  pill: 'rgba(5, 18, 52, 0.55)',
+  glass: 'rgba(255, 255, 255, 0.16)',
+  glassSoft: 'rgba(255, 255, 255, 0.12)',
+  glassBorder: 'rgba(255, 255, 255, 0.25)',
+  stepTrack: 'rgba(255, 255, 255, 0.25)',
+  stepText: 'rgba(255, 255, 255, 0.75)',
+  hotspotHalo: 'rgba(63, 184, 255, 0.35)',
+  thumb: '#22355E',
+  /** Dim over a photo that is being read. */
+  photoShade: 'rgba(5, 18, 52, 0.35)',
+} as const;
+
 /** Elevations from the same mockup; mirrored in tailwind.config.js `boxShadow`. */
 export const authShadows = {
   cta: { boxShadow: '0px 12px 28px 0px rgba(11, 92, 240, 0.35)' },

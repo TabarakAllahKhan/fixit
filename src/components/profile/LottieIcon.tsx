@@ -10,6 +10,8 @@ interface Props {
   name: LottieName;
   /** Width and height in dp; the animation scales to fit. */
   size: number;
+  /** Only for a composition that is not square. */
+  height?: number;
 }
 
 /**
@@ -17,7 +19,7 @@ interface Props {
  * focused and shows a still frame under reduced motion (the mockup's
  * `goToAndStop(totalFrames / 2)`). Decorative, so hidden from screen readers.
  */
-export function LottieIcon({ name, size }: Props) {
+export function LottieIcon({ name, size, height = size }: Props) {
   const reduceMotion = useReducedMotion();
   const ref = useRef<LottieView>(null);
 
@@ -34,7 +36,7 @@ export function LottieIcon({ name, size }: Props) {
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       pointerEvents="none"
-      style={{ width: size, height: size }}
+      style={{ width: size, height }}
     >
       <LottieView
         ref={ref}
@@ -42,7 +44,7 @@ export function LottieIcon({ name, size }: Props) {
         loop
         autoPlay={!reduceMotion}
         progress={reduceMotion ? profileBlueMotion.stillProgress : undefined}
-        style={{ width: size, height: size }}
+        style={{ width: size, height }}
       />
     </View>
   );

@@ -1,6 +1,6 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { colors } from '@/constants/theme';
+import { authColors, scanColors } from '@/constants/theme';
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
@@ -10,15 +10,11 @@ interface ButtonProps {
   icon?: IconName;
   disabled?: boolean;
   loading?: boolean;
-  /** `dark` is for use over the camera preview. */
-  tone?: 'light' | 'dark';
 }
 
 /** Outlined secondary action, e.g. "Choose from gallery" or "Retake". */
-export function ScanSecondaryButton({ label, onPress, icon, disabled = false, loading = false, tone = 'light' }: ButtonProps) {
+export function ScanSecondaryButton({ label, onPress, icon, disabled = false, loading = false }: ButtonProps) {
   const isDisabled = disabled || loading;
-  const dark = tone === 'dark';
-  const iconColor = dark ? colors.white : colors.brand;
 
   return (
     <Pressable
@@ -27,48 +23,64 @@ export function ScanSecondaryButton({ label, onPress, icon, disabled = false, lo
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       disabled={isDisabled}
       onPress={onPress}
-      className={`min-h-[52px] w-full flex-row items-center justify-center gap-2 rounded-[14px] border px-5 ${
-        dark ? 'border-[#FFFFFF38] bg-[#FFFFFF1F]' : 'border-line-strong bg-surface'
-      } ${isDisabled ? 'opacity-50' : ''}`}
-      style={({ pressed }) => (!isDisabled && pressed ? (dark ? styles.darkPressed : styles.lightPressed) : undefined)}
+      className={`min-h-[52px] w-full flex-row items-center justify-center gap-[8px] rounded-[18px] border border-auth-border bg-auth-surface px-[20px] ${
+        isDisabled ? 'opacity-50' : ''
+      }`}
+      style={({ pressed }) => (!isDisabled && pressed ? styles.lightPressed : undefined)}
     >
       {loading ? (
-        <ActivityIndicator size="small" color={iconColor} />
+        <ActivityIndicator size="small" color={authColors.brand} />
       ) : icon ? (
-        <Ionicons name={icon} size={18} color={iconColor} />
+        <Ionicons name={icon} size={18} color={authColors.brand} />
       ) : null}
-      <Text
-        className={`font-manrope-semibold text-[15px] leading-5 ${dark ? 'text-surface' : 'text-brand'}`}
-      >
-        {label}
-      </Text>
+      <Text className="font-manrope-bold text-[15px] leading-[20px] text-auth-text">{label}</Text>
+    </Pressable>
+  );
+}
+
+/** Square gallery button beside the shutter, on the camera preview. */
+export function GalleryButton({ onPress, disabled, loading }: { onPress: () => void; disabled: boolean; loading: boolean }) {
+  const isDisabled = disabled || loading;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Choose from gallery"
+      accessibilityState={{ disabled: isDisabled, busy: loading }}
+      disabled={isDisabled}
+      onPress={onPress}
+      className={`min-w-[56px] items-center gap-[4px] ${isDisabled ? 'opacity-50' : ''}`}
+      style={({ pressed }) => (!isDisabled && pressed ? styles.linkPressed : undefined)}
+    >
+      <View className="h-[48px] w-[48px] items-center justify-center rounded-[14px] border-2 border-auth-surface bg-scan-thumb">
+        {loading ? (
+          <ActivityIndicator size="small" color={authColors.onBrand} />
+        ) : (
+          <Ionicons name="images-outline" size={22} color={authColors.onBrand} />
+        )}
+      </View>
+      <Text className="font-manrope-bold text-[11px] text-on-brand">Gallery</Text>
     </Pressable>
   );
 }
 
 /**
  * The always-available way out of the scan flow. Large touch target, plain
- * wording, never disabled.
+ * wording, never disabled. `dark` is for use over the camera preview.
  */
 export function ManualEntryLink({ onPress, tone = 'light' }: { onPress: () => void; tone?: 'light' | 'dark' }) {
-  const dark = tone === 'dark';
+  const color = tone === 'dark' ? 'text-on-brand' : 'text-auth-brand';
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel="I can't find the model sticker. Enter details manually."
       onPress={onPress}
       hitSlop={8}
-      className="min-h-[48px] items-center justify-center px-4"
+      className="min-h-[48px] items-center justify-center px-[16px]"
       style={({ pressed }) => (pressed ? styles.linkPressed : undefined)}
     >
-      <View className="flex-row items-center gap-1.5">
-        <Ionicons name="create-outline" size={16} color={dark ? colors.white : colors.brand} />
-        <Text
-          className={`font-manrope-semibold text-[15px] leading-5 underline ${dark ? 'text-surface' : 'text-brand'}`}
-        >
-          I can&apos;t find the model sticker
-        </Text>
-      </View>
+      <Text className={`text-center font-manrope-semibold text-[13px] leading-[18px] ${color}`}>
+        I can&apos;t find the sticker · <Text className="underline">Enter details</Text>
+      </Text>
     </Pressable>
   );
 }
@@ -83,19 +95,23 @@ export function ShutterButton({ onPress, disabled, busy }: { onPress: () => void
       accessibilityState={{ disabled: isDisabled, busy }}
       disabled={isDisabled}
       onPress={onPress}
-      className={`h-[72px] w-[72px] items-center justify-center rounded-full border-4 border-white ${
+      className={`h-[80px] w-[80px] items-center justify-center rounded-full border-4 border-auth-surface ${
         isDisabled ? 'opacity-50' : ''
       }`}
-      style={({ pressed }) => (!isDisabled && pressed ? styles.shutterPressed : undefined)}
+      style={({ pressed }) => [styles.shutter, !isDisabled && pressed ? styles.shutterPressed : null]}
     >
-      {busy ? <ActivityIndicator color={colors.white} /> : <View className="h-[56px] w-[56px] rounded-full bg-white" />}
+      {busy ? (
+        <ActivityIndicator color={authColors.onBrand} />
+      ) : (
+        <View className="h-[60px] w-[60px] rounded-full bg-auth-surface" />
+      )}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  lightPressed: { backgroundColor: colors.brandSoft },
-  darkPressed: { backgroundColor: 'rgba(255,255,255,0.2)' },
+  lightPressed: { backgroundColor: authColors.brandSoft },
   linkPressed: { opacity: 0.6 },
+  shutter: { backgroundColor: scanColors.glassSoft },
   shutterPressed: { transform: [{ scale: 0.94 }] },
 });

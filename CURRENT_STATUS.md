@@ -18,11 +18,21 @@ at the start of every session. Contracts, technical history and lessons are in `
   No current caller reaches that check (diagnosis runs on Gemini, which is unaffected). `npm test` 2,782/2,782, both
   typechecks; no live Groq call. **Open:** `providerFailedGeneration` is still not filled from real errors, and
   `providerErrorMessage` still holds the response body text (secrets redacted, cut at 300).
-- **Sticker auto-capture: implemented, uncommitted (2026-12-17, user chat request; no board).** Scan screen: Start Scan,
-  2 s countdown (Cancel), one photo, then read automatically from the existing "Check your photo" preview. Manual shutter,
-  gallery, retry and backend unchanged. `lib/countdown.ts` (+ 3 tests). tsc, lint, 273/273. Vitest sometimes fails all
-  files with "failed to find the runner" (cause unknown; rerun). **Not run on any device or web** (Tecno Camon 18P
-  checks pending). Seen, not changed: `AuthPrimaryButton` loading text ("Reading your sticker…") is white on light grey.
+- **True sticker auto-capture + scanner Concept B: verified on device (user-reported 2026-12-17), uncommitted (2026-12-17, user request; plan in the vault,
+  `OCR/REAL TIME CAPTURE.md`).** VisionCamera 5 + on-device ML Kit: live guidance, one photo once the text is framed and
+  steady, one `/ocr/sticker` call, same intake form. Start Scan / countdown removed; shutter, gallery, manual entry kept.
+  UI follows `mockups/home-blue/scanner.html` Concept B. Logic in `lib/sticker-autocapture.ts` (thresholds:
+  `AUTO_CAPTURE`), camera in `components/scan/StickerCamera(.web).tsx`. No glare check; "dark" only shows when the text
+  is not already good. Android `minSdkVersion` 26, `CAMERA` permission: so older installed builds need a new APK. tsc, lint, 286/286,
+  web and Android JS export, local arm64 debug APK built.
+  **Tolerance pass (2026-12-17, user request, after shaky-hand guidance flicker):** looser framing limits with
+  hysteresis (`AUTO_CAPTURE.HOLD`), 400ms grace for shakes and poor frames, 600ms before the instruction changes,
+  600ms steady time. Readability minimums unchanged. tsc, lint, 295/295. **Second pass (2026-12-17, after device feedback):** readable text is now accepted anywhere in the frame; position only matters if text leaves the screen or is too small (13px, 11px held). 600ms grace, 900ms before the instruction changes, movement measured on lines read twice. tsc, lint, 296/296.
+  **Verified:** the user tested the second pass and reports it works well. Individual checks (moving capture, photo
+  orientation, heat, dim light) were not reported; iOS not run.
+- **Local Android build (this PC):** no installed JDK, and Windows long paths are off (ninja fails in
+  `react-native-gesture-handler`). Built with a temporary JDK 17 plus a short CMake staging dir in the generated
+  `android/` (removed afterwards). EAS builds are not affected by these.
 - **Blue Diagnoses tab, one screen: implemented, uncommitted (2026-12-16, user chat requests; no board).** The most
   recently active appliance, then every in-progress diagnosis with all past ones beneath (all appliances; each card names
   its own). The `past-diagnoses` screen, outcome donut, compact rows and "See all" are removed; the header search button
@@ -216,6 +226,7 @@ Contract, rules, client behaviour and the auth concurrency review and tests: `CO
 
 | Check (latest run) | Result |
 | --- | --- |
+| Sticker auto-capture after the second tolerance pass, on the user's Android phone (user-reported 2026-12-17); agent-run `npm test`, `tsc --noEmit`, `npx expo lint` | working fine; 296/296, passed, passed |
 | Groq Vision sticker OCR on a physical device against Render `70df4d1` (user-reported 2026-12-14) | tested by the user; individual results not recorded |
 | `flow-docs` update (2026-12-14, agent-run): `source.js` regenerated; a script loaded all 5 pages' flow data and checked every path's steps and pipeline nodes. Not viewed in a browser; no backend code changed, so no tests run | 0 problems |
 | Groq Vision integration (2026-12-12, agent-run, local, mocked Groq, DB-free): `npm test` (includes the 57 POC tests), `typecheck`, `typecheck:test`, `build`, `test:ocr-real`, POC dry run | 2,729/2,729 in 60 files; passed; passed; passed; 3/3; hashes ok |
@@ -340,6 +351,6 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 | `diagnoses-combined.html` mockup: Diagnoses tab without appliance chips (user asked to build it in chat) | approved 2026-12-14, built 2026-12-16 |
 | Diagnoses on one screen, past screen and stats removed (user chat request; no board) | 2026-12-16 |
 | `appliance-loops.html`: loops for the other 8 appliance kinds (user asked to add them in chat) | 2026-12-16 |
-| Scan screen auto-capture additions (user chat request; no board) | 2026-12-17 |
+| `scanner.html` **Concept B**: scanner with live guidance and auto-capture (user chat request; no board) | 2026-12-17 |
 
 Database test, commit and live provider approvals do not carry over to a new session.

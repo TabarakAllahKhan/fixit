@@ -62,6 +62,19 @@ module.exports = {
           'error-soft': '#FDE8E6',
           'error-wash': '#FFF8F7',
         },
+        // Sticker scanner camera (theme.ts `scanColors`).
+        scan: {
+          camera: '#05091A',
+          pill: 'rgba(5, 18, 52, 0.55)',
+          glass: 'rgba(255, 255, 255, 0.16)',
+          'glass-soft': 'rgba(255, 255, 255, 0.12)',
+          'glass-border': 'rgba(255, 255, 255, 0.25)',
+          'step-track': 'rgba(255, 255, 255, 0.25)',
+          'step-text': 'rgba(255, 255, 255, 0.75)',
+          'hotspot-halo': 'rgba(63, 184, 255, 0.35)',
+          thumb: '#22355E',
+          'photo-shade': 'rgba(5, 18, 52, 0.35)',
+        },
         // Notifications screen (theme.ts `notificationColors`).
         notify: {
           'tech-bg': '#FFF8F7',

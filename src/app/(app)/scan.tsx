@@ -1,18 +1,43 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import {
+  ActivityIndicator,
+  AppState,
+  Image,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+  type LayoutChangeEvent,
+} from 'react-native';
+import { useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import * as Linking from 'expo-linking';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useFocusEffect, useRouter } from 'expo-router';
-import { AuthPrimaryButton } from '@/components/auth/AuthPrimaryButton';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { FormMessage } from '@/components/auth/FormMessage';
-import { ManualEntryLink, ScanSecondaryButton, ShutterButton } from '@/components/scan/ScanButtons';
-import { colors, fontFamily, spacing } from '@/constants/theme';
+import { BlueSubmitButton } from '@/components/auth/BlueSubmitButton';
+import { FocusedStatusBar } from '@/components/auth/FocusedStatusBar';
+import { LottieIcon } from '@/components/profile/LottieIcon';
+import { ManualEntryLink, ScanSecondaryButton } from '@/components/scan/ScanButtons';
+import { ScanCameraOverlay } from '@/components/scan/ScanCameraOverlay';
+import { ScanReadingView } from '@/components/scan/ScanReadingView';
+import { ScanStepper } from '@/components/scan/ScanStepper';
+import { StickerCamera } from '@/components/scan/StickerCamera';
+import type { FrameSample, StickerCameraHandle } from '@/components/scan/sticker-camera-types';
+import { authColors, authShadows, fontFamily, scanColors, spacing } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError } from '@/lib/api';
-import { createCountdown } from '@/lib/countdown';
+import {
+  AUTO_CAPTURE,
+  createStabilityTracker,
+  evaluateSample,
+  GUIDANCE_TEXT,
+  guideRect,
+  sampleSignature,
+  type GuidanceKind,
+} from '@/lib/sticker-autocapture';
 import {
   isEmptyScan,
   isRetryableScanError,
@@ -24,26 +49,23 @@ import {
   CAMERA_START_ERROR,
   getCameraAccess,
   photoErrorMessage,
-  photoFromCapture,
   photoFromPickerResult,
   type PhotoSource,
   type StickerPhoto,
 } from '@/lib/sticker-photo';
 
-const COUNTDOWN_SECONDS = 2;
-/** Keeps the frame clear of the bottom bar (Start Scan, shutter row, manual link). */
-const BAR_CLEARANCE = 244;
+const INITIAL_GUIDANCE = 'Fit the model sticker inside the frame';
 
 /**
  * Model-sticker capture. Every state keeps two ways forward that do not need
  * the camera: choosing a photo from the gallery and entering details manually.
  */
 export default function Scan() {
-  const insets = useSafeAreaInsets();
+  const window = useWindowDimensions();
   const router = useRouter();
   const { accessToken } = useAuth();
   const [permission, requestPermission] = useCameraPermissions();
-  const cameraRef = useRef<CameraView>(null);
+  const cameraRef = useRef<StickerCameraHandle>(null);
   const capturingRef = useRef(false);
   const pickingRef = useRef(false);
 
@@ -60,23 +82,42 @@ export default function Scan() {
   const scanningRef = useRef(false);
   const scanTokenRef = useRef(0);
   const focusedRef = useRef(true);
-  const [countdown] = useState(createCountdown);
-  const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   // Bumped when the screen is left, so a capture still in flight is dropped.
   const captureTokenRef = useRef(0);
 
-  const cancelCountdown = useCallback(() => {
-    countdown.cancel();
-    setSecondsLeft(null);
-  }, [countdown]);
+  // Auto-capture: what the preview shows, what to say, and when to shoot.
+  const [tracker] = useState(createStabilityTracker);
+  const autoCapturingRef = useRef(false);
+  const [appActive, setAppActive] = useState(true);
+  const [view, setView] = useState({ width: window.width, height: window.height });
+  const [area, setArea] = useState<{ y: number; height: number } | null>(null);
+  const [guidance, setGuidance] = useState<GuidanceKind | 'steady' | null>(null);
+  const [metrics, setMetrics] = useState<string | null>(null);
+  const guide = area ? guideRect(view.width, area.y, area.height) : null;
 
-  // Backgrounding the app does not blur the screen, so cancel there too.
+  const resetGuidance = useCallback(() => {
+    tracker.reset(Date.now());
+    setGuidance(null);
+  }, [tracker]);
+
+  // Backgrounding the app does not blur the screen, so release the camera there too.
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') cancelCountdown();
+      setAppActive(state === 'active');
+      if (state !== 'active') resetGuidance();
     });
     return () => subscription.remove();
-  }, [cancelCountdown]);
+  }, [resetGuidance]);
+
+  // Guidance must not outlive the recognitions it came from.
+  const watching = focused && appActive && !photo;
+  useEffect(() => {
+    if (!watching) return undefined;
+    const timer = setInterval(() => {
+      if (tracker.expire(Date.now())) setGuidance('search');
+    }, 250);
+    return () => clearInterval(timer);
+  }, [watching, tracker]);
 
   // Only one camera preview may be active; release it when the screen is
   // covered (e.g. by manual entry) and remount it on return.
@@ -84,14 +125,14 @@ export default function Scan() {
     useCallback(() => {
       setFocused(true);
       focusedRef.current = true;
+      resetGuidance();
       return () => {
         focusedRef.current = false;
         setFocused(false);
         setCameraReady(false);
         captureTokenRef.current += 1;
-        cancelCountdown();
       };
-    }, [cancelCountdown]),
+    }, [resetGuidance]),
   );
 
   // A new photo starts a fresh review; any in-flight scan of the old one is ignored.
@@ -101,12 +142,14 @@ export default function Scan() {
     setScanning(false);
     setScanError(null);
     setPhoto({ value, source });
+    // The preview unmounts with the camera; it reports ready again on return.
+    setCameraReady(false);
   }
 
   const enterManually = useCallback(() => router.push('/diagnose/new'), [router]);
 
   async function pickFromGallery(): Promise<void> {
-    if (pickingRef.current || capturingRef.current || countdown.isRunning()) return;
+    if (pickingRef.current || capturingRef.current || autoCapturingRef.current) return;
     pickingRef.current = true;
     setPicking(true);
     setError(null);
@@ -133,7 +176,7 @@ export default function Scan() {
     setCapturing(true);
     setError(null);
     try {
-      const captured = photoFromCapture(await cameraRef.current?.takePictureAsync({ quality: 0.7 }));
+      const captured = (await cameraRef.current?.takePhoto()) ?? null;
       if (token !== captureTokenRef.current) return null;
       if (!captured) {
         setError(photoErrorMessage('camera'));
@@ -151,19 +194,41 @@ export default function Scan() {
   }
 
   async function takePhoto(): Promise<void> {
-    if (!cameraReady || countdown.isRunning()) return;
+    if (!cameraReady || autoCapturingRef.current) return;
     await capturePhoto();
   }
 
-  // Count down, take one photo and read that same photo. A failure is never
-  // recaptured automatically: the preview offers the usual retry or retake.
-  function startScan(): void {
-    if (!cameraReady || capturingRef.current || pickingRef.current) return;
-    setError(null);
-    countdown.start(COUNTDOWN_SECONDS, setSecondsLeft, () => {
-      setSecondsLeft(null);
-      void capturePhoto().then((captured) => (captured ? readPhoto(captured) : undefined));
-    });
+  // The sticker is framed and steady: take one photo and read that same photo.
+  // A failure is never recaptured automatically: the tracker stays fired until
+  // the user comes back to the camera, and the shutter still works.
+  function autoCapture(): void {
+    autoCapturingRef.current = true;
+    void capturePhoto()
+      .then((captured) => (captured ? readPhoto(captured) : undefined))
+      .finally(() => {
+        autoCapturingRef.current = false;
+      });
+  }
+
+  function onSample({ lines, luma }: FrameSample): void {
+    if (!cameraReady || !guide || photo || !focusedRef.current) return;
+    if (capturingRef.current || pickingRef.current || autoCapturingRef.current) return;
+    const evaluation = evaluateSample(lines, luma, guide, AUTO_CAPTURE, tracker.holding());
+    const now = Date.now();
+    const phase = tracker.step(evaluation, sampleSignature(lines), guide.w, now);
+    if (phase === null) return; // The same recognition again.
+    setGuidance(tracker.show(phase === 'searching' ? evaluation.guidance : 'steady', now));
+    if (__DEV__) {
+      setMetrics(
+        `width ${evaluation.coverage.toFixed(2)} · line ${evaluation.linePx.toFixed(0)}px · off ${evaluation.offset.toFixed(2)} · light ${evaluation.luma?.toFixed(0) ?? '?'}`,
+      );
+    }
+    if (phase === 'capture') autoCapture();
+  }
+
+  function onAreaLayout(event: LayoutChangeEvent): void {
+    const { y, height } = event.nativeEvent.layout;
+    setArea({ y, height });
   }
 
   // Upload the reviewed photo for brand/model reading. The ref blocks a second
@@ -229,43 +294,60 @@ export default function Scan() {
     setScanError(null);
     setPhoto(null);
     setError(null);
+    resetGuidance();
   }
+
+  // The panel screens keep the navigation header, for the way back.
+  const panelHeader = (
+    <Stack.Screen
+      options={{ headerShown: true, headerStyle: { backgroundColor: authColors.background }, headerTintColor: authColors.textPrimary }}
+    />
+  );
 
   // Preview works regardless of camera permission (gallery photos need none).
   if (photo) {
     const fromGallery = photo.source === 'gallery';
     return (
       <SafeAreaView style={styles.panel} edges={['bottom', 'left', 'right']}>
+        {panelHeader}
         <ScrollView contentContainerStyle={styles.panelContent} showsVerticalScrollIndicator={false}>
-          <Text style={styles.title}>Check your photo</Text>
-          <Text style={styles.body}>
-            Make sure the brand and model number are sharp and fully in view. We will read them for you, and you
-            can check and correct them before starting.
-          </Text>
-          <View style={styles.previewFrame}>
-            <Image
-              source={{ uri: photo.value.uri }}
-              style={styles.preview}
-              resizeMode="contain"
-              accessibilityLabel="Photo of the model sticker"
-              onError={() => {
-                setPhoto(null);
-                setError(photoErrorMessage(photo.source));
-              }}
-            />
+          <View className="mb-[24px]">
+            <ScanStepper current={1} tone="light" />
           </View>
-          {scanError || error ? (
-            <View style={styles.message}>
-              <FormMessage message={scanError?.message ?? error ?? ''} />
-            </View>
-          ) : null}
+          {scanning ? (
+            <ScanReadingView uri={photo.value.uri} photoWidth={window.width - spacing.screen * 2} />
+          ) : (
+            <>
+              <Text style={styles.title}>Check your photo</Text>
+              <Text style={styles.body}>
+                Make sure the brand and model number are sharp and fully in view. We will read them for you, and you
+                can check and correct them before starting.
+              </Text>
+              <View style={styles.previewFrame}>
+                <Image
+                  source={{ uri: photo.value.uri }}
+                  style={styles.preview}
+                  resizeMode="contain"
+                  accessibilityLabel="Photo of the model sticker"
+                  onError={() => {
+                    setPhoto(null);
+                    setError(photoErrorMessage(photo.source));
+                  }}
+                />
+              </View>
+              {scanError || error ? (
+                <View style={styles.message}>
+                  <FormMessage message={scanError?.message ?? error ?? ''} />
+                </View>
+              ) : null}
+            </>
+          )}
           <View style={styles.actions}>
             {/* Without a retryable failure the primary action is reading the photo. */}
-            {!scanError || scanError.retryable ? (
-              <AuthPrimaryButton
+            {!scanning && (!scanError || scanError.retryable) ? (
+              <BlueSubmitButton
                 label={scanError ? 'Try again' : 'Use this photo'}
                 loadingLabel="Reading your sticker…"
-                loading={scanning}
                 onPress={() => void readPhoto()}
               />
             ) : null}
@@ -299,7 +381,8 @@ export default function Scan() {
   if (access === 'loading') {
     return (
       <View style={[styles.panel, styles.center]}>
-        <ActivityIndicator color={colors.brand} accessibilityLabel="Checking camera access" />
+        {panelHeader}
+        <ActivityIndicator color={authColors.brand} accessibilityLabel="Checking camera access" />
       </View>
     );
   }
@@ -315,12 +398,22 @@ export default function Scan() {
 
     return (
       <SafeAreaView style={styles.panel} edges={['bottom', 'left', 'right']}>
+        {panelHeader}
         <ScrollView contentContainerStyle={styles.panelContent} showsVerticalScrollIndicator={false}>
-          <View style={styles.iconBadge}>
-            <Ionicons name={cameraFailed || blocked ? 'videocam-off-outline' : 'camera-outline'} size={26} color={colors.brand} />
+          <View className="mb-[8px] h-[200px] w-[200px] items-center justify-center self-center">
+            <View className="absolute">
+              <LottieIcon name="orb" size={200} />
+            </View>
+            <View className="h-[96px] w-[96px] items-center justify-center rounded-[32px] bg-auth-brand" style={authShadows.cta}>
+              {cameraFailed || blocked ? (
+                <Ionicons name="videocam-off-outline" size={48} color={authColors.onBrand} />
+              ) : (
+                <LottieIcon name="photoLight" size={72} />
+              )}
+            </View>
           </View>
-          <Text style={styles.title}>{title}</Text>
-          <Text style={styles.body}>{body}</Text>
+          <Text style={[styles.title, styles.centered]}>{title}</Text>
+          <Text style={[styles.body, styles.centered]}>{body}</Text>
           {error ? (
             <View style={styles.message}>
               <FormMessage message={error} />
@@ -328,17 +421,18 @@ export default function Scan() {
           ) : null}
           <View style={styles.actions}>
             {cameraFailed ? (
-              <AuthPrimaryButton
+              <BlueSubmitButton
                 label="Try the camera again"
+                loadingLabel="Waiting…"
                 onPress={() => {
                   setCameraFailed(false);
                   setError(null);
                 }}
               />
             ) : blocked ? (
-              <AuthPrimaryButton label="Open settings" onPress={() => void openSettings()} />
+              <BlueSubmitButton label="Open settings" loadingLabel="Waiting…" onPress={() => void openSettings()} />
             ) : (
-              <AuthPrimaryButton
+              <BlueSubmitButton
                 label="Allow camera"
                 loadingLabel="Waiting…"
                 loading={requesting}
@@ -358,152 +452,79 @@ export default function Scan() {
     );
   }
 
-  const counting = secondsLeft !== null;
-  const busy = counting || capturing;
-
   return (
-    <View style={styles.cameraScreen}>
+    <View
+      style={styles.cameraScreen}
+      onLayout={(event) => {
+        const { width, height } = event.nativeEvent.layout;
+        setView({ width, height });
+      }}
+    >
+      <Stack.Screen options={{ headerShown: false }} />
+      <FocusedStatusBar />
       {focused ? (
-        <CameraView
+        <StickerCamera
           ref={cameraRef}
-          style={StyleSheet.absoluteFill}
-          facing="back"
-          onCameraReady={() => setCameraReady(true)}
-          onMountError={() => {
+          active={appActive}
+          onReady={() => setCameraReady(true)}
+          onError={() => {
             setCameraReady(false);
             setCameraFailed(true);
           }}
+          onSample={onSample}
         />
       ) : null}
-
-      <View pointerEvents="none" style={[styles.guide, { paddingBottom: BAR_CLEARANCE + insets.bottom }]}>
-        <Text style={styles.guideText}>Position the model sticker inside the frame.</Text>
-        <View style={styles.frame}>
-          <View style={[styles.corner, styles.topLeft]} />
-          <View style={[styles.corner, styles.topRight]} />
-          <View style={[styles.corner, styles.bottomLeft]} />
-          <View style={[styles.corner, styles.bottomRight]} />
-          {counting ? (
-            <View style={styles.countdown}>
-              <Text
-                style={styles.countdownText}
-                accessibilityLiveRegion="assertive"
-                accessibilityLabel={`Taking photo in ${secondsLeft}`}
-              >
-                {secondsLeft}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-        <Text style={styles.guideHint}>Usually inside the door, on the back or underneath</Text>
-      </View>
-
-      <View style={[styles.bar, { paddingBottom: insets.bottom + spacing.sm }]}>
-        {error ? (
-          <View style={styles.message}>
-            <FormMessage message={error} />
-          </View>
-        ) : null}
-        {/* While busy or not ready, a dark disabled button stays readable on the bar. */}
-        {cameraReady && !busy && !picking ? (
-          <AuthPrimaryButton label="Start Scan" onPress={startScan} />
-        ) : (
-          <ScanSecondaryButton label="Start Scan" tone="dark" onPress={startScan} disabled loading={busy} />
-        )}
-        <View style={styles.controls}>
-          <View style={styles.side}>
-            <ScanSecondaryButton
-              label="Gallery"
-              icon="images-outline"
-              tone="dark"
-              onPress={() => void pickFromGallery()}
-              loading={picking}
-              disabled={busy}
-            />
-          </View>
-          <ShutterButton onPress={() => void takePhoto()} disabled={!cameraReady || counting} busy={capturing} />
-          {/* Its own slot, so a repeated tap on Start Scan cannot cancel. */}
-          <View style={styles.side}>
-            {counting ? <ScanSecondaryButton label="Cancel" tone="dark" onPress={cancelCountdown} /> : null}
-          </View>
-        </View>
-        <ManualEntryLink tone="dark" onPress={enterManually} />
-      </View>
+      <ScanCameraOverlay
+        view={view}
+        guide={guide}
+        onAreaLayout={onAreaLayout}
+        guidance={guidance ? GUIDANCE_TEXT[guidance] : INITIAL_GUIDANCE}
+        ready={guidance === 'steady'}
+        metrics={
+          __DEV__ && metrics ? (
+            <Text className="text-center font-manrope text-[11px] text-on-brand">{metrics}</Text>
+          ) : null
+        }
+        error={error}
+        cameraReady={cameraReady}
+        capturing={capturing}
+        picking={picking}
+        onClose={() => router.back()}
+        onGallery={() => void pickFromGallery()}
+        onShutter={() => void takePhoto()}
+        onManual={enterManually}
+      />
     </View>
   );
 }
 
-const CORNER = 28;
-
 const styles = StyleSheet.create({
-  panel: { flex: 1, backgroundColor: colors.background },
+  panel: { flex: 1, backgroundColor: authColors.background },
   center: { alignItems: 'center', justifyContent: 'center' },
   panelContent: {
     flexGrow: 1,
     justifyContent: 'center',
     paddingHorizontal: spacing.screen,
-    paddingVertical: spacing.xxl,
+    paddingVertical: spacing.xl,
   },
-  iconBadge: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.brandSoft,
-    marginBottom: spacing.lg,
-  },
-  title: { fontFamily: fontFamily.bold, fontSize: 24, lineHeight: 30, color: colors.heading },
+  title: { fontFamily: fontFamily.bold, fontSize: 24, lineHeight: 30, color: authColors.textPrimary },
   body: {
     marginTop: spacing.sm,
     fontFamily: fontFamily.regular,
-    fontSize: 15,
+    fontSize: 14,
     lineHeight: 22,
-    color: colors.secondary,
+    color: authColors.textSecondary,
   },
+  centered: { textAlign: 'center' },
   message: { marginTop: spacing.lg },
   actions: { marginTop: spacing.xl, gap: spacing.md },
   previewFrame: {
     marginTop: spacing.xl,
-    height: 360,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
+    height: 280,
+    borderRadius: 24,
+    backgroundColor: scanColors.thumb,
     overflow: 'hidden',
   },
   preview: { width: '100%', height: '100%' },
-  cameraScreen: { flex: 1, backgroundColor: '#000' },
-  guide: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: spacing.screen,
-    gap: spacing.md,
-  },
-  guideText: { fontFamily: fontFamily.semiBold, fontSize: 15, lineHeight: 20, color: colors.white, textAlign: 'center' },
-  guideHint: { fontFamily: fontFamily.regular, fontSize: 13, lineHeight: 18, color: colors.heroSubtitle, textAlign: 'center' },
-  frame: { width: '86%', aspectRatio: 1.6 },
-  countdown: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' },
-  countdownText: { fontFamily: fontFamily.bold, fontSize: 72, lineHeight: 88, color: colors.white },
-  corner: { position: 'absolute', width: CORNER, height: CORNER, borderColor: colors.lime, borderWidth: 3 },
-  topLeft: { top: 0, left: 0, borderRightWidth: 0, borderBottomWidth: 0, borderTopLeftRadius: 8 },
-  topRight: { top: 0, right: 0, borderLeftWidth: 0, borderBottomWidth: 0, borderTopRightRadius: 8 },
-  bottomLeft: { bottom: 0, left: 0, borderRightWidth: 0, borderTopWidth: 0, borderBottomLeftRadius: 8 },
-  bottomRight: { bottom: 0, right: 0, borderLeftWidth: 0, borderTopWidth: 0, borderBottomRightRadius: 8 },
-  bar: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.lg,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-  },
-  controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: spacing.sm },
-  side: { width: 120 },
+  cameraScreen: { flex: 1, backgroundColor: scanColors.camera },
 });

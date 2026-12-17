@@ -24,7 +24,8 @@
       "predictiveBackGestureEnabled": false,
       "package": "com.anonymous.fixit",
       "permissions": [
-        "android.permission.RECORD_AUDIO"
+        "android.permission.RECORD_AUDIO",
+        "android.permission.CAMERA"
       ]
     },
     "web": {
@@ -49,6 +50,21 @@
         {
           "microphonePermission": "Fixit uses the microphone so you can describe your appliance problem by voice.",
           "speechRecognitionPermission": "Fixit uses speech recognition to turn what you say into text you can check before sending."
+        }
+      ],
+      [
+        "react-native-vision-camera-ocr-plus",
+        {
+          "disableTranslate": true,
+          "disableNonLatinTextRecognition": true
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 26
+          }
         }
       ]
     ],
