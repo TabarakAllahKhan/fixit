@@ -2,6 +2,7 @@
  * Lottie animations of the blue screens. Exported from the approved mockups
  * (`mockups/home-blue/lottie-anims.js`: avatarRing, sparkle, lock, signOut,
  * photo; Appliance details: washerSpin, steam, trash; Scanner: scanBeam, orb, photoLight) as Bodymovin JSON, 60 fps.
+ * The `issue…` tile icons come from the same file (`intake-issues.html`).
  * The `art…` picture loops come from `mockups/home-blue/appliance-loops.js`.
  */
 export const lottieSources = {
@@ -16,6 +17,10 @@ export const lottieSources = {
   scanBeam: require('../../assets/lottie/scanBeam.json'),
   orb: require('../../assets/lottie/orb.json'),
   photoLight: require('../../assets/lottie/photoLight.json'),
+  issuePower: require('../../assets/lottie/issuePower.json'),
+  issueErrorCode: require('../../assets/lottie/issueErrorCode.json'),
+  issueNoise: require('../../assets/lottie/issueNoise.json'),
+  issueTemperature: require('../../assets/lottie/issueTemperature.json'),
   artFridge: require('../../assets/lottie/artFridge.json'),
   artDishwasher: require('../../assets/lottie/artDishwasher.json'),
   artAc: require('../../assets/lottie/artAc.json'),

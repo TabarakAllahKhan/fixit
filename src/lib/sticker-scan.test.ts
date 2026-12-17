@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  getReadingState,
   isEmptyScan,
   isRetryableScanError,
   parseIntakeParams,
@@ -58,19 +59,19 @@ describe('sticker readings → intake form', () => {
     return parseIntakeParams(toStickerIntakeParams(result));
   }
 
-  it('prefills DETECTED values and offers UNCERTAIN readings only as suggestions', () => {
+  it('prefills DETECTED values, and the best UNCERTAIN reading marked unsure', () => {
     const values = roundTrip(parseStickerScanResult(samsungResponse)!);
     expect(values).toEqual({
       brand: 'Samsung',
-      modelNumber: null,
+      modelNumber: 'RT21M6215SG/AA',
       fromSticker: true,
-      brandSuggestions: [],
-      modelNumberSuggestions: ['RT21M6215SG/AA', 'RT21M62155G/AA', 'RT21M6215SGAA'],
+      brandUnsure: false,
+      modelNumberUnsure: true,
       scanNote: samsungResponse.message,
     });
   });
 
-  it('leaves NOT_FOUND fields blank with no suggestions', () => {
+  it('leaves NOT_FOUND fields blank and not marked unsure', () => {
     const values = roundTrip({
       brand: { value: 'LG', status: 'DETECTED', candidates: ['LG'] },
       modelNumber: { value: null, status: 'NOT_FOUND', candidates: [] },
@@ -78,7 +79,7 @@ describe('sticker readings → intake form', () => {
     });
     expect(values.brand).toBe('LG');
     expect(values.modelNumber).toBeNull();
-    expect(values.modelNumberSuggestions).toEqual([]);
+    expect(values.modelNumberUnsure).toBe(false);
     expect(values.scanNote).toBeNull();
   });
 
@@ -87,19 +88,27 @@ describe('sticker readings → intake form', () => {
       source: 'sticker',
       brand: 'bad\u0000brand',
       modelNumber: 'M'.repeat(81),
-      brandSuggestions: ['Bosch\nSiemens\nBosch\nNeff\nMiele'],
+      brandUnsure: '1',
     });
     expect(values.brand).toBeNull();
     expect(values.modelNumber).toBeNull();
-    expect(values.brandSuggestions).toEqual(['Bosch', 'Siemens', 'Neff']);
+    expect(values.brandUnsure).toBe(false);
   });
 
   it('keeps the manual path to brand/model only', () => {
-    expect(parseIntakeParams({ brand: ' Dyson ', modelNumberSuggestions: 'X1' })).toEqual({
+    expect(parseIntakeParams({ brand: ' Dyson ', modelNumberUnsure: '1' })).toEqual({
       brand: 'Dyson',
       modelNumber: null,
     });
     expect(parseIntakeParams({})).toEqual({ brand: null, modelNumber: null });
+  });
+
+  it('tracks whether a filled-in reading still needs a check', () => {
+    expect(getReadingState('WW90', false, 'WW90')).toBe('read');
+    expect(getReadingState('WW90', true, 'WW90')).toBe('check');
+    expect(getReadingState('WW90', true, 'WW9V')).toBe('edited');
+    expect(getReadingState('WW90', true, '  ')).toBeNull();
+    expect(getReadingState(null, false, 'typed')).toBeNull();
   });
 
   it('prefills a symptom starter from a known key only', () => {

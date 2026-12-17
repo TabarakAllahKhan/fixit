@@ -186,10 +186,10 @@ describe('saved-appliance intake contract', () => {
 
 describe('parseIntakeParams with applianceId', () => {
   it('accepts a UUID and ignores sticker data in saved mode', () => {
-    const values = parseIntakeParams({ applianceId, source: 'sticker', brand: 'LG', brandSuggestions: 'A|B' });
+    const values = parseIntakeParams({ applianceId, source: 'sticker', brand: 'LG', brandUnsure: '1' });
     expect(values.applianceId).toBe(applianceId);
     expect(values.fromSticker).toBeUndefined();
-    expect(values.brandSuggestions).toBeUndefined();
+    expect(values.brandUnsure).toBeUndefined();
   });
 
   it('drops a malformed id so the inline flow is unchanged', () => {

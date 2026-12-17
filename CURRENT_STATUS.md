@@ -8,6 +8,17 @@ at the start of every session. Contracts, technical history and lessons are in `
 
 ## 1. Now
 
+- **Blue intake form after a scan: implemented, uncommitted (2026-12-17, user chat request)** from
+  `mockups/home-blue/intake-final.html`. Brand and model are filled into their fields, also when UNCERTAIN (best
+  candidate, amber "Check it" until changed; CLAUDE.md §7 and PROJECT_PLAN.md updated). Suggestion chips removed
+  (`ReadingSuggestions` deleted). Manual entry uses the same blue screen without the stepper; the saved-appliance form is
+  unchanged. No backend change; its "Pick a suggestion…" scan note is hidden when a field is marked unsure. Not built:
+  autofocus on the description, `check` / `typing` Lotties (static tick and spinner).
+  **Common issues tiles added** (`intake-issues.html`, user chat request) to both intake forms, with numbered groups,
+  four looping tile Lotties, `toggleStarter` / `getSelectedStarter`; unused `StartByIssue` deleted. Not built: starter
+  highlight inside the text box.
+  tsc, lint, 303/303 tests (run from `D:\`; a lower-case `d:\` path makes Vitest fail to start). **Not viewed on web,
+  Android or iOS.**
 - **Sticker OCR fixes: implemented, uncommitted, not deployed (2026-12-17, backend only).** (1) A Vision provider error
   now logs `groq.provider_status` (HTTP status and error code only). (2) `MODEL/MODÈLE` is recognised as a model label.
   (3) Vision accepts a spaced suffix (`LRYXC2606S /02`), still only as a suggestion. `npm test` 2,778/2,778, both
@@ -352,5 +363,7 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 | Diagnoses on one screen, past screen and stats removed (user chat request; no board) | 2026-12-16 |
 | `appliance-loops.html`: loops for the other 8 appliance kinds (user asked to add them in chat) | 2026-12-16 |
 | `scanner.html` **Concept B**: scanner with live guidance and auto-capture (user chat request; no board) | 2026-12-17 |
+
+`intake-final.html` and `intake-issues.html` mockups: intake form, with the header `orb` and four tile icon loops (user asked to build them in chat): 2026-12-17.
 
 Database test, commit and live provider approvals do not carry over to a new session.

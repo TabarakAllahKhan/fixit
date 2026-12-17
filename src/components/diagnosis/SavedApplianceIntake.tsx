@@ -8,6 +8,7 @@ import { ScreenHeader } from '@/components/appliances/ScreenHeader';
 import { AuthPrimaryButton } from '@/components/auth/AuthPrimaryButton';
 import { AuthTextField } from '@/components/auth/AuthTextField';
 import { FormMessage } from '@/components/auth/FormMessage';
+import { CommonIssues } from '@/components/diagnosis/CommonIssues';
 import { colors } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { isApplianceGone } from '@/hooks/useApplianceDetails';
@@ -15,6 +16,7 @@ import { useKeyboardScroll } from '@/hooks/useKeyboardScroll';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { getAppliance } from '@/lib/appliance-api';
 import { createDiagnosisSession } from '@/lib/diagnosis-api';
+import { getSelectedStarter } from '@/lib/symptom-starters';
 import {
   DIAGNOSIS_LIMITS,
   hasDiagnosisErrors,
@@ -204,7 +206,11 @@ export function SavedApplianceIntake({ applianceId, initialSymptom }: Props) {
             <AuthTextField
               label="Error code (optional)"
               error={errors.errorCode}
-              hint="Only if the display shows one."
+              hint={
+                getSelectedStarter(symptom) === 'error-code' && !errorCode.trim()
+                  ? 'Add the code from the display, e.g. 4C or E21.'
+                  : 'Only if the display shows one.'
+              }
               placeholder="e.g. E4 or HE1"
               value={errorCode}
               onChangeText={(value) => {
@@ -217,6 +223,15 @@ export function SavedApplianceIntake({ applianceId, initialSymptom }: Props) {
               returnKeyType="next"
               editable={!submitting}
               onSubmitEditing={() => symptomRef.current?.focus()}
+            />
+
+            <CommonIssues
+              description={symptom}
+              disabled={submitting}
+              onChange={(value) => {
+                setSymptom(value);
+                clearError('symptom');
+              }}
             />
 
             <AuthTextField

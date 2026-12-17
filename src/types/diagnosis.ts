@@ -33,8 +33,8 @@ export type CreateDiagnosisRequest = CreateDiagnosisInput | CreateDiagnosisForAp
 
 /**
  * Prefill for the intake form. After a sticker scan, `brand` / `modelNumber`
- * hold only DETECTED readings (still editable); UNCERTAIN readings arrive as
- * suggestions the user may tap, never as prefilled values.
+ * hold the reading (still editable); the `…Unsure` flag marks an UNCERTAIN one
+ * that the user is asked to check.
  */
 export interface DiagnosisIntakeInitialValues {
   /** Saved-appliance mode: a validated UUID from `?applianceId=`. */
@@ -44,8 +44,8 @@ export interface DiagnosisIntakeInitialValues {
   /** Editable symptom starter from a Home "Start by common issue" chip. */
   symptom?: string | null;
   fromSticker?: boolean;
-  brandSuggestions?: string[];
-  modelNumberSuggestions?: string[];
+  brandUnsure?: boolean;
+  modelNumberUnsure?: boolean;
   /** Backend-written scan guidance, shown above the form. */
   scanNote?: string | null;
 }

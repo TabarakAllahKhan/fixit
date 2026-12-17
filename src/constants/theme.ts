@@ -368,8 +368,15 @@ export const authColors = {
   success: '#0E7A3E',
   successBright: '#12A150',
   successSoft: '#E3F6EA',
+  /** Border and fill of a field read clearly from a sticker. */
+  successBorder: '#9CD8B3',
+  successWash: '#F6FCF8',
   warning: '#9A5806',
   warningBright: '#E28A08',
+  warningSoft: '#FFF3DD',
+  /** Border and fill of a filled-in reading the user should check. */
+  warningBorder: '#F0C27A',
+  warningWash: '#FFFAF1',
   /** Unresolved and abandoned marks (`.badge.unres`). */
   neutral: '#9AA6BD',
   error: '#C42A1E',

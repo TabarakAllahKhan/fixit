@@ -4,7 +4,8 @@
 //
 // Mirrors fixit-backend/src/types/ocr.dto.ts. Readings are advisory:
 // - DETECTED: prefilled, but the user can still edit it.
-// - UNCERTAIN: offered only as tappable suggestions, never prefilled.
+// - UNCERTAIN: the best candidate is prefilled and marked "check it" until the
+//   user changes it.
 // - NOT_FOUND: the field stays blank for the user to fill in.
 
 import { DIAGNOSIS_LIMITS } from '@/lib/diagnosis-validation';
@@ -95,19 +96,17 @@ export interface StickerIntakeParams {
   source: 'sticker';
 }
 
-// Suggestions travel as one newline-separated param: validated readings can
-// never contain a newline (control characters are rejected).
-const SUGGESTION_SEPARATOR = '\n';
-
 export function toStickerIntakeParams(result: StickerScanResult): StickerIntakeParams {
   const params: StickerIntakeParams = { source: 'sticker' };
-  if (result.brand.status === 'DETECTED' && result.brand.value) params.brand = result.brand.value;
-  if (result.modelNumber.status === 'DETECTED' && result.modelNumber.value) {
-    params.modelNumber = result.modelNumber.value;
-  }
-  if (result.brand.status === 'UNCERTAIN') params.brandSuggestions = result.brand.candidates.join(SUGGESTION_SEPARATOR);
-  if (result.modelNumber.status === 'UNCERTAIN') {
-    params.modelNumberSuggestions = result.modelNumber.candidates.join(SUGGESTION_SEPARATOR);
+  for (const key of ['brand', 'modelNumber'] as const) {
+    const { status, value, candidates } = result[key];
+    if (status === 'DETECTED' && value) {
+      params[key] = value;
+    } else if (status === 'UNCERTAIN' && candidates[0]) {
+      // Candidates are ranked: the first is the best reading.
+      params[key] = candidates[0];
+      params[`${key}Unsure`] = '1';
+    }
   }
   if (result.message) params.scanNote = result.message;
   return params;
@@ -117,11 +116,6 @@ type RawParam = string | string[] | undefined;
 
 function firstParam(value: RawParam): string | undefined {
   return Array.isArray(value) ? value[0] : value;
-}
-
-function suggestionsParam(value: RawParam, maxLength: number): string[] {
-  const raw = firstParam(value);
-  return raw ? uniqueReadings(raw.split(SUGGESTION_SEPARATOR), maxLength) : [];
 }
 
 /**
@@ -156,13 +150,23 @@ export function parseIntakeParams(params: Record<string, RawParam>): DiagnosisIn
   return {
     ...values,
     fromSticker: true,
-    // A prefilled value makes suggestions for the same field redundant.
-    brandSuggestions: brand ? [] : suggestionsParam(params.brandSuggestions, DIAGNOSIS_LIMITS.brand),
-    modelNumberSuggestions: modelNumber
-      ? []
-      : suggestionsParam(params.modelNumberSuggestions, DIAGNOSIS_LIMITS.modelNumber),
+    brandUnsure: brand !== null && firstParam(params.brandUnsure) === '1',
+    modelNumberUnsure: modelNumber !== null && firstParam(params.modelNumberUnsure) === '1',
     scanNote: note && !CONTROL_CHARACTERS.test(note) ? note.trim().slice(0, MAX_SCAN_NOTE_LENGTH) : null,
   };
+}
+
+/**
+ * How a field relates to what the sticker scan filled in: untouched and clear
+ * (`read`), untouched but unsure (`check`), changed by the user (`edited`), or
+ * no reading to speak of (null).
+ */
+export type ReadingState = 'read' | 'check' | 'edited' | null;
+
+export function getReadingState(reading: string | null | undefined, unsure: boolean, value: string): ReadingState {
+  if (!reading) return null;
+  if (value === reading) return unsure ? 'check' : 'read';
+  return value.trim() ? 'edited' : null;
 }
 
 /** True when the scan produced nothing the user could use. */

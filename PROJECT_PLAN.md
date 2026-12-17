@@ -42,7 +42,7 @@ same diagnosis service. There is no OCR-specific diagnosis endpoint or flow:
    primary reader when enabled and local Tesseract is the fallback (approved
    2026-12-12, §9). Let the
    user review and correct them in the same intake form (DETECTED prefilled,
-   UNCERTAIN as tappable suggestions), optionally add an error code, describe
+   UNCERTAIN prefilled with the best reading and marked to check, approved 2026-12-17), optionally add an error code, describe
    the symptoms, and submit through the same API. *(`POST /ocr/error-code`
    only reads error codes from a display.)*
 

@@ -162,8 +162,8 @@ error handling and navigation. When you apply an approved design to an existing 
 - There is no appliance category anywhere. Intake: brand is required; model and error code are
   optional; symptoms are required. Manual entry and sticker OCR share
   `DiagnosisIntakeForm` → `POST /diagnosis`.
-- OCR never invents values: a DETECTED value is prefilled, an UNCERTAIN one appears only as a
-  suggestion, and NOT_FOUND leaves the field blank.
+- OCR never invents values: a DETECTED value is prefilled, an UNCERTAIN one is prefilled with the
+  best reading and marked "check it" until the user changes it, and NOT_FOUND leaves the field blank.
 - **One submission opens the chat.** The intake becomes the first USER message, and the first AI
   reply is generated once (`/initial-reply`, idempotent).
 - All AI and OCR output is advisory. The backend alone decides verdicts, safety escalation, parts

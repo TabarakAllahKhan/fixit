@@ -4,9 +4,9 @@ const STEPS = ['1 Photo', '2 Read', '3 Check'];
 
 /**
  * The three steps of a scan. `current` is the step in progress (0-based).
- * `dark` sits on the camera preview.
+ * `dark` sits on the camera preview, `brand` on a blue header.
  */
-export function ScanStepper({ current, tone }: { current: number; tone: 'light' | 'dark' }) {
+export function ScanStepper({ current, tone }: { current: number; tone: 'light' | 'dark' | 'brand' }) {
   const dark = tone === 'dark';
   return (
     <View
@@ -17,14 +17,23 @@ export function ScanStepper({ current, tone }: { current: number; tone: 'light' 
       {STEPS.map((step, index) => {
         const on = index === current;
         const done = index < current;
-        const bar = dark
+        const onBlue = tone === 'brand';
+        const bar = onBlue
+          ? on || done
+            ? 'bg-auth-surface'
+            : 'bg-scan-step-track'
+          : dark
           ? on
             ? 'bg-auth-accent'
             : 'bg-scan-step-track'
           : on || done
             ? 'bg-auth-brand'
             : 'bg-auth-border';
-        const text = dark
+        const text = onBlue
+          ? on || done
+            ? 'text-on-brand'
+            : 'text-scan-step-text'
+          : dark
           ? on
             ? 'text-on-brand'
             : 'text-scan-step-text'

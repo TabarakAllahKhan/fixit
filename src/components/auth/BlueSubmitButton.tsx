@@ -1,4 +1,5 @@
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { AuthIcon } from '@/components/auth/AuthIcon';
 import { authColors, authShadows } from '@/constants/theme';
 
 interface Props {
@@ -7,11 +8,13 @@ interface Props {
   loading?: boolean;
   /** Greyed out and inert (the mockup's `.submit.off`: no shadow, pale fill). */
   disabled?: boolean;
+  /** Arrow after the label ("Start diagnosis →"). */
+  arrow?: boolean;
   onPress: () => void;
 }
 
 /** CTA of the blue auth sheet (`.au-sheet .submit`): 56dp, 18 radius. */
-export function BlueSubmitButton({ label, loadingLabel, loading = false, disabled = false, onPress }: Props) {
+export function BlueSubmitButton({ label, loadingLabel, loading = false, disabled = false, arrow = false, onPress }: Props) {
   const off = disabled && !loading;
 
   return (
@@ -32,6 +35,7 @@ export function BlueSubmitButton({ label, loadingLabel, loading = false, disable
       >
         {loading ? <ActivityIndicator color={authColors.onBrand} size="small" /> : null}
         <Text className="font-manrope-bold text-[16px] text-on-brand">{loading ? loadingLabel : label}</Text>
+        {arrow && !loading ? <AuthIcon name="arrow" color={authColors.onBrand} /> : null}
       </Pressable>
     </View>
   );
