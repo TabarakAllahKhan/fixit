@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import * as Linking from 'expo-linking';
@@ -12,6 +12,7 @@ import { ManualEntryLink, ScanSecondaryButton, ShutterButton } from '@/component
 import { colors, fontFamily, spacing } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError } from '@/lib/api';
+import { createCountdown } from '@/lib/countdown';
 import {
   isEmptyScan,
   isRetryableScanError,
@@ -28,6 +29,10 @@ import {
   type PhotoSource,
   type StickerPhoto,
 } from '@/lib/sticker-photo';
+
+const COUNTDOWN_SECONDS = 2;
+/** Keeps the frame clear of the bottom bar (Start Scan, shutter row, manual link). */
+const BAR_CLEARANCE = 244;
 
 /**
  * Model-sticker capture. Every state keeps two ways forward that do not need
@@ -55,6 +60,23 @@ export default function Scan() {
   const scanningRef = useRef(false);
   const scanTokenRef = useRef(0);
   const focusedRef = useRef(true);
+  const [countdown] = useState(createCountdown);
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+  // Bumped when the screen is left, so a capture still in flight is dropped.
+  const captureTokenRef = useRef(0);
+
+  const cancelCountdown = useCallback(() => {
+    countdown.cancel();
+    setSecondsLeft(null);
+  }, [countdown]);
+
+  // Backgrounding the app does not blur the screen, so cancel there too.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') cancelCountdown();
+    });
+    return () => subscription.remove();
+  }, [cancelCountdown]);
 
   // Only one camera preview may be active; release it when the screen is
   // covered (e.g. by manual entry) and remount it on return.
@@ -66,8 +88,10 @@ export default function Scan() {
         focusedRef.current = false;
         setFocused(false);
         setCameraReady(false);
+        captureTokenRef.current += 1;
+        cancelCountdown();
       };
-    }, []),
+    }, [cancelCountdown]),
   );
 
   // A new photo starts a fresh review; any in-flight scan of the old one is ignored.
@@ -82,7 +106,7 @@ export default function Scan() {
   const enterManually = useCallback(() => router.push('/diagnose/new'), [router]);
 
   async function pickFromGallery(): Promise<void> {
-    if (pickingRef.current) return;
+    if (pickingRef.current || capturingRef.current || countdown.isRunning()) return;
     pickingRef.current = true;
     setPicking(true);
     setError(null);
@@ -101,35 +125,59 @@ export default function Scan() {
     }
   }
 
-  async function takePhoto(): Promise<void> {
-    if (capturingRef.current || !cameraReady) return;
+  /** Takes one photo; null if it failed or the screen was left meanwhile. */
+  async function capturePhoto(): Promise<StickerPhoto | null> {
+    if (capturingRef.current) return null;
     capturingRef.current = true;
+    const token = captureTokenRef.current;
     setCapturing(true);
     setError(null);
     try {
       const captured = photoFromCapture(await cameraRef.current?.takePictureAsync({ quality: 0.7 }));
-      if (captured) showPhoto(captured, 'camera');
-      else setError(photoErrorMessage('camera'));
+      if (token !== captureTokenRef.current) return null;
+      if (!captured) {
+        setError(photoErrorMessage('camera'));
+        return null;
+      }
+      showPhoto(captured, 'camera');
+      return captured;
     } catch {
-      setError(photoErrorMessage('camera'));
+      if (token === captureTokenRef.current) setError(photoErrorMessage('camera'));
+      return null;
     } finally {
       capturingRef.current = false;
       setCapturing(false);
     }
   }
 
+  async function takePhoto(): Promise<void> {
+    if (!cameraReady || countdown.isRunning()) return;
+    await capturePhoto();
+  }
+
+  // Count down, take one photo and read that same photo. A failure is never
+  // recaptured automatically: the preview offers the usual retry or retake.
+  function startScan(): void {
+    if (!cameraReady || capturingRef.current || pickingRef.current) return;
+    setError(null);
+    countdown.start(COUNTDOWN_SECONDS, setSecondsLeft, () => {
+      setSecondsLeft(null);
+      void capturePhoto().then((captured) => (captured ? readPhoto(captured) : undefined));
+    });
+  }
+
   // Upload the reviewed photo for brand/model reading. The ref blocks a second
   // tap before React re-renders; the token drops a result that arrives after
   // the user discarded the photo or left the screen.
-  async function readPhoto(): Promise<void> {
-    if (!photo || scanningRef.current) return;
+  async function readPhoto(target: StickerPhoto | undefined = photo?.value): Promise<void> {
+    if (!target || scanningRef.current) return;
     scanningRef.current = true;
     const token = ++scanTokenRef.current;
     setScanning(true);
     setScanError(null);
     setError(null);
     try {
-      const result = await scanStickerPhoto(accessToken, photo.value.uri);
+      const result = await scanStickerPhoto(accessToken, target.uri);
       if (token !== scanTokenRef.current || !focusedRef.current) return;
       if (isEmptyScan(result)) {
         // Nothing usable: stay on the photo with the retake guidance.
@@ -310,6 +358,9 @@ export default function Scan() {
     );
   }
 
+  const counting = secondsLeft !== null;
+  const busy = counting || capturing;
+
   return (
     <View style={styles.cameraScreen}>
       {focused ? (
@@ -325,13 +376,24 @@ export default function Scan() {
         />
       ) : null}
 
-      <View pointerEvents="none" style={styles.guide}>
-        <Text style={styles.guideText}>Fit the model sticker inside the frame</Text>
+      <View pointerEvents="none" style={[styles.guide, { paddingBottom: BAR_CLEARANCE + insets.bottom }]}>
+        <Text style={styles.guideText}>Position the model sticker inside the frame.</Text>
         <View style={styles.frame}>
           <View style={[styles.corner, styles.topLeft]} />
           <View style={[styles.corner, styles.topRight]} />
           <View style={[styles.corner, styles.bottomLeft]} />
           <View style={[styles.corner, styles.bottomRight]} />
+          {counting ? (
+            <View style={styles.countdown}>
+              <Text
+                style={styles.countdownText}
+                accessibilityLiveRegion="assertive"
+                accessibilityLabel={`Taking photo in ${secondsLeft}`}
+              >
+                {secondsLeft}
+              </Text>
+            </View>
+          ) : null}
         </View>
         <Text style={styles.guideHint}>Usually inside the door, on the back or underneath</Text>
       </View>
@@ -342,6 +404,12 @@ export default function Scan() {
             <FormMessage message={error} />
           </View>
         ) : null}
+        {/* While busy or not ready, a dark disabled button stays readable on the bar. */}
+        {cameraReady && !busy && !picking ? (
+          <AuthPrimaryButton label="Start Scan" onPress={startScan} />
+        ) : (
+          <ScanSecondaryButton label="Start Scan" tone="dark" onPress={startScan} disabled loading={busy} />
+        )}
         <View style={styles.controls}>
           <View style={styles.side}>
             <ScanSecondaryButton
@@ -350,10 +418,14 @@ export default function Scan() {
               tone="dark"
               onPress={() => void pickFromGallery()}
               loading={picking}
+              disabled={busy}
             />
           </View>
-          <ShutterButton onPress={() => void takePhoto()} disabled={!cameraReady} busy={capturing} />
-          <View style={styles.side} />
+          <ShutterButton onPress={() => void takePhoto()} disabled={!cameraReady || counting} busy={capturing} />
+          {/* Its own slot, so a repeated tap on Start Scan cannot cancel. */}
+          <View style={styles.side}>
+            {counting ? <ScanSecondaryButton label="Cancel" tone="dark" onPress={cancelCountdown} /> : null}
+          </View>
         </View>
         <ManualEntryLink tone="dark" onPress={enterManually} />
       </View>
@@ -411,12 +483,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.screen,
-    paddingBottom: 180,
     gap: spacing.md,
   },
   guideText: { fontFamily: fontFamily.semiBold, fontSize: 15, lineHeight: 20, color: colors.white, textAlign: 'center' },
   guideHint: { fontFamily: fontFamily.regular, fontSize: 13, lineHeight: 18, color: colors.heroSubtitle, textAlign: 'center' },
   frame: { width: '86%', aspectRatio: 1.6 },
+  countdown: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' },
+  countdownText: { fontFamily: fontFamily.bold, fontSize: 72, lineHeight: 88, color: colors.white },
   corner: { position: 'absolute', width: CORNER, height: CORNER, borderColor: colors.lime, borderWidth: 3 },
   topLeft: { top: 0, left: 0, borderRightWidth: 0, borderBottomWidth: 0, borderTopLeftRadius: 8 },
   topRight: { top: 0, right: 0, borderLeftWidth: 0, borderBottomWidth: 0, borderTopRightRadius: 8 },

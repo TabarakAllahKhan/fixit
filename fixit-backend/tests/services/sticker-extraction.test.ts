@@ -472,3 +472,22 @@ describe('extractStickerData', () => {
     expect(extractStickerData(everyProfile([['SAMSUNG']]), { lowResolution: false }).message).toBe(PARTIAL_MESSAGE);
   });
 });
+
+describe('bilingual model labels', () => {
+  const read = (...row: string[]) => modelReadingsFromPass(pass([row]));
+
+  it.each([
+    [['MODEL/MODÈLE', ':', 'LRYXC2606S']],
+    [['MODEL/MODELE:', 'LRYXC2606S']],
+    [['MODEL', '/', 'MODÈLE', ':', 'LRYXC2606S']],
+    [['MODEL/MODÈLE:LRYXC2606S']],
+    [['MODEL:', 'LRYXC2606S']],
+    [['M/N', 'LRYXC2606S']],
+  ])('reads the value after %j', (row) => {
+    expect(read(...row)).toEqual(['LRYXC2606S']);
+  });
+
+  it.each(['MODEL/SERIAL', 'SERIAL/MODEL', 'INPUT/MODEL', '/'])('does not treat %s as a label', (label) => {
+    expect(read(label, 'LRYXC2606S')).toEqual([]);
+  });
+});

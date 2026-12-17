@@ -82,6 +82,16 @@ export const MODEL_LABELS: ReadonlySet<string> = new Set([
   'MODEL', 'MODELE', 'MODELL', 'MODELO', 'MODELLO', 'MOD', 'MODELNO', 'MODELNR', 'MODELNUMBER',
   'MODELCODE', 'MODELNAME', 'MODNO', 'MODNR', 'M/N', 'TYPE', 'TYP', 'TIPO',
 ]);
+/**
+ * Whether a token is a model label, alone or as a bilingual pair
+ * ("MODEL/MODÈLE"): every part between slashes must be a label itself.
+ */
+export function isModelLabelText(raw: string): boolean {
+  const key = labelKey(raw);
+  if (MODEL_LABELS.has(key)) return true;
+  const parts = key.split('/').filter(Boolean);
+  return parts.length > 0 && parts.every((part) => MODEL_LABELS.has(part));
+}
 // Words that introduce a different identifier; never read as the model.
 const OTHER_ID_LABELS = new Set([
   'S/N', 'SN', 'SERIAL', 'SERIALNO', 'SERIALNUMBER', 'SER', 'SERNO', 'SERIE', 'SERIENNR',
@@ -92,7 +102,7 @@ const FILLER_WORDS = new Set(['CODE', 'NAME', 'NO', 'NR', 'NUMBER', 'NUM', 'DE',
 // Punctuation that can glue a label to its value in one OCR token ("MODEL:AB123").
 const GLUE_SEPARATORS = /[:.#]+/g;
 
-const isModelLabel = (word: OcrWord) => MODEL_LABELS.has(labelKey(word.text));
+const isModelLabel = (word: OcrWord) => isModelLabelText(word.text);
 const isOtherIdLabel = (word: OcrWord) => OTHER_ID_LABELS.has(labelKey(word.text));
 const isFiller = (word: OcrWord) => FILLER_WORDS.has(labelKey(word.text)) || isModelLabel(word);
 
@@ -216,7 +226,7 @@ function multiWordValueAfter(sequence: OcrWord[], words: OcrWord[]): string | nu
 function gluedValue(text: string): string | null {
   let rest: string | null = null;
   for (const separator of text.matchAll(GLUE_SEPARATORS)) {
-    if (MODEL_LABELS.has(labelKey(text.slice(0, separator.index)))) {
+    if (isModelLabelText(text.slice(0, separator.index))) {
       rest = text.slice(separator.index + separator[0].length);
     }
   }

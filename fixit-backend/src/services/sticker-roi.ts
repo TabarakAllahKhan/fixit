@@ -1,4 +1,4 @@
-import { labelKey, MODEL_LABELS, type OcrBox, type OcrWord } from './sticker-extraction.js';
+import { isModelLabelText, type OcrBox, type OcrWord } from './sticker-extraction.js';
 
 // Pure geometry for finding the printed sticker inside a distant photo, so that
 // region can be re-read at a higher resolution. Input is the word boxes of one
@@ -107,7 +107,7 @@ export function locateStickerText(words: OcrWord[], locator: ImageSize): Sticker
   // A model label marks where the value is, even if the value itself was not
   // read: keep the rest of its row and the line below it. Any confidence counts.
   for (const { text, bbox } of words) {
-    if (!isValidBox(bbox) || !MODEL_LABELS.has(labelKey(text))) continue;
+    if (!isValidBox(bbox) || !isModelLabelText(text)) continue;
     boxes.push({ x0: bbox.x0, y0: bbox.y0, x1: locator.width, y1: bbox.y1 + BELOW_LABEL_HEIGHTS * (bbox.y1 - bbox.y0) });
   }
 

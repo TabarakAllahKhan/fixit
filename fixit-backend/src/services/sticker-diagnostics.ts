@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { env } from '../config/env.js';
 import type { StickerScanData } from '../types/ocr.dto.js';
 import { findKnownBrands } from '../utils/manufacturerDomains.js';
-import { labelKey, MODEL_LABELS, normalizeModelToken, tableModelReadings, type OcrPass } from './sticker-extraction.js';
+import { isModelLabelText, normalizeModelToken, tableModelReadings, type OcrPass } from './sticker-extraction.js';
 import type { VisionOutcome } from './sticker-vision.service.js';
 
 // Sticker OCR diagnostics: a provider line for every scan, and a Tesseract
@@ -22,7 +22,7 @@ export interface FallbackReport {
 
 /** Whether a word is a model label, alone or glued to its value ("MODEL:..."). */
 const isLabelWord = (text: string) =>
-  MODEL_LABELS.has(labelKey(text)) || [...text.matchAll(/[:.#]+/g)].some((m) => MODEL_LABELS.has(labelKey(text.slice(0, m.index))));
+  isModelLabelText(text) || [...text.matchAll(/[:.#]+/g)].some((m) => isModelLabelText(text.slice(0, m.index)));
 
 /** Whether a word looks like a model number, with or without a label near it. */
 const isModelShaped = (text: string) => normalizeModelToken(text.replace(/\([A-Za-z0-9]{1,3}\)[^A-Za-z0-9]*$/, '')) !== null;

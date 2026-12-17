@@ -9,7 +9,7 @@ import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { env } from '../../src/config/env.js';
 import { RETAKE_MESSAGE, UNCERTAIN_MESSAGE } from '../../src/services/sticker-extraction.js';
-import { RESPONSE_JSON_SCHEMA, toStickerScanData, type Extraction } from '../../src/services/sticker-vision.js';
+import { RESPONSE_JSON_SCHEMA, toStickerScanData, validateModel, type Extraction } from '../../src/services/sticker-vision.js';
 import { readStickerWithVision, resetVisionLimits, VISION_COOLDOWN_MS } from '../../src/services/sticker-vision.service.js';
 import { completion, extraction, jsonResponse } from '../fixtures/visionResponses.js';
 
@@ -258,4 +258,61 @@ describe('Midea split AC label', () => {
     expect(meta).toMatchObject({ format: 'jpeg', width: 1800, height: 2400 });
     expect(meta.exif).toBeUndefined();
   });
+});
+
+describe('provider rejection log', () => {
+  const reject = (status: number, error: Record<string, unknown>) =>
+    fetchMock.mockImplementation(async () => jsonResponse(status, { error }));
+
+  it.each([400, 422])('records only the status and code of an HTTP %i', async (status) => {
+    reject(status, {
+      message: 'SECRET-MESSAGE LRYXC2606S',
+      type: 'invalid_request_error',
+      code: 'json_validate_failed',
+      failed_generation: 'SECRET-GENERATION',
+    });
+    const outcome = await scan();
+    expect(outcome).toMatchObject({ result: null, failure: 'REJECTED' });
+    const lines = consoleSpies.flatMap((spy) => spy.mock.calls).map((call) => JSON.parse(String(call[0])));
+    expect(lines).toEqual([
+      {
+        timestamp: expect.any(String),
+        level: 'error',
+        event: 'groq.provider_status',
+        status,
+        providerErrorCode: 'json_validate_failed',
+      },
+    ]);
+  });
+
+  it('drops a code that is not a plain identifier', async () => {
+    reject(400, { code: 'model LRYXC2606S rejected' });
+    await scan();
+    expect(logged()).toContain('groq.provider_status');
+    expect(logged()).not.toContain('LRYXC');
+  });
+});
+
+describe('labels and spaced suffixes', () => {
+  const read = (modelNumber: string, label = 'MODEL') =>
+    extraction({ modelNumber, modelEvidence: `${label} : ${modelNumber}`, modelLegibility: 'clear', modelAlternatives: [] });
+  const model = (value: Extraction) => toStickerScanData(value, { lowResolution: false }).modelNumber;
+
+  it.each(['LRYXC2606S /02', 'LRYXC2606S/02', 'LRYXC2606S', 'RT21M6215SG/AA', 'MONO 30 SL-I'])(
+    'suggests %s as printed, never as detected',
+    (value) => {
+      expect(model(read(value))).toEqual({ value: null, status: 'UNCERTAIN', candidates: [value] });
+    },
+  );
+
+  it.each(['MODEL/MODÈLE', 'MODEL / MODELE'])('accepts the label %s', (label) => {
+    expect(validateModel(read('LRYXC2606S /02', label)).status).toBe('CONFIRMED');
+  });
+
+  it.each(['220V /50', 'R410A /13', 'IP24 /02', 'AB1234 /HZ', 'AB1234 /VAC', 'LRYXC2606S /2025', 'LRYXC2606S / 02', '504KRWZ3R809 /02 A'])(
+    'still rejects %s',
+    (value) => {
+      expect(model(read(value)).status).toBe('NOT_FOUND');
+    },
+  );
 });

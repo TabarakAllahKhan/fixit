@@ -6,9 +6,8 @@ import { z } from 'zod';
 import type { StickerField, StickerScanData } from '../types/ocr.dto.js';
 import { findKnownBrands, normalizeBrandKey } from '../utils/manufacturerDomains.js';
 import {
-  labelKey,
+  isModelLabelText,
   MAX_STICKER_CANDIDATES,
-  MODEL_LABELS,
   normalizeModelToken,
   safeField,
   stickerMessage,
@@ -152,6 +151,9 @@ export function validateBrand(extraction: Extraction): FieldResult {
 
 const IP_RATING = /^IP[X\d][X\d]\d?[A-Z]?$/;
 const BRACKETED_SUFFIX = /^(.*[A-Z0-9])\(([A-Z0-9]{1,3})\)$/;
+// A short revision or region suffix printed apart from the model ("AB1234C /02").
+const SPACED_SUFFIX = /^(\S+) \/([A-Z0-9]{1,3})$/;
+const UNIT_SUFFIX = /^(?:V|VAC|VDC|W|A|HZ|KW|MA|KG|MM|CM|ML|PA)$/;
 const WORD = /^[A-Z0-9]+(?:[-/.][A-Z0-9]+)*$/;
 const NON_MODEL_WORDS = new Set([
   'MODEL', 'TYPE', 'CLASS', 'SERIAL', 'PART', 'DATE', 'DOC', 'RATED', 'POWER', 'VOLTAGE', 'CURRENT', 'INPUT',
@@ -164,10 +166,14 @@ export function modelShapeProblem(raw: string): string | null {
   const value = normalize(raw);
   if (!/[A-Z]/.test(value) || !/\d/.test(value)) return 'not a mix of letters and digits';
   if (/\d{7,}/.test(value)) return 'looks like a serial or barcode';
-  const words = value.split(' ');
+  const spaced = SPACED_SUFFIX.exec(value);
+  if (spaced && UNIT_SUFFIX.test(spaced[2])) return 'contains a unit';
+  // The part before a spaced suffix is judged like a model printed on its own.
+  const words = spaced ? [spaced[1]] : value.split(' ');
   if (words.length === 1) {
-    if (IP_RATING.test(value)) return 'IP rating';
-    const base = BRACKETED_SUFFIX.exec(value)?.[1] ?? value;
+    if (IP_RATING.test(words[0])) return 'IP rating';
+    const base = BRACKETED_SUFFIX.exec(words[0])?.[1] ?? words[0];
+    if (IP_RATING.test(base)) return 'IP rating';
     return normalizeModelToken(base) === base ? null : 'specification, label or not a model token';
   }
   if (words.length > 4 || value.length > 30 || !/^[A-Z]{2,}$/.test(words[0])) return 'not a model name';
@@ -195,7 +201,7 @@ export function validateModel(extraction: Extraction): FieldResult {
   if (OTHER_ID_LABEL.test(before)) return rejected(value, 'follows a serial, part or date label');
   if (extraction.modelLegibility !== 'clear') return uncertain(value, `legibility ${extraction.modelLegibility}`);
   if (extraction.modelAlternatives.some((other) => normalize(other) !== value)) return uncertain(value, 'model reported alternatives');
-  if (!before.split(/[\s|]+/).some((word) => MODEL_LABELS.has(labelKey(word)))) {
+  if (!before.split(/[\s|]+/).some(isModelLabelText)) {
     return uncertain(value, 'no model label in the evidence');
   }
   return { value, status: 'CONFIRMED', reason: null };

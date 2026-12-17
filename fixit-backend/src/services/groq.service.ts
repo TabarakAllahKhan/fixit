@@ -1,6 +1,6 @@
 import Groq from 'groq-sdk';
 import { env } from '../config/env.js';
-import { logGroqProviderFailure } from '../utils/aiDiagnostics.js';
+import { groqErrorDetail, logGroqProviderFailure, logGroqProviderStatus } from '../utils/aiDiagnostics.js';
 import { ForcedToolNotCalledError } from '../utils/aiErrors.js';
 import { HttpError } from '../utils/httpError.js';
 
@@ -42,20 +42,19 @@ function isRetryable(error: unknown): boolean {
 }
 
 function providerCodeOf(error: unknown): string | undefined {
-  if (!error || typeof error !== 'object') return undefined;
-  const body = (error as { error?: unknown }).error;
-  if (!body || typeof body !== 'object') return undefined;
-  const code = (body as { code?: unknown }).code;
+  const code = groqErrorDetail(error)?.code;
   return typeof code === 'string' ? code : undefined;
 }
 
+// The provider's own wording comes first: the SDK's Error.message is the whole
+// response body as text, including any quoted model output.
 function providerMessageOf(error: unknown): string {
+  const message = groqErrorDetail(error)?.message;
+  if (typeof message === 'string') return message;
   if (error instanceof Error && error.message) return error.message;
   if (!error || typeof error !== 'object') return '';
   const direct = (error as { message?: unknown }).message;
-  if (typeof direct === 'string') return direct;
-  const body = (error as { error?: { message?: unknown } }).error;
-  return body && typeof body.message === 'string' ? body.message : '';
+  return typeof direct === 'string' ? direct : '';
 }
 
 function forcesSpecificTool(toolChoice: CompletionParams['tool_choice']): boolean {
@@ -133,8 +132,9 @@ export type CompletionDiagnostics = {
 export type CompletionOptions = {
   timeoutMs?: number;
   maxRetries?: number;
-  // false skips the provider-failure log, for callers whose provider error
-  // bodies may quote private input. Errors are thrown as usual.
+  // false replaces the provider-failure log with the HTTP status and error code
+  // only, for callers whose provider error bodies may quote private input.
+  // Errors are thrown as usual.
   logFailures?: boolean;
 };
 
@@ -168,6 +168,8 @@ export async function createChatCompletion(
             round: diagnostics?.round,
             toolChoice: diagnostics?.toolChoice ?? params.tool_choice,
           });
+        } else {
+          logGroqProviderStatus(error);
         }
         // Only a forced final tool call that the model did not emit degrades to
         // the safe fallback. Every other failure keeps its existing mapping.

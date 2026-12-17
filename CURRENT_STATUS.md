@@ -4,10 +4,25 @@ Snapshot of where the project is **now**. Read `CLAUDE.md` (rules), `PROJECT_PLA
 at the start of every session. Contracts, technical history and lessons are in `fixit-backend/CONTEXT.md` (history:
 §14). Replace stale content rather than appending. Do not trust this file blindly: check `git status`.
 
-**Last updated:** 2026-12-16.
+**Last updated:** 2026-12-17.
 
 ## 1. Now
 
+- **Sticker OCR fixes: implemented, uncommitted, not deployed (2026-12-17, backend only).** (1) A Vision provider error
+  now logs `groq.provider_status` (HTTP status and error code only). (2) `MODEL/MODÈLE` is recognised as a model label.
+  (3) Vision accepts a spaced suffix (`LRYXC2606S /02`), still only as a suggestion. `npm test` 2,778/2,778, both
+  typechecks, `test:ocr-real` 3/3; no live Groq call. **Open:** the cause of the LG photo's Groq 400/422 is unknown until
+  a rescan after deploy; Tesseract still drops a separate `/02`.
+- **Groq SDK nested error code: fixed, uncommitted, not deployed (2026-12-17, backend only).** The general Groq failure
+  log (parts, research) now reads the provider's type and code, and the Groq missed-tool check reads its code and message.
+  No current caller reaches that check (diagnosis runs on Gemini, which is unaffected). `npm test` 2,782/2,782, both
+  typechecks; no live Groq call. **Open:** `providerFailedGeneration` is still not filled from real errors, and
+  `providerErrorMessage` still holds the response body text (secrets redacted, cut at 300).
+- **Sticker auto-capture: implemented, uncommitted (2026-12-17, user chat request; no board).** Scan screen: Start Scan,
+  2 s countdown (Cancel), one photo, then read automatically from the existing "Check your photo" preview. Manual shutter,
+  gallery, retry and backend unchanged. `lib/countdown.ts` (+ 3 tests). tsc, lint, 273/273. Vitest sometimes fails all
+  files with "failed to find the runner" (cause unknown; rerun). **Not run on any device or web** (Tecno Camon 18P
+  checks pending). Seen, not changed: `AuthPrimaryButton` loading text ("Reading your sticker…") is white on light grey.
 - **Blue Diagnoses tab, one screen: implemented, uncommitted (2026-12-16, user chat requests; no board).** The most
   recently active appliance, then every in-progress diagnosis with all past ones beneath (all appliances; each card names
   its own). The `past-diagnoses` screen, outcome donut, compact rows and "See all" are removed; the header search button
@@ -325,5 +340,6 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 | `diagnoses-combined.html` mockup: Diagnoses tab without appliance chips (user asked to build it in chat) | approved 2026-12-14, built 2026-12-16 |
 | Diagnoses on one screen, past screen and stats removed (user chat request; no board) | 2026-12-16 |
 | `appliance-loops.html`: loops for the other 8 appliance kinds (user asked to add them in chat) | 2026-12-16 |
+| Scan screen auto-capture additions (user chat request; no board) | 2026-12-17 |
 
 Database test, commit and live provider approvals do not carry over to a new session.

@@ -58,6 +58,16 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : undefined;
 }
 
+/**
+ * The provider's own error object. groq-sdk keeps the whole response body,
+ * {"error":{"message","type","code"}}, in `error`, so those fields are at
+ * error.error.error. A body without the inner object is read as it is.
+ */
+export function groqErrorDetail(error: unknown): Record<string, unknown> | undefined {
+  const body = asRecord(asRecord(error)?.error);
+  return asRecord(body?.error) ?? body;
+}
+
 function headerValue(headers: unknown, name: string): string | undefined {
   const record = asRecord(headers);
   if (!record) return undefined;
@@ -111,6 +121,7 @@ function safeToolChoice(value: unknown): string | undefined {
 export function logGroqProviderFailure({ model, error, round, toolChoice }: ProviderFailureDetails): void {
   const record = asRecord(error);
   const body = asRecord(record?.error);
+  const detail = groqErrorDetail(error);
   const status = record?.status;
   const rawMessage = error instanceof Error ? error.message : record?.message;
   // Groq returns the rejected completion in `failed_generation` on tool-use
@@ -136,11 +147,32 @@ export function logGroqProviderFailure({ model, error, round, toolChoice }: Prov
     status: typeof status === 'number' && Number.isFinite(status) ? status : undefined,
     round: typeof round === 'number' && Number.isFinite(round) ? round : undefined,
     toolChoice: safeToolChoice(toolChoice),
-    providerErrorType: safeToken(body?.type ?? record?.type),
-    providerErrorCode: safeToken(body?.code ?? record?.code),
+    providerErrorType: safeToken(detail?.type ?? record?.type),
+    providerErrorCode: safeToken(detail?.code ?? record?.code),
     providerErrorMessage: safeMessage(rawMessage),
     providerFailedGeneration: safeMessage(rawFailedGeneration),
     providerRequestId: safeToken(rawRequestId),
+  });
+}
+
+// Provider error codes are fixed identifiers such as "json_validate_failed".
+// Letters and underscores only, so a value or message can never pass as one.
+const PROVIDER_CODE = /^[a-z][a-z_]{0,63}$/;
+
+/**
+ * For callers whose provider error bodies may quote private input: HTTP status
+ * and error code only. Nothing else from the error is read into the line.
+ */
+export function logGroqProviderStatus(error: unknown): void {
+  const record = asRecord(error);
+  const status = record?.status;
+  if (typeof status !== 'number' || !Number.isFinite(status)) return;
+  // The SDK keeps the whole response body, {"error":{"code"}}, in `error`.
+  const body = asRecord(record?.error);
+  const code = asRecord(body?.error)?.code ?? body?.code;
+  emit('error', 'groq.provider_status', {
+    status,
+    providerErrorCode: typeof code === 'string' && PROVIDER_CODE.test(code) ? code : undefined,
   });
 }
 

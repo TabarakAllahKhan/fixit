@@ -338,3 +338,78 @@ describe('createChatCompletion', () => {
     }
   });
 });
+
+// The errors the installed SDK really throws: the whole response body is kept in
+// `error`, so the provider's fields are one level below it.
+describe('createChatCompletion with real groq-sdk errors', () => {
+  const forced = { type: 'function', function: { name: 'submit_diagnosis_outcome' } } as const;
+  const missed = 'Tool choice is required, but model did not call a tool.';
+
+  async function sdkError(status: number, body: object | undefined, text?: string): Promise<Error> {
+    const { APIError } = await vi.importActual<typeof import('groq-sdk')>('groq-sdk');
+    return APIError.generate(status, body, text, new Headers({ 'x-request-id': 'req_7' }));
+  }
+
+  async function rejectionFor(error: Error, toolChoice: unknown = forced): Promise<unknown> {
+    createMock.mockRejectedValueOnce(error);
+    return createChatCompletion({ ...params, tool_choice: toolChoice } as never).then(
+      () => undefined,
+      (thrown: unknown) => thrown,
+    );
+  }
+
+  const body = (code: string, message: string, extra: object = {}) => ({
+    error: { type: 'invalid_request_error', code, message, ...extra },
+  });
+
+  it('logs the nested provider type and code', async () => {
+    const error = await sdkError(400, body('json_validate_failed', 'Failed to generate JSON.'));
+
+    await rejectionFor(error);
+
+    expect(providerFailureLogs()[0]).toMatchObject({
+      errorClass: 'BadRequestError',
+      status: 400,
+      providerErrorType: 'invalid_request_error',
+      providerErrorCode: 'json_validate_failed',
+      providerRequestId: 'req_7',
+    });
+  });
+
+  it('signals the fallback for a forced tool call the model did not emit', async () => {
+    const error = await sdkError(400, body('tool_use_failed', missed));
+
+    await expect(rejectionFor(error)).resolves.toBeInstanceOf(ForcedToolNotCalledError);
+  });
+
+  it('keeps every unrelated error on its normal mapping', async () => {
+    const cases: Array<[number, object | undefined, unknown, number, string]> = [
+      [400, body('tool_use_failed', 'Tool call validation failed.'), forced, 502, 'AI_PROVIDER_REJECTED'],
+      // The wording only appears in the quoted model output, not in the message.
+      [400, body('tool_use_failed', 'Invalid tool arguments.', { failed_generation: missed }), forced, 502, 'AI_PROVIDER_REJECTED'],
+      [400, body('json_validate_failed', missed), forced, 502, 'AI_PROVIDER_REJECTED'],
+      [400, body('tool_use_failed', missed), 'required', 502, 'AI_PROVIDER_REJECTED'],
+      [422, body('tool_use_failed', missed), forced, 502, 'AI_PROVIDER_REJECTED'],
+      [400, undefined, forced, 502, 'AI_PROVIDER_REJECTED'],
+      [429, body('rate_limit_exceeded', 'Slow down.'), forced, 503, 'AI_RATE_LIMITED'],
+      [500, body('tool_use_failed', missed), forced, 503, 'AI_PROVIDER_UNAVAILABLE'],
+    ];
+
+    for (const [status, responseBody, toolChoice, statusCode, code] of cases) {
+      const thrown = await rejectionFor(await sdkError(status, responseBody, 'not json'), toolChoice);
+      expect(thrown).not.toBeInstanceOf(ForcedToolNotCalledError);
+      expect(thrown).toMatchObject({ statusCode, code });
+    }
+  });
+
+  it('redacts secrets in the provider error message', async () => {
+    env.GROQ_API_KEY = 'gsk_test_secret_abcdefghijklmnop';
+    const error = await sdkError(400, body('tool_use_failed', `bad key ${env.GROQ_API_KEY}`));
+
+    await rejectionFor(error);
+
+    const serialized = JSON.stringify(providerFailureLogs());
+    expect(serialized).toContain('[REDACTED]');
+    expect(serialized).not.toContain(env.GROQ_API_KEY);
+  });
+});
