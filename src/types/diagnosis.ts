@@ -100,8 +100,23 @@ export interface AssistantTurnDetails {
   safety: boolean;
 }
 
+/** One reading from a sticker photo (advisory; the user confirms it). */
+export interface PhotoReadField {
+  value: string | null;
+  status: 'DETECTED' | 'UNCERTAIN' | 'NOT_FOUND';
+  candidates: string[];
+}
+
+/** What the sticker reader found in a photo sent in the chat. */
+export interface PhotoRead {
+  brand: PhotoReadField;
+  modelNumber: PhotoReadField;
+  message: string | null;
+}
+
 export interface DiagnosisTurn {
   userMessage: DiagnosisMessage;
   assistantMessage: DiagnosisMessage;
   progress: DiagnosisProgress;
+  photoRead?: PhotoRead;
 }

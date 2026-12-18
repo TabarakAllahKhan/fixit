@@ -1,20 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { randomUUID } from 'expo-crypto';
+import * as ImagePicker from 'expo-image-picker';
+import { StatusBar } from 'expo-status-bar';
 import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppIconImage } from '@/components/auth/AppIconImage';
+import type { ApplianceArtKind } from '@/components/auth/ApplianceArt';
 import { AuthPrimaryButton } from '@/components/auth/AuthPrimaryButton';
-import { ChatComposer } from '@/components/diagnosis/ChatComposer';
+import { ChatComposer, type ComposerPhoto } from '@/components/diagnosis/ChatComposer';
 import { ChatErrorNotice } from '@/components/diagnosis/ChatErrorNotice';
 import { ChatHeader } from '@/components/diagnosis/ChatHeader';
+import { ChatIcon } from '@/components/diagnosis/ChatIcon';
 import { ChatMessage } from '@/components/diagnosis/ChatMessage';
+import { ChatToast } from '@/components/diagnosis/ChatToast';
+import { ClosedRecap } from '@/components/diagnosis/ClosedRecap';
 import { DiagnosisDeletion } from '@/components/diagnosis/DiagnosisDeletion';
 import { DiagnosisUnavailable } from '@/components/diagnosis/DiagnosisUnavailable';
 import { FixConfirmationCard } from '@/components/diagnosis/FixConfirmationCard';
-import { FixitAvatar } from '@/components/diagnosis/FixitAvatar';
+import { FinishedScreen } from '@/components/diagnosis/FinishedScreen';
+import { MessageActions } from '@/components/diagnosis/MessageActions';
+import { QuickReplies, type QuickReply } from '@/components/diagnosis/QuickReplies';
+import { ReportCard } from '@/components/diagnosis/ReportCard';
 import { TechnicianRequiredBanner } from '@/components/diagnosis/TechnicianRequiredBanner';
-import { colors } from '@/constants/theme';
+import { authColors, authShadows } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useDeleteDiagnosis } from '@/hooks/useDeleteDiagnosis';
 import { useFixConfirmation } from '@/hooks/useFixConfirmation';
@@ -23,14 +32,19 @@ import { useVoiceDictation } from '@/hooks/useVoiceDictation';
 import { ApiError } from '@/lib/api';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { getAppliance } from '@/lib/appliance-api';
+import { getApplianceIconKind, type ApplianceIconKind } from '@/lib/appliance-card';
 import { applyTurnProgress, getSessionState, isTechnicianRequired } from '@/lib/appliance-diagnoses';
 import {
+  closeDiagnosisUnresolved,
   getDiagnosisSession,
   listAllDiagnosisMessages,
+  reportAiResponse,
   requestInitialReply,
   sendDiagnosisMessage,
+  sendDiagnosisPhoto,
 } from '@/lib/diagnosis-api';
 import {
+  assistantDetails,
   chatErrorMessage,
   chatMessageError,
   formatMessageTime,
@@ -39,13 +53,40 @@ import {
   mergeTurn,
   needsInitialReply,
 } from '@/lib/diagnosis-chat';
+import {
+  actionTargetId,
+  answerCopyText,
+  FIXED_CLAIM_TEXT,
+  modelConfirmationText,
+  modelEditDraft,
+  NO_MODEL_TEXT,
+  photoReadView,
+  photoThumbnailUri,
+  recapCounts,
+} from '@/lib/diagnosis-chat-actions';
 import { confirmationView, latestChallenge } from '@/lib/diagnosis-completion';
+import { reportErrorMessage, type ReportInput } from '@/lib/diagnosis-report';
+import { formatSessionDate } from '@/lib/home-presentation';
 import { isDiagnosisDeleted, isSessionGone, markDiagnosisDeleted } from '@/lib/diagnosis-deletion';
 import { mergeTranscript } from '@/lib/voice-dictation';
 import type { DiagnosisMessage, DiagnosisSession } from '@/types/home';
 
 /** How often the relative message times refresh. */
 const CLOCK_TICK_MS = 60_000;
+
+/** How long a toast stays. */
+const TOAST_MS = 2600;
+
+const KIND_LABEL: Record<ApplianceIconKind, string> = {
+  washer: 'Washer',
+  dishwasher: 'Dishwasher',
+  kettle: 'Kettle',
+  fridge: 'Fridge',
+  ac: 'Air conditioner',
+  micro: 'Microwave',
+  tv: 'TV',
+  plug: 'Appliance',
+};
 
 function errorParts(error: unknown): { code: string; status: number } {
   return error instanceof ApiError ? { code: error.code, status: error.status } : { code: 'UNKNOWN', status: 0 };
@@ -71,6 +112,30 @@ export default function DiagnosisChat() {
   const [title, setTitle] = useState('Diagnosis');
   const [modelNumber, setModelNumber] = useState<string | null>(null);
   const [messages, setMessages] = useState<DiagnosisMessage[]>([]);
+  const [applianceKind, setApplianceKind] = useState<ApplianceIconKind>('plug');
+
+  // Photo of the model sticker (camera button tray).
+  const [trayOpen, setTrayOpen] = useState(false);
+  const [photo, setPhoto] = useState<ComposerPhoto | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  // The photo being sent keeps its requestId so a retry is deduplicated.
+  const pendingPhoto = useRef<{ requestId: string; uri: string } | null>(null);
+
+  // Report, Copy and Mark done belong to the newest answer only: each is keyed
+  // by that message's id, so it disappears as soon as the chat continues.
+  const [reportFor, setReportFor] = useState<string | null>(null);
+  const [reportSending, setReportSending] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
+  const [reportedIds, setReportedIds] = useState<ReadonlySet<string>>(new Set());
+  const [markDoneFor, setMarkDoneFor] = useState<string | null>(null);
+  const [closing, setClosing] = useState(false);
+  const [closeError, setCloseError] = useState<string | null>(null);
+  const closingRef = useRef(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [composerHeight, setComposerHeight] = useState(0);
+  // The "Fixed!" screen shows when the backend confirms FIXED during this visit.
+  const [finishedOpen, setFinishedOpen] = useState(false);
+  const wasOpen = useRef(false);
 
   const [firstReply, setFirstReply] = useState<'idle' | 'pending' | 'failed'>('idle');
   const [firstReplyError, setFirstReplyError] = useState<string | null>(null);
@@ -181,6 +246,7 @@ export default function DiagnosisChat() {
           .then((appliance) => {
             setTitle(appliance.brand);
             setModelNumber(appliance.modelNumber);
+            setApplianceKind(getApplianceIconKind(appliance));
           })
           .catch(() => undefined);
       }
@@ -213,6 +279,22 @@ export default function DiagnosisChat() {
     return () => clearInterval(timer);
   }, []);
 
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = setTimeout(() => setToast(null), TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  // Only a confirmation seen during this visit celebrates; a reopened chat does not.
+  useEffect(() => {
+    if (!session) return;
+    if (session.status === 'OPEN') wasOpen.current = true;
+    else if (wasOpen.current && session.verdict === 'FIXED') {
+      wasOpen.current = false;
+      setFinishedOpen(true);
+    }
+  }, [session]);
+
   // Load once per session id. Token refreshes must not reload the chat.
   const loadedFor = useRef<string | null>(null);
   useEffect(() => {
@@ -221,14 +303,16 @@ export default function DiagnosisChat() {
     void load();
   }, [load, sessionId]);
 
-  async function send(): Promise<void> {
+  /** Sends the draft, or `override` (a quick reply) without touching the draft. */
+  async function send(override?: string): Promise<void> {
     if (!sessionId || sendingRef.current || fixState.status === 'confirming') return;
-    const validation = chatMessageError(draft);
+    const text = override ?? draft;
+    const validation = chatMessageError(text);
     if (validation) {
       setSendError(validation);
       return;
     }
-    const content = draft.trim();
+    const content = text.trim();
     const request =
       pendingSend.current && pendingSend.current.content === content
         ? pendingSend.current
@@ -248,7 +332,7 @@ export default function DiagnosisChat() {
       // Mirror the backend verdict so the safety banner shows as soon as it is set.
       setSession((current) => (current ? applyTurnProgress(current, turn.progress) : current));
       pendingSend.current = null;
-      setDraft('');
+      if (override === undefined) setDraft('');
       // A new turn replaces any earlier challenge.
       if (session) void handleFix(turn.progress, applyTurnProgress(session, turn.progress));
     } catch (error) {
@@ -268,11 +352,146 @@ export default function DiagnosisChat() {
     }
   }
 
+  async function pickPhoto(source: 'camera' | 'gallery'): Promise<void> {
+    setPhotoError(null);
+    try {
+      let result: ImagePicker.ImagePickerResult;
+      if (source === 'camera') {
+        const permission = await ImagePicker.requestCameraPermissionsAsync();
+        if (!permission.granted) {
+          setPhotoError('Camera access is off. Allow it in Settings, or choose a photo from your gallery.');
+          return;
+        }
+        result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7 });
+      } else {
+        result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 });
+      }
+      // Cancelling leaves things as they are; it is not an error.
+      if (result.canceled) return;
+      const uri = result.assets?.[0]?.uri;
+      if (!uri) {
+        setPhotoError('That photo could not be opened. Try another one.');
+        return;
+      }
+      pendingPhoto.current = null;
+      setPhoto({ uri });
+    } catch {
+      setPhotoError(
+        source === 'camera'
+          ? 'The camera could not be opened. Choose a photo from your gallery instead.'
+          : 'That photo could not be opened. Try another one.',
+      );
+    }
+  }
+
+  function closeTray(): void {
+    setTrayOpen(false);
+    setPhoto(null);
+    setPhotoError(null);
+  }
+
+  /** Uploads the picked photo; the backend reads the sticker and replies (POST /diagnosis/:id/photos). */
+  async function sendPhoto(): Promise<void> {
+    if (!sessionId || !photo || sendingRef.current || fixState.status === 'confirming') return;
+    const request =
+      pendingPhoto.current && pendingPhoto.current.uri === photo.uri
+        ? pendingPhoto.current
+        : { requestId: randomUUID(), uri: photo.uri };
+    pendingPhoto.current = request;
+
+    sendingRef.current = true;
+    setSending(true);
+    setSendError(null);
+    try {
+      const turn = await sendDiagnosisPhoto(accessToken, sessionId, request.requestId, request.uri);
+      if (isDiagnosisDeleted(sessionId)) return;
+      setMessages((current) => mergeTurn(current, turn));
+      setSession((current) => (current ? applyTurnProgress(current, turn.progress) : current));
+      pendingPhoto.current = null;
+      setTrayOpen(false);
+      setPhoto(null);
+      if (session) void handleFix(turn.progress, applyTurnProgress(session, turn.progress));
+    } catch (error) {
+      if (await noticeGone(error)) return;
+      const { code, status } = errorParts(error);
+      if (code === 'SESSION_CLOSED') {
+        setSession((current) => (current ? { ...current, status: 'COMPLETED' } : current));
+        getDiagnosisSession(accessToken, sessionId)
+          .then(setSession)
+          .catch(() => undefined);
+      }
+      setSendError(
+        code === 'VALIDATION_ERROR' ? 'That photo could not be read. Try a clearer one.' : chatErrorMessage(code, status),
+      );
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
+  }
+
+  /** Report flow: one POST per answer; the screen only collects the reason and the optional comment. */
+  async function submitReport(messageId: string, report: ReportInput): Promise<void> {
+    if (!sessionId || reportSending) return;
+    setReportSending(true);
+    setReportError(null);
+    try {
+      await reportAiResponse(accessToken, sessionId, messageId, report);
+      setReportedIds((current) => new Set(current).add(messageId));
+      setReportFor(null);
+      setToast('Thanks. We will review this answer.');
+    } catch (error) {
+      const { code } = errorParts(error);
+      if (code === 'REPORT_ALREADY_EXISTS') {
+        setReportedIds((current) => new Set(current).add(messageId));
+        setReportFor(null);
+        setToast('You already reported this answer.');
+      } else if (!(await noticeGone(error))) {
+        setReportError(reportErrorMessage(code));
+      }
+    } finally {
+      setReportSending(false);
+    }
+  }
+
+  async function copyAnswer(message: DiagnosisMessage): Promise<void> {
+    try {
+      const Clipboard = await import('expo-clipboard');
+      await Clipboard.setStringAsync(answerCopyText(message));
+      setToast('Copied');
+    } catch {
+      // A build made before the clipboard module was added has no native part for it.
+      setToast('Copy is not available in this build yet');
+    }
+  }
+
+  /** "Not fixed, close": the backend closes the chat as unresolved (POST /diagnosis/:id/complete). */
+  async function closeUnresolved(): Promise<void> {
+    if (!sessionId || closingRef.current) return;
+    closingRef.current = true;
+    setClosing(true);
+    setCloseError(null);
+    try {
+      const closed = await closeDiagnosisUnresolved(accessToken, sessionId);
+      if (isDiagnosisDeleted(sessionId)) return;
+      setSession(closed);
+      setMarkDoneFor(null);
+      dismissFix();
+      setToast('Diagnosis closed');
+    } catch (error) {
+      if (await noticeGone(error)) return;
+      const { code, status } = errorParts(error);
+      setCloseError(chatErrorMessage(code, status));
+    } finally {
+      closingRef.current = false;
+      setClosing(false);
+    }
+  }
+
   const screenOptions = <Stack.Screen options={{ title, headerShown: false }} />;
 
   if (gone) {
     return (
-      <View className="flex-1 bg-background">
+      <View className="flex-1 bg-auth-background">
         <Stack.Screen options={{ title: 'Diagnosis', headerShown: false }} />
         <ChatHeader title="Diagnosis" />
         <DiagnosisUnavailable onBack={() => router.dismissTo('/diagnoses' as Href)} />
@@ -282,11 +501,11 @@ export default function DiagnosisChat() {
 
   if (loadState === 'loading') {
     return (
-      <View className="flex-1 bg-background">
+      <View className="flex-1 bg-auth-background">
         {screenOptions}
         <ChatHeader title={title} />
         <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color={colors.brand} accessibilityLabel="Opening your diagnosis" />
+          <ActivityIndicator color={authColors.brand} accessibilityLabel="Opening your diagnosis" />
         </View>
       </View>
     );
@@ -294,7 +513,7 @@ export default function DiagnosisChat() {
 
   if (loadState === 'error' || !session) {
     return (
-      <View className="flex-1 bg-background">
+      <View className="flex-1 bg-auth-background">
         {screenOptions}
         <ChatHeader title={title} />
         <View className="flex-1 justify-center gap-4 px-4" style={{ paddingBottom: insets.bottom }}>
@@ -310,6 +529,12 @@ export default function DiagnosisChat() {
   const fix = confirmationView(fixState, session);
   const canSend = open && !awaitingFirstReply && firstReply !== 'pending' && !fix.composerLocked;
   const meta = [modelNumber, session.errorCode].filter(Boolean).join(' · ');
+  // The row under the newest answer; it is gone once the user writes again.
+  const actionId = open && !sending && firstReply !== 'pending' ? actionTargetId(messages) : null;
+  const reportOpen = reportFor !== null && reportFor === actionId;
+  const markDoneOpen = markDoneFor !== null && markDoneFor === actionId;
+  const showFixCard = fix.card !== null && !sending;
+  const counts = recapCounts(messages);
 
   /** While dictating, Send only stops listening so the text can be reviewed. */
   function pressSend(): void {
@@ -318,7 +543,8 @@ export default function DiagnosisChat() {
       return;
     }
     voice.clearError();
-    void send();
+    if (photo) void sendPhoto();
+    else void send();
   }
 
   function pressMic(): void {
@@ -326,8 +552,120 @@ export default function DiagnosisChat() {
     else voice.stop();
   }
 
+  /** The shortcuts under the newest answer: ask for the sticker, or confirm what was read. */
+  function quickReplies(message: DiagnosisMessage): QuickReply[] {
+    if (!canSend || photo) return [];
+    const read = photoReadView(message);
+    if (read) {
+      return read.model
+        ? [
+            {
+              key: 'use',
+              label: 'Yes, use it',
+              solid: true,
+              icon: 'check',
+              onPress: () => void send(modelConfirmationText(read.model as string)),
+            },
+            { key: 'edit', label: 'Edit', icon: 'edit', onPress: () => setDraft(modelEditDraft(read.model)) },
+          ]
+        : [
+            {
+              key: 'again',
+              label: 'Try another photo',
+              solid: true,
+              attach: true,
+              onPress: () => {
+                setTrayOpen(true);
+                void pickPhoto('camera');
+              },
+            },
+            { key: 'none', label: "I can't find it", onPress: () => void send(NO_MODEL_TEXT) },
+          ];
+    }
+    if (assistantDetails(message).outcome === 'NEEDS_MODEL_NUMBER') {
+      return [
+        {
+          key: 'add',
+          label: 'Add sticker photo',
+          solid: true,
+          attach: true,
+          onPress: () => {
+            setTrayOpen(true);
+            void pickPhoto('camera');
+          },
+        },
+        { key: 'none', label: "I can't find it", onPress: () => void send(NO_MODEL_TEXT) },
+      ];
+    }
+    return [];
+  }
+
+  /** What follows the newest answer: shortcuts, the action row, then the report or Mark done card. */
+  function renderAnswerExtras(message: DiagnosisMessage) {
+    const replies = quickReplies(message);
+    return (
+      <View className="gap-[16px] pt-[16px]">
+        {replies.length > 0 ? <QuickReplies replies={replies} /> : null}
+        <MessageActions
+          reported={reportedIds.has(message.id)}
+          markDoneOpen={markDoneOpen || showFixCard}
+          disabled={fix.composerLocked || closing}
+          onReport={() => {
+            setMarkDoneFor(null);
+            setReportError(null);
+            setReportFor((current) => (current === message.id ? null : message.id));
+          }}
+          onCopy={() => void copyAnswer(message)}
+          onMarkDone={() => {
+            setReportFor(null);
+            setCloseError(null);
+            if (showFixCard) dismissFix();
+            else setMarkDoneFor((current) => (current === message.id ? null : message.id));
+          }}
+        />
+        {reportOpen ? (
+          <ReportCard
+            sending={reportSending}
+            error={reportError}
+            onSubmit={(report) => void submitReport(message.id, report)}
+            onCancel={() => {
+              setReportFor(null);
+              setReportError(null);
+            }}
+          />
+        ) : null}
+        {markDoneOpen || showFixCard ? (
+          <FixConfirmationCard
+            mode={fix.card ?? 'ask'}
+            needsPart={session?.verdict === 'NEEDS_PART'}
+            canClaimFixed={session?.verdict !== 'TECHNICIAN_REQUIRED'}
+            closing={closing}
+            closeError={closeError}
+            onConfirm={() => {
+              // A waiting confirmation goes through the backend's challenge; otherwise
+              // the user says so and the backend decides whether to issue one.
+              if (fixState.status === 'offered' || fixState.status === 'failed') void confirmFix();
+              else {
+                setMarkDoneFor(null);
+                void send(FIXED_CLAIM_TEXT);
+              }
+            }}
+            onClose={() => void closeUnresolved()}
+            onKeepChatting={() => {
+              setMarkDoneFor(null);
+              setCloseError(null);
+              dismissFix();
+            }}
+          />
+        ) : null}
+      </View>
+    );
+  }
+
+  const firstDay = messages[0] ? dayLabel(messages[0].createdAt, now) : null;
+
   const footer = (
-    <View className="gap-3 pt-4">
+    <View className="gap-[16px] pt-[16px]">
       {firstReply === 'pending' ? <Working label="Fix-It is looking into your problem…" /> : null}
       {firstReply === 'failed' && awaitingFirstReply ? (
         <View className="gap-3">
@@ -336,28 +674,23 @@ export default function DiagnosisChat() {
             accessibilityRole="button"
             accessibilityLabel="Try again"
             onPress={() => void generateFirstReply()}
-            className="h-11 flex-row items-center justify-center gap-2 rounded-pill border border-border-input bg-surface"
+            className="min-h-[44px] flex-row items-center justify-center gap-[8px] rounded-[14px] border-[1.5px] border-chat-field-border bg-auth-surface"
             style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
           >
-            <Ionicons name="refresh" size={18} color={colors.brand} />
-            <Text className="font-manrope-bold text-body text-brand">Try again</Text>
+            <ChatIcon name="refresh" size={18} color={authColors.brand} />
+            <Text className="font-manrope-bold text-[13px] leading-[18px] text-auth-brand">Try again</Text>
           </Pressable>
         </View>
       ) : null}
-      {sending ? <Working label="Fix-It is thinking…" /> : null}
-      {fix.card && !sending ? (
-        <FixConfirmationCard
-          card={fix.card}
-          needsPart={session.verdict === 'NEEDS_PART'}
-          onConfirm={() => void confirmFix()}
-          onDismiss={dismissFix}
-        />
+      {sending ? <Working label={photo ? 'Fix-It is reading your photo…' : 'Fix-It is thinking…'} /> : null}
+      {!open && session.status === 'COMPLETED' ? (
+        <ClosedRecap fixed={session.verdict === 'FIXED'} counts={counts} when={formatMessageTime(session.updatedAt, now)} />
       ) : null}
     </View>
   );
 
   return (
-    <View className="flex-1 bg-background" style={{ paddingLeft: insets.left, paddingRight: insets.right }}>
+    <View className="flex-1 bg-auth-background" style={{ paddingLeft: insets.left, paddingRight: insets.right }}>
       {screenOptions}
       <ChatHeader
         title={title}
@@ -377,17 +710,32 @@ export default function DiagnosisChat() {
           ref={listRef}
           className="flex-1"
           data={messages}
-          extraData={now}
+          extraData={[now, actionId, reportOpen, markDoneOpen, showFixCard, reportedIds, closing, closeError, reportSending, reportError, photo, canSend, draft === '', fixState.status]}
           keyExtractor={(message) => message.id}
           renderItem={({ item, index }) => {
             const grouped = isGroupedWithPrevious(messages, index);
+            const previous = index > 0 ? messages[index - 1] : undefined;
             return (
-              <View className={index === 0 ? '' : grouped ? 'pt-1.5' : 'pt-4'}>
-                <ChatMessage message={item} grouped={grouped} timestamp={formatMessageTime(item.createdAt, now)} />
+              <View className={index === 0 ? '' : grouped ? 'pt-[6px]' : 'pt-[16px]'}>
+                <ChatMessage
+                  message={item}
+                  grouped={grouped}
+                  intake={index === 0}
+                  photoSourceUri={previous ? photoThumbnailUri(previous) : null}
+                  timestamp={formatMessageTime(item.createdAt, now)}
+                />
+                {item.id === actionId ? renderAnswerExtras(item) : null}
               </View>
             );
           }}
-          contentContainerClassName="p-4"
+          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 24 }}
+          ListHeaderComponent={
+            firstDay ? (
+              <View className="mb-[16px] self-center rounded-full border border-auth-border bg-auth-surface px-[10px] py-[4px]">
+                <Text className="font-manrope-bold text-[11px] leading-[15px] text-auth-text-muted">{firstDay}</Text>
+              </View>
+            ) : undefined
+          }
           ListFooterComponent={footer}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
@@ -395,7 +743,7 @@ export default function DiagnosisChat() {
         />
 
         {open ? (
-          <View className={fix.composerLocked ? 'opacity-50' : ''}>
+          <View className={fix.composerLocked ? 'opacity-50' : ''} onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}>
             <ChatComposer
               draft={draft}
               onChangeText={(value) => {
@@ -408,7 +756,7 @@ export default function DiagnosisChat() {
                   ? 'Marking as fixed…'
                   : awaitingFirstReply
                     ? 'Waiting for the first answer…'
-                    : 'Type or speak your issue…'
+                    : 'Message Fix-It…'
               }
               editable={canSend && !sending}
               canSend={canSend}
@@ -421,39 +769,75 @@ export default function DiagnosisChat() {
               voiceAvailable={voice.available}
               onMicPress={pressMic}
               onOpenSettings={voice.openSettings}
-              paddingBottom={keyboardVisible ? 8 : Math.max(insets.bottom, 12)}
+              paddingBottom={keyboardVisible ? 8 : Math.max(insets.bottom, 12) + 18}
+              trayOpen={trayOpen}
+              onToggleTray={() => (trayOpen ? closeTray() : setTrayOpen(true))}
+              photo={photo}
+              photoError={photoError}
+              onPickCamera={() => void pickPhoto('camera')}
+              onPickGallery={() => void pickPhoto('gallery')}
+              onRemovePhoto={() => {
+                setPhoto(null);
+                pendingPhoto.current = null;
+              }}
             />
           </View>
         ) : (
           <View
-            className="flex-row items-center justify-center gap-2 border-t border-border bg-surface px-6 pt-4"
-            style={{ paddingBottom: Math.max(insets.bottom, 16) }}
+            className="border-t border-auth-border bg-auth-surface px-[16px] pt-[14px]"
+            style={{ paddingBottom: Math.max(insets.bottom, 16) + 14 }}
           >
-            {session.verdict === 'FIXED' ? (
-              <Ionicons name="checkmark-circle" size={18} color={colors.success} />
-            ) : (
-              <Ionicons name="lock-closed-outline" size={18} color={colors.textSecondary} />
-            )}
-            <Text className="shrink text-center font-manrope-medium text-body-sm text-secondary">
-              {session.verdict === 'FIXED'
-                ? 'Marked as fixed. Start a new diagnosis from the home screen.'
-                : 'This diagnosis is closed. Start a new one from the home screen.'}
-            </Text>
+            <View className="flex-row items-center justify-center gap-[6px]">
+              <ChatIcon name="finish" size={18} color={session.verdict === 'FIXED' ? authColors.success : authColors.textSecondary} />
+              <Text className="shrink text-center font-manrope-semibold text-[13px] leading-[18px] text-auth-text-secondary">
+                {session.verdict === 'FIXED' ? 'Marked as fixed. This chat is closed.' : 'This diagnosis is closed.'}
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Start a new diagnosis"
+              onPress={() => router.push('/diagnose/new' as Href)}
+              className="mt-[10px] min-h-[48px] items-center justify-center rounded-[16px] bg-auth-brand"
+              style={({ pressed }) => [authShadows.cta, pressed ? { opacity: 0.85 } : null]}
+            >
+              <Text className="font-manrope-bold text-[15px] leading-[20px] text-on-brand">Start a new diagnosis</Text>
+            </Pressable>
           </View>
         )}
       </KeyboardAvoidingView>
+      {toast ? <ChatToast message={toast} bottom={(open ? composerHeight : 120) + 12} /> : null}
       <DiagnosisDeletion controller={deletion} replying={sending || firstReply === 'pending'} />
+      {finishedOpen ? (
+        <>
+          <StatusBar style="light" />
+          <FinishedScreen
+            kindLabel={KIND_LABEL[applianceKind]}
+            artKind={applianceKind as ApplianceArtKind}
+            brand={title}
+            meta={[modelNumber, session.errorCode ? `Error ${session.errorCode}` : null].filter(Boolean).join(' · ')}
+            counts={counts}
+            onClose={leave}
+            onHome={() => router.replace('/' as Href)}
+            onViewConversation={() => setFinishedOpen(false)}
+          />
+        </>
+      ) : null}
     </View>
   );
+}
+
+/** "Today", or the short date, for the chip above the first message. */
+function dayLabel(value: string, now: number): string {
+  return new Date(value).toDateString() === new Date(now).toDateString() ? 'Today' : formatSessionDate(value);
 }
 
 /** The assistant is working on a reply. */
 function Working({ label }: { label: string }) {
   return (
-    <View className="flex-row items-center gap-2" accessibilityLiveRegion="polite">
-      <FixitAvatar />
-      <Text className="shrink font-manrope-medium text-body-sm text-secondary">{label}</Text>
-      <ActivityIndicator size="small" color={colors.brand} />
+    <View className="flex-row items-center gap-[8px]" accessibilityLiveRegion="polite">
+      <AppIconImage size={28} radius={9} />
+      <Text className="shrink font-manrope-semibold text-[13px] leading-[18px] text-auth-text-secondary">{label}</Text>
+      <ActivityIndicator size="small" color={authColors.brand} />
     </View>
   );
 }

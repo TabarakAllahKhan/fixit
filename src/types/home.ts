@@ -37,6 +37,8 @@ export interface DiagnosisMessage {
   createdAt: string;
   /** Present on assistant turns; see AssistantTurnMetadata. */
   metadata?: unknown;
+  /** A photo the user sent: a small thumbnail only (the backend discards the original). */
+  photo?: { mimeType: 'image/jpeg'; thumbnailBase64: string };
 }
 
 export interface Paginated<T> {

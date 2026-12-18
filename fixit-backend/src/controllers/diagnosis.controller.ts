@@ -1,3 +1,4 @@
+import { unlink } from 'node:fs/promises';
 import type { NextFunction, Request, Response } from 'express';
 import * as diagnosisService from '../services/diagnosis.service.js';
 import * as sessionService from '../services/session.service.js';
@@ -12,6 +13,7 @@ import type {
   SendMessageInput,
   SessionIdParam,
 } from '../validators/diagnosis.validator.js';
+import { sendPhotoSchema } from '../validators/diagnosis.validator.js';
 
 // Ownership always starts from the verified token. Never take a user id from
 // the body, params or query.
@@ -112,5 +114,34 @@ export async function completeSession(req: Request, res: Response, next: NextFun
     sendSuccess(res, result);
   } catch (error) {
     next(error);
+  }
+}
+
+// Photo of the model sticker sent in the chat (multipart: `image` + `requestId`).
+// The upload is validated here, not by route middleware, so the temporary file
+// is always removed, including on a validation failure.
+export async function sendPhoto(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const file = req.file;
+  try {
+    if (!file) {
+      throw new HttpError(400, 'VALIDATION_ERROR', 'image: An image file is required');
+    }
+    const parsed = sendPhotoSchema.safeParse(req.body);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      throw new HttpError(400, 'VALIDATION_ERROR', `${issue?.path.join('.') || 'body'}: ${issue?.message ?? 'Invalid input'}`);
+    }
+    const params = req.params as unknown as SessionIdParam;
+    const result = await diagnosisService.sendPhoto(currentUserId(req), params, parsed.data, file);
+    sendSuccess(res, result, 201);
+  } catch (error) {
+    next(error);
+  } finally {
+    // The photo itself is never persisted; remove it after every attempt.
+    if (file) {
+      await unlink(file.path).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') console.warn('Failed to remove temporary chat photo', error);
+      });
+    }
   }
 }

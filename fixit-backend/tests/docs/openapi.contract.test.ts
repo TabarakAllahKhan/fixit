@@ -53,6 +53,7 @@ const DIAGNOSIS_PATHS = {
   '/diagnosis/{id}/messages': ['get', 'post'],
   '/diagnosis/{id}/initial-reply': ['post'],
   '/diagnosis/{id}/confirm': ['post'],
+  '/diagnosis/{id}/photos': ['post'],
   '/diagnosis/{id}/complete': ['post'],
 } as const;
 
@@ -67,7 +68,7 @@ describe('OpenAPI document shape', () => {
     });
   });
 
-  it('documents exactly the nine live diagnosis operations', () => {
+  it('documents exactly the ten live diagnosis operations', () => {
     expect(Object.keys(spec.paths).filter((path) => path.startsWith('/diagnosis'))).toEqual(
       Object.keys(DIAGNOSIS_PATHS),
     );

@@ -12,6 +12,8 @@ interface Props {
   size: number;
   /** Only for a composition that is not square. */
   height?: number;
+  /** False plays once (the chat's check and confetti). Default: loops. */
+  loop?: boolean;
 }
 
 /**
@@ -19,7 +21,7 @@ interface Props {
  * focused and shows a still frame under reduced motion (the mockup's
  * `goToAndStop(totalFrames / 2)`). Decorative, so hidden from screen readers.
  */
-export function LottieIcon({ name, size, height = size }: Props) {
+export function LottieIcon({ name, size, height = size, loop = true }: Props) {
   const reduceMotion = useReducedMotion();
   const ref = useRef<LottieView>(null);
 
@@ -41,7 +43,7 @@ export function LottieIcon({ name, size, height = size }: Props) {
       <LottieView
         ref={ref}
         source={lottieSources[name]}
-        loop
+        loop={loop}
         autoPlay={!reduceMotion}
         progress={reduceMotion ? profileBlueMotion.stillProgress : undefined}
         style={{ width: size, height }}

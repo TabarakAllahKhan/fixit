@@ -706,7 +706,7 @@ export const openApiSpec = {
       CompleteSessionRequest: {
         type: 'object',
         additionalProperties: false,
-        description: 'Explicit acknowledgement is required. Only backend-set terminal verdicts can be completed.',
+        description: 'Explicit acknowledgement is required. A session with no verdict closes as UNRESOLVED; an existing verdict is kept.',
         required: ['acknowledged'],
         properties: {
           acknowledged: { type: 'boolean', enum: [true] },
@@ -1070,7 +1070,7 @@ export const openApiSpec = {
         },
       },
       SessionNotCompletable: {
-        description: 'The session has no backend-set terminal verdict that can be completed',
+        description: 'The session cannot be completed (for example it is already FIXED)',
         content: {
           'application/json': {
             schema: { $ref: '#/components/schemas/ApiError' },
@@ -2027,12 +2027,45 @@ export const openApiSpec = {
         },
       },
     },
+    '/diagnosis/{id}/photos': {
+      post: {
+        tags: ['Diagnosis'],
+        summary: 'Send a photo of the model sticker in the chat',
+        description:
+          'Multipart upload (image: JPEG, PNG or WebP, at most 5 MB; requestId: client UUID idempotency key). The sticker reader (advisory OCR, no AI provider call) reads brand and model. The turn stores a USER photo message (a small JPEG thumbnail only; the photo is discarded) and a fixed ASSISTANT reply that asks the user to check the reading; the response is a TurnDto with photoRead. The model number is used for the diagnosis only when the user confirms it by sending it as an ordinary text message. A replay of the same requestId returns the stored turn without reading the photo again. There is no caption field, so no free text bypasses the hazard check.',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ $ref: '#/components/parameters/SessionIdParam' }],
+        requestBody: {
+          required: true,
+          content: {
+            'multipart/form-data': {
+              schema: {
+                type: 'object',
+                required: ['image', 'requestId'],
+                properties: {
+                  image: { type: 'string', format: 'binary' },
+                  requestId: { type: 'string', format: 'uuid' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '201': { description: 'TurnDto for the photo turn (userMessage.photo, assistantMessage, photoRead)' },
+          '400': { $ref: '#/components/responses/ValidationError' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+          '404': { $ref: '#/components/responses/SessionNotFound' },
+          '409': { description: 'SESSION_CLOSED, APPLIANCE_NOT_AVAILABLE, SESSION_CONFLICT or incomplete stored turn' },
+          '503': { description: 'OCR_STICKER_DISABLED or OCR_BUSY' },
+        },
+      },
+    },
     '/diagnosis/{id}/complete': {
       post: {
         tags: ['Diagnosis'],
-        summary: 'Complete a session with an acknowledged terminal verdict',
+        summary: 'Close a session (Mark done, Not fixed) with an acknowledgement',
         description:
-          'Requires acknowledged=true and an existing backend-set verdict of NEEDS_PART, TECHNICIAN_REQUIRED or UNRESOLVED. Client-supplied verdicts are not accepted; the response is the updated SessionDto.',
+          'Requires acknowledged=true on an OPEN session. A session that already has a backend-set verdict (NEEDS_PART, TECHNICIAN_REQUIRED or UNRESOLVED) keeps it; a session with no verdict is closed as UNRESOLVED (the chat\'s "Not fixed, close"). FIXED is never set here: only the confirmation challenge can. Client-supplied verdicts are not accepted; the response is the updated SessionDto.',
         security: [{ bearerAuth: [] }],
         parameters: [{ $ref: '#/components/parameters/SessionIdParam' }],
         requestBody: {

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import sharp from 'sharp';
 import { env } from '../config/env.js';
 import { prisma } from '../config/prisma.js';
 import { MessageRole, Prisma, SessionStatus, Verdict } from '../generated/prisma/client.js';
@@ -18,12 +19,14 @@ import {
   parseAssistantMetadata,
   parseDiagnosisContext,
   type AssistantMessageMetadataDto,
+  type PhotoReadDto,
 } from '../validators/ai.validator.js';
 import type {
   CompleteSessionInput,
   ConfirmFixInput,
   ListMessagesQuery,
   SendMessageInput,
+  SendPhotoInput,
   SessionIdParam,
 } from '../validators/diagnosis.validator.js';
 import type { ResearchCacheDto, ResearchDto } from '../validators/research.validator.js';
@@ -32,6 +35,7 @@ import { runDiagnosisTurn } from './ai/orchestrator.js';
 import { assessUserSafety, restrictedFollowUpWindow } from './ai/safety.js';
 import { extractCandidateCodes, searchErrorCodes } from './knowledge.service.js';
 import { searchReplacementParts } from './parts.service.js';
+import { scanSticker } from './sticker-scan.service.js';
 import {
   buildResearchAnchorKey,
   buildResearchKey,
@@ -128,6 +132,7 @@ function toTurnDto(userMessage: MessageDto, assistantMessage: MessageDto): TurnD
     ...(metadata.troubleshooting ? { troubleshooting: metadata.troubleshooting } : {}),
     ...(metadata.research ? { research: metadata.research } : {}),
     ...(metadata.safety ? { safety: metadata.safety } : {}),
+    ...(metadata.photoRead ? { photoRead: metadata.photoRead } : {}),
     citations: metadata.citations,
   };
 }
@@ -687,18 +692,25 @@ export async function completeSession(
   if (session.status !== SessionStatus.OPEN) {
     throw new HttpError(409, 'SESSION_CLOSED', 'Diagnosis session is closed');
   }
-  if (
-    session.verdict !== Verdict.NEEDS_PART &&
-    session.verdict !== Verdict.TECHNICIAN_REQUIRED &&
-    session.verdict !== Verdict.UNRESOLVED
-  ) {
+  // "Not fixed, close": a chat that has no verdict yet closes as UNRESOLVED.
+  // FIXED is never set here (only the confirmation challenge can), and a chat
+  // that already carries a verdict keeps it. A FIXED verdict cannot exist on an
+  // OPEN session, but it is refused rather than overwritten.
+  if (session.verdict === Verdict.FIXED) {
     throw new HttpError(409, 'SESSION_NOT_COMPLETABLE', 'This session has no verdict that can be completed');
   }
+  const closingVerdict = session.verdict ?? Verdict.UNRESOLVED;
 
   const updated = await prisma.$transaction(async (tx) => {
     const claimed = await tx.diagnosisSession.updateMany({
       where: { id: session.id, userId, status: SessionStatus.OPEN, verdict: session.verdict },
-      data: { status: SessionStatus.COMPLETED },
+      data: {
+        status: SessionStatus.COMPLETED,
+        ...(session.verdict === null ? { verdict: closingVerdict } : {}),
+        fixConfirmationChallengeId: null,
+        fixConfirmationIssuedAt: null,
+        fixConfirmationExpiresAt: null,
+      },
     });
     if (claimed.count !== 1) {
       throw new HttpError(409, 'SESSION_CLOSED', 'Diagnosis session is closed');
@@ -710,4 +722,164 @@ export async function completeSession(
   });
 
   return toSessionDto(updated);
+}
+
+// ---------------------------------------------------------------------------
+// Photo turn: the user sends a photo of the model sticker in the chat.
+// ---------------------------------------------------------------------------
+
+const PHOTO_THUMBNAIL_SIDE = 360;
+const PHOTO_USER_CONTENT = 'Photo of the model sticker.';
+
+async function makeThumbnail(filePath: string): Promise<string> {
+  try {
+    const buffer = await sharp(filePath, { limitInputPixels: 40_000_000, failOn: 'error' })
+      .rotate()
+      .resize(PHOTO_THUMBNAIL_SIDE, PHOTO_THUMBNAIL_SIDE, { fit: 'inside', withoutEnlargement: true })
+      .flatten({ background: '#ffffff' })
+      .jpeg({ quality: 70 })
+      .toBuffer();
+    return buffer.toString('base64');
+  } catch {
+    throw new HttpError(400, 'VALIDATION_ERROR', 'image: The file could not be read as an image');
+  }
+}
+
+function photoReply(read: PhotoReadDto): string {
+  const model = read.modelNumber;
+  if (model.status !== 'NOT_FOUND' && (model.value || model.candidates.length > 0)) {
+    return 'I read this from your photo. Is this model number right? Please check every character against the sticker.';
+  }
+  return (
+    read.message ??
+    "I couldn't read a model number from this photo. Try a closer, well-lit photo of the sticker, or type the model number."
+  );
+}
+
+export async function sendPhoto(
+  userId: string,
+  params: SessionIdParam,
+  input: SendPhotoInput,
+  file: { path: string },
+): Promise<TurnDto> {
+  return shareInFlight(`${userId}:${params.id}:${input.requestId}`, () =>
+    performSendPhoto(userId, params, input, file),
+  );
+}
+
+/*
+A photo turn never calls the AI provider. The sticker reader (advisory) reads
+the photo, and the backend writes a fixed reply that asks the user to check the
+reading. The model number only enters the diagnosis when the user confirms it
+by sending it as an ordinary text message, so every safety, identity and
+idempotency rule that applies to text keeps applying. Only a small thumbnail is
+stored; the original is discarded by the caller.
+*/
+async function performSendPhoto(
+  userId: string,
+  params: SessionIdParam,
+  input: SendPhotoInput,
+  file: { path: string },
+): Promise<TurnDto> {
+  const session = await loadTurnSession(userId, params.id);
+  requireTurnableAppliance(session);
+
+  const replayed = await findStoredTurn(session.id, input.requestId);
+  if (replayed) return replayed;
+
+  const thumbnailBase64 = await makeThumbnail(file.path);
+  const scan = await scanSticker(file.path);
+  // Readings are advisory text; keep only values that fit the stored schema.
+  const fit = (field: typeof scan.brand): PhotoReadDto['brand'] => ({
+    value: field.value && field.value.length <= 80 ? field.value : null,
+    status: field.status,
+    candidates: field.candidates.filter((c) => c.trim().length > 0 && c.length <= 80).slice(0, 5),
+  });
+  const photoRead: PhotoReadDto = {
+    brand: fit(scan.brand),
+    modelNumber: fit(scan.modelNumber),
+    message: scan.message ? scan.message.slice(0, 300) : null,
+  };
+
+  const metadata: AssistantMessageMetadataDto = {
+    kind: 'ASSISTANT_TURN',
+    requestId: input.requestId,
+    progress: { status: 'OPEN', verdict: session.verdict, outcome: 'NEEDS_MODEL_NUMBER' },
+    photoRead,
+    citations: [],
+  };
+  const userMetadata = {
+    kind: 'USER_PHOTO',
+    requestId: input.requestId,
+    photo: { mimeType: 'image/jpeg', thumbnailBase64 },
+  };
+
+  try {
+    const stored = await prisma.$transaction(async (tx) => {
+      const existing = await tx.message.findFirst({
+        where: { sessionId: session.id, clientRequestId: input.requestId, role: MessageRole.ASSISTANT },
+        select: messageDtoSelect,
+      });
+      if (existing) {
+        const existingUser = await tx.message.findFirst({
+          where: { sessionId: session.id, clientRequestId: input.requestId, role: MessageRole.USER },
+          select: messageDtoSelect,
+        });
+        if (!existingUser) {
+          throw new HttpError(409, 'AI_TURN_INCOMPLETE', 'A stored turn is missing its user message');
+        }
+        return { user: toMessageDto(existingUser), assistant: toMessageDto(existing) };
+      }
+
+      // Like every turn writer, claim the session row before writing messages:
+      // it keeps a concurrent text turn or a delete from interleaving. The
+      // snapshot check makes a turn that started earlier fail with a conflict
+      // instead of overwriting its context.
+      const claimed = await tx.diagnosisSession.updateMany({
+        where: { id: session.id, userId, status: SessionStatus.OPEN, updatedAt: session.updatedAt },
+        data: {
+          fixConfirmationChallengeId: null,
+          fixConfirmationIssuedAt: null,
+          fixConfirmationExpiresAt: null,
+        },
+      });
+      if (claimed.count !== 1) {
+        const latest = await tx.diagnosisSession.findUnique({ where: { id: session.id }, select: { status: true } });
+        if (latest?.status !== SessionStatus.OPEN) {
+          throw new HttpError(409, 'SESSION_CLOSED', 'Diagnosis session is closed');
+        }
+        throw new HttpError(409, 'SESSION_CONFLICT', 'Diagnosis session changed during this turn');
+      }
+
+      const userMessage = await tx.message.create({
+        data: {
+          sessionId: session.id,
+          role: MessageRole.USER,
+          content: PHOTO_USER_CONTENT,
+          clientRequestId: input.requestId,
+          metadata: userMetadata as unknown as Prisma.InputJsonValue,
+        },
+        select: messageDtoSelect,
+      });
+      const assistantMessage = await tx.message.create({
+        data: {
+          sessionId: session.id,
+          role: MessageRole.ASSISTANT,
+          content: photoReply(photoRead),
+          clientRequestId: input.requestId,
+          metadata: metadata as unknown as Prisma.InputJsonValue,
+        },
+        select: messageDtoSelect,
+      });
+      return { user: toMessageDto(userMessage), assistant: toMessageDto(assistantMessage) };
+    });
+
+    return toTurnDto(stored.user, stored.assistant);
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      const stored = await findStoredTurn(session.id, input.requestId);
+      if (stored) return stored;
+    }
+    throw error;
+  }
 }

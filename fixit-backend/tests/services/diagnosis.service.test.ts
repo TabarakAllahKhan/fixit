@@ -549,23 +549,39 @@ describe('confirmFix and completeSession', () => {
     await expect(confirmIt()).rejects.toMatchObject({ code: 'SESSION_NOT_FOUND' });
   });
 
-  it('completes only a session with a backend-set terminal verdict', async () => {
+  it('closes a chat with no verdict as UNRESOLVED and keeps an existing verdict', async () => {
     prisma.diagnosisSession.findFirst.mockResolvedValue(openSession({ verdict: null }));
-
-    await expect(
-      completeSession('user-1', { id: sessionId }, { acknowledged: true }),
-    ).rejects.toMatchObject({ code: 'SESSION_NOT_COMPLETABLE' });
+    await completeSession('user-1', { id: sessionId }, { acknowledged: true });
+    expect(prisma.diagnosisSession.updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ verdict: null }),
+        data: expect.objectContaining({
+          status: SessionStatus.COMPLETED,
+          verdict: Verdict.UNRESOLVED,
+          fixConfirmationChallengeId: null,
+        }),
+      }),
+    );
 
     prisma.diagnosisSession.findFirst.mockResolvedValue(
       openSession({ verdict: Verdict.TECHNICIAN_REQUIRED }),
     );
     await completeSession('user-1', { id: sessionId }, { acknowledged: true });
+    const data = prisma.diagnosisSession.updateMany.mock.calls.at(-1)?.[0].data;
+    expect(data.status).toBe(SessionStatus.COMPLETED);
+    expect(data).not.toHaveProperty('verdict');
+  });
 
-    expect(prisma.diagnosisSession.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: { status: SessionStatus.COMPLETED },
-      }),
-    );
+  it('never closes through /complete when the chat is closed or already FIXED', async () => {
+    prisma.diagnosisSession.findFirst.mockResolvedValue(openSession({ status: SessionStatus.COMPLETED }));
+    await expect(
+      completeSession('user-1', { id: sessionId }, { acknowledged: true }),
+    ).rejects.toMatchObject({ code: 'SESSION_CLOSED' });
+
+    prisma.diagnosisSession.findFirst.mockResolvedValue(openSession({ verdict: Verdict.FIXED }));
+    await expect(
+      completeSession('user-1', { id: sessionId }, { acknowledged: true }),
+    ).rejects.toMatchObject({ code: 'SESSION_NOT_COMPLETABLE' });
   });
 });
 

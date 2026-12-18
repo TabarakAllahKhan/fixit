@@ -3,7 +3,8 @@
  * (`mockups/home-blue/lottie-anims.js`: avatarRing, sparkle, lock, signOut,
  * photo; Appliance details: washerSpin, steam, trash; Scanner: scanBeam, orb, photoLight) as Bodymovin JSON, 60 fps.
  * The `issue…` tile icons come from the same file (`intake-issues.html`).
- * The `art…` picture loops come from `mockups/home-blue/appliance-loops.js`.
+ * The `chat…` ones (attach, flag, check, confetti, typing, sparkleBrand) come from
+ * `chat-combined.html`. The `art…` picture loops come from `mockups/home-blue/appliance-loops.js`.
  */
 export const lottieSources = {
   avatarRing: require('../../assets/lottie/avatarRing.json'),
@@ -21,6 +22,12 @@ export const lottieSources = {
   issueErrorCode: require('../../assets/lottie/issueErrorCode.json'),
   issueNoise: require('../../assets/lottie/issueNoise.json'),
   issueTemperature: require('../../assets/lottie/issueTemperature.json'),
+  chatAttach: require('../../assets/lottie/chatAttach.json'),
+  chatFlag: require('../../assets/lottie/chatFlag.json'),
+  chatCheck: require('../../assets/lottie/chatCheck.json'),
+  chatConfetti: require('../../assets/lottie/chatConfetti.json'),
+  chatTyping: require('../../assets/lottie/chatTyping.json'),
+  chatSparkleBrand: require('../../assets/lottie/chatSparkleBrand.json'),
   artFridge: require('../../assets/lottie/artFridge.json'),
   artDishwasher: require('../../assets/lottie/artDishwasher.json'),
   artAc: require('../../assets/lottie/artAc.json'),

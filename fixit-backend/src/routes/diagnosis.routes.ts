@@ -9,9 +9,13 @@ import {
   listMessages,
   listSessions,
   sendMessage,
+  sendPhoto,
 } from '../controllers/diagnosis.controller.js';
 import { env } from '../config/env.js';
+import { uploadImage, validateImageFile } from '../middleware/upload.js';
+import { sendError } from '../utils/apiResponse.js';
 import { requireAuth } from '../middleware/auth.middleware.js';
+import type { NextFunction, Request, Response } from 'express';
 import { rateLimit } from '../middleware/rateLimit.js';
 import { validateBody, validateParams, validateQuery } from '../middleware/validate.js';
 import {
@@ -64,6 +68,26 @@ diagnosisRouter.post(
   validateParams(sessionIdParamSchema),
   validateBody(sendMessageSchema),
   sendMessage,
+);
+// Photo of the model sticker. Shares the message-turn rate limit. The sticker
+// reader must be enabled; checked before the upload is parsed so a disabled
+// feature never writes a file.
+function requireStickerReaderEnabled(_req: Request, res: Response, next: NextFunction): void {
+  if (!env.OCR_STICKER_ENABLED) {
+    sendError(res, 503, 'OCR_STICKER_DISABLED', 'Photo reading is not available right now. Please type the model number instead.');
+    return;
+  }
+  next();
+}
+diagnosisRouter.post(
+  '/:id/photos',
+  requireAuth,
+  messageRateLimit,
+  validateParams(sessionIdParamSchema),
+  requireStickerReaderEnabled,
+  uploadImage,
+  validateImageFile,
+  sendPhoto,
 );
 // First AI reply to the initial USER message persisted by POST /diagnosis. No
 // body; idempotent per session. Shares the message-turn rate limit because it

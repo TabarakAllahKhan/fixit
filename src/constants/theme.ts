@@ -716,3 +716,62 @@ export const detailsMotion = {
 export const passwordMotion = {
   handoff: { duration: 2200, frames: 110 },
 } as const;
+
+/**
+ * Diagnosis chat (approved mockup `mockups/home-blue/chat-combined.html`,
+ * 2026-12-14). Colours otherwise reuse `authColors`; these are the chat's own
+ * values. Mirrored in tailwind.config.js as `chat-*`.
+ */
+export const chatColors = {
+  /** Quick-reply and thumbnail outline (`--brand-soft-2`). */
+  softBorder: '#D7E5FF',
+  /** Composer field and ghost-button outline. */
+  fieldBorder: '#CDD7E8',
+  /** Composer placeholder text. */
+  placeholder: '#7B87A1',
+  /** Dashed "add another photo" outline. */
+  dash: '#BCD0F5',
+  /** Border of the inline report card. */
+  reportBorder: '#F3C2BD',
+  /** Border of the Mark done card and the finished recap. */
+  doneBorder: '#BFE6CD',
+  /** Dark chip over a photo ("Read by Fix-It", remove). */
+  photoChip: 'rgba(5, 18, 52, 0.62)',
+  photoRemove: 'rgba(5, 18, 52, 0.7)',
+  /** Dim over the photo being read. */
+  readShade: 'rgba(5, 18, 52, 0.18)',
+  readBox: 'rgba(63, 184, 255, 0.16)',
+  readBoxRing: 'rgba(63, 184, 255, 0.18)',
+  /** Placeholder stripes of the recap before it plays. */
+  skeleton: '#EEF2F9',
+  /** Scrim under the finished-screen glow. */
+  finishGlow: 'rgba(92, 242, 160, 0.35)',
+  finishRing: 'rgba(255, 255, 255, 0.14)',
+} as const;
+
+/** Elevations of the chat; mirrored in tailwind.config.js `boxShadow`. */
+export const chatShadows = {
+  /** Outlined danger button (report) has no shadow in the inline card. */
+  finishCore: {
+    boxShadow: '0px 0px 0px 10px rgba(255, 255, 255, 0.14), 0px 18px 36px 0px rgba(3, 20, 80, 0.35)',
+  },
+} as const;
+
+/**
+ * Chat motion. The photo read and the recap play once (the mockup's `photoRead`
+ * and `recap` Remotion compositions, 30 fps frames, rebuilt with Reanimated);
+ * reduced motion shows the last frame.
+ */
+export const chatMotion = {
+  fps: 30,
+  photoRead: {
+    frames: 120,
+    beam: { from: 10, to: 40, fade: [8, 12, 38, 44] },
+    box: { brand: 40, model: 50 },
+    row: { brand: 44, model: 54, tickBrand: 54, tickModel: 96 },
+    type: { from: 58, to: 92 },
+  },
+  recap: { frames: 90, ring: { from: 6, to: 42 }, pop: 40, counts: [10, 18, 26], countFrames: 30 },
+  /** Action row / cards slide up when a new answer arrives. */
+  rise: { duration: 220, offset: 8 },
+} as const;

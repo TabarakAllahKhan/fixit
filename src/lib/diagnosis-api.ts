@@ -1,4 +1,7 @@
-import { authenticatedRequest } from '@/lib/authenticated-api';
+import { ApiError } from '@/lib/api';
+import { authenticatedRequest, authenticatedUpload } from '@/lib/authenticated-api';
+import { reportPath, type ReportInput } from '@/lib/diagnosis-report';
+import type { ImagePart } from '@/lib/sticker-scan-api';
 import { normalizeCreateDiagnosis } from '@/lib/diagnosis-validation';
 import type { CreateDiagnosisRequest, DiagnosisTurn } from '@/types/diagnosis';
 import type { DiagnosisMessage, DiagnosisSession, Paginated } from '@/types/home';
@@ -132,4 +135,66 @@ export function confirmDiagnosisFix(
     { method: 'POST', body: { challengeId } },
     accessToken,
   );
+}
+
+/**
+ * Sends a photo of the model sticker in the chat (POST /diagnosis/:id/photos,
+ * multipart `image` + `requestId`). The backend reads it (advisory), keeps only
+ * a small thumbnail and answers with a fixed "Is this model number right?"
+ * reply. Reuse the same `requestId` when retrying the same photo.
+ */
+export async function sendDiagnosisPhoto(
+  accessToken: string | null,
+  sessionId: string,
+  requestId: string,
+  photoUri: string,
+): Promise<DiagnosisTurn> {
+  let part: ImagePart;
+  let uploadName: string;
+  try {
+    // Loaded on demand: it pulls in native image modules the pure API helpers must not need.
+    const { imagePart, prepareStickerJpeg, UPLOAD_NAME } = await import('@/lib/sticker-scan-api');
+    uploadName = UPLOAD_NAME;
+    part = await imagePart(await prepareStickerJpeg(photoUri));
+  } catch {
+    throw new ApiError(0, 'PHOTO_PREPARATION_FAILED', 'The photo could not be prepared for upload.');
+  }
+  return authenticatedUpload<DiagnosisTurn>(
+    sessionPath(sessionId, '/photos'),
+    // A fresh FormData per attempt, so the 401 retry never reuses a sent body.
+    () => {
+      const form = new FormData();
+      form.append('requestId', requestId);
+      if (part instanceof Blob) form.append('image', part, uploadName);
+      else form.append('image', part as unknown as Blob);
+      return form;
+    },
+    accessToken,
+  );
+}
+
+/**
+ * "Not fixed, close" (POST /diagnosis/:id/complete). The backend closes a chat
+ * with no verdict as UNRESOLVED and returns the updated session; the client
+ * never chooses the verdict.
+ */
+export function closeDiagnosisUnresolved(accessToken: string | null, sessionId: string): Promise<DiagnosisSession> {
+  return authenticatedRequest<DiagnosisSession>(
+    sessionPath(sessionId, '/complete'),
+    { method: 'POST', body: { acknowledged: true } },
+    accessToken,
+  );
+}
+
+/**
+ * Reports an AI answer (see the contract in diagnosis-report.ts). The report
+ * backend is designed separately: until it exists this fails with a 404.
+ */
+export function reportAiResponse(
+  accessToken: string | null,
+  sessionId: string,
+  messageId: string,
+  input: ReportInput,
+): Promise<unknown> {
+  return authenticatedRequest<unknown>(reportPath(sessionId, messageId), { method: 'POST', body: input }, accessToken);
 }

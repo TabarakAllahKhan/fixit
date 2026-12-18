@@ -66,6 +66,13 @@ export const sendMessageSchema = z.object({
   content: z.string().trim().min(1, 'Message cannot be empty').max(4000, 'Message is too long'),
 });
 
+// Text fields of the multipart photo upload (the image itself is the `image`
+// part). There is deliberately no caption: free text sent with a photo would
+// bypass the backend hazard check that every text message goes through.
+export const sendPhotoSchema = z.object({
+  requestId: z.uuid('Request ID must be a valid UUID'),
+});
+
 // The challenge ID is opaque and server-issued. Only its shape is checked now;
 // matching it against persisted, unexpired state is a later phase's job. The
 // client never supplies a verdict.
@@ -83,5 +90,6 @@ export type CreateSessionInput = z.infer<typeof createSessionSchema>;
 export type ListSessionsQuery = z.infer<typeof listSessionsQuerySchema>;
 export type ListMessagesQuery = z.infer<typeof listMessagesQuerySchema>;
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;
+export type SendPhotoInput = z.infer<typeof sendPhotoSchema>;
 export type ConfirmFixInput = z.infer<typeof confirmFixSchema>;
 export type CompleteSessionInput = z.infer<typeof completeSessionSchema>;

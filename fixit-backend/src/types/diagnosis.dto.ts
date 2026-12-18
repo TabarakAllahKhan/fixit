@@ -9,6 +9,9 @@
 import type { DiagnosisSession, Message } from '../generated/prisma/client.js';
 import {
   parseAssistantMetadata,
+  parseUserPhoto,
+  type PhotoReadDto,
+  type UserPhotoDto,
   type AssistantMessageMetadataDto,
   type CitationDto,
   type DiagnosisProgressDto,
@@ -63,6 +66,8 @@ export type MessageDto = {
   content: string;
   createdAt: Date;
   metadata?: AssistantMessageMetadataDto;
+  // A photo the user sent: a small thumbnail only, never the original.
+  photo?: UserPhotoDto;
 };
 
 // Immediate response for POST /diagnosis/:id/messages and for replay of an
@@ -81,6 +86,8 @@ export type TurnDto = {
   // Present when a backend safety response replaced the AI answer.
   safety?: SafetyDto;
   citations?: CitationDto[];
+  // Set when the turn answered a photo: what the sticker reader found.
+  photoRead?: PhotoReadDto;
 };
 
 export type PaginatedDto<T> = {
@@ -106,6 +113,7 @@ export function toSessionDto(session: SessionRecord): SessionDto {
 
 export function toMessageDto(message: MessageRecord): MessageDto {
   const metadata = parseAssistantMetadata(message.metadata);
+  const photo = metadata ? null : parseUserPhoto(message.metadata);
   return {
     id: message.id,
     sessionId: message.sessionId,
@@ -113,6 +121,7 @@ export function toMessageDto(message: MessageRecord): MessageDto {
     content: message.content,
     createdAt: message.createdAt,
     ...(metadata ? { metadata } : {}),
+    ...(photo ? { photo } : {}),
   };
 }
 

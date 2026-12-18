@@ -187,6 +187,14 @@ export function chatErrorMessage(code: string, status: number): string {
       return 'The assistant is not available right now. Please try again later.';
     case 'SESSION_CLOSED':
       return 'This diagnosis is closed.';
+    case 'PHOTO_PREPARATION_FAILED':
+      return 'That photo could not be prepared. Choose another one.';
+    case 'OCR_STICKER_DISABLED':
+      return 'Photo reading is not available right now. Type the model number instead.';
+    case 'OCR_BUSY':
+      return 'Photo reading is busy. Try again in a moment.';
+    case 'SESSION_NOT_COMPLETABLE':
+      return 'This diagnosis cannot be closed from here.';
     case 'SESSION_CONFLICT':
       return 'This conversation changed in the meantime. Try again.';
     case 'UNAUTHORIZED':

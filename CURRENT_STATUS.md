@@ -9,8 +9,25 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
 
 ## 1. Now
 
-- **Gemini 503 retry (Step 1 of the vault plan `Decisions/Gemini Time out.md`): implemented, uncommitted, not deployed
-  (2026-12-18, backend only).** `services/ai/provider.ts` retries only 500, 503 and 504: at most 2 retries (3 attempts),
+- **Chat screen rebuilt from `chat-combined.html` (2026-12-18, uncommitted, not device-tested).** Photo of the model
+  sticker in chat (`POST /diagnosis/:id/photos`, sticker reader only, ~360px thumbnail in message metadata, no AI call,
+  idempotent by `requestId`); `POST /complete` now also closes an OPEN chat with no verdict as `UNRESOLVED`; Report /
+  Copy / Mark done row under the newest AI answer only (gone once the chat continues). **Report backend NOT built:** the
+  client calls `POST /diagnosis/:sessionId/messages/:messageId/report` `{reason: UNSAFE_ADVICE|WRONG_FOR_APPLIANCE|
+  NOT_HELPFUL|OTHER, comment?}` (comment only for OTHER, max 500; 409 `REPORT_ALREADY_EXISTS` = sent); until it exists
+  the UI shows a retry error. New native module `expo-clipboard` (dev build must be rebuilt). Checks run: backend tsc +
+  full Vitest (2793 pass), frontend tsc, lint, Vitest (316 pass). Not run: DB tests, live providers, device/iOS.
+- **Admin dashboard mockup for AI response reports: approved 2026-12-18 (design only, nothing built).**
+  `mockups/home-blue/admin-reports.html` (+ `admin.css`, `admin-reports.js`, `admin-lottie.js`, `admin-remotion.js`):
+  a desktop-first **web** dashboard where the project lead reviews answers users reported from the chat (Unsafe advice /
+  Wrong for my appliance / Not helpful / Other + optional text). 5 screens: overview (status tiles = filter, Remotion
+  queue bar, search, reason / date filters, sort, paged table), details (Remotion timeline, reason, original user message
+  and reported AI response with both message IDs and the conversation ID, whole conversation, user and conversation
+  cards), change status (Pending / In review / Resolved / Dismissed), confirm before dismissing an unsafe report, no
+  results. Handoff: vault `Approved Design File Names.md` §13. **Nothing in the backend supports it yet:** no report
+  model, no report endpoint, no admin role (§9). `mockups/` is git-ignored, so the files are local only.
+- **Gemini 503 retry (Step 1 of the vault plan `Decisions/Gemini Time out.md`): committed and pushed in `66c6805`
+  (2026-12-18, backend only; Render auto-deploys the branch, the deploy was not checked).** `services/ai/provider.ts` retries only 500, 503 and 504: at most 2 retries (3 attempts),
   1 s then 2 s backoff (cap 4 s), never 429 (free-tier quota), no connection-error retries. One shared
   `AbortSignal.timeout(GEMINI_TIMEOUT_MS)` covers every attempt in a round, so worst-case time is unchanged and an
   expired deadline maps to `AI_TIMEOUT`. Requests are stateless (`store: false`), so a retry is safe. Same free model,
@@ -38,10 +55,10 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
 
 ## 2. Git state
 
-- Branch `feat/backend-setup`, level with `origin/feat/backend-setup` (checked 2026-12-18); `HEAD` is `748e0d8`.
+- Branch `feat/backend-setup`, level with `origin/feat/backend-setup` (checked 2026-12-18); `HEAD` is `66c6805`.
   Render auto-deploys pushes to this branch; push only when the user asks.
-- Uncommitted (2026-12-18): `fixit-backend/src/services/ai/provider.ts`, `tests/services/gemini.service.test.ts`, the new
-  `tests/services/gemini.retry.transport.test.ts`, `fixit-backend/CONTEXT.md` and this file. Nothing is staged.
+- Uncommitted (2026-12-18): this file and `fixit-backend/CONTEXT.md` (admin-dashboard approval records). Nothing is
+  staged. The admin mockup files are under the git-ignored `mockups/`.
 - `core.autocrlf=true` with no `.gitattributes`: see `CONTEXT.md` §14.6 before relying on a fresh checkout.
 - `fixit-backend/flow-docs/` is local only (git-ignored); after backend changes run
   `node flow-docs/shared/build-source.cjs` from `fixit-backend/`. Obsidian vault `D:\fixit-vault` mirrors this file in
@@ -121,6 +138,13 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 
 ## 9. Open issues and decisions
 
+- **AI response reports (admin dashboard, approved mockup):** needs new backend work, each step with approval: an
+  `AiResponseReport` model (`messageId` → ASSISTANT `Message`, unique; optional `userMessageId`; `reason` enum
+  UNSAFE_ADVICE / WRONG_FOR_APPLIANCE / NOT_HELPFUL / OTHER; `details?` for OTHER; `status` enum PENDING / IN_REVIEW /
+  RESOLVED / DISMISSED; timestamps), a migration, the chat's report endpoint, admin endpoints and an admin role or login
+  (none exists). Open decisions: where the web dashboard lives (not decided); whether a report keeps copies of the two
+  messages when the user deletes the chat (messages cascade today); recording who changed a status. The original user
+  message can be derived from the reply's `clientRequestId` (`CONTEXT.md` §13).
 - **Add appliance:** with `+ Add` removed there is no clear way to add one from Saved Appliances. Decision needed.
 - **Session deletion** (review: "Approved with concerns"): delete-versus-appliance-delete deadlock risk and related
   items, unfixed and unproven (`CONTEXT.md` §14.2). Do not fix without approval.
@@ -145,7 +169,7 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 
 ## 10. Next action
 
-1. **Decide on the Gemini retry:** review, then commit and push only if approved; watch real chats for 503 recovery.
+1. **Gemini retry (pushed in `66c6805`):** check the Render deploy and watch real chats for 503 recovery.
 2. **QA test on the preview APK** on QA's own phone against Render. Check that the APK was built with
    `EXPO_PUBLIC_API_URL` = the Render HTTPS URL; read the `[ocr-sticker:provider]` lines in the Render log. Render OCR
    baselines are in the vault, `OCR/Render Baselines/` (two `ocrtest` accounts there still need cleanup).
@@ -154,6 +178,8 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 4. Package ID decision (`com.anonymous.fixit`) before wider distribution of the APK.
 5. Device-test the items in §8; add database tests for the gaps in §5 (running them needs approval).
 6. Pending design: the add-appliance decision and Appliances list follow-ups.
+7. AI response reports: when the user asks, plan the backend (model, migration, endpoints, admin access) and where the
+   approved admin dashboard will be built (§9). No code until then.
 
 ## 11. Approval records
 
@@ -167,5 +193,7 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 | `appliance-loops.html`: loops for the other 8 appliance kinds (user asked in chat) | 2026-12-16 |
 | `scanner.html` **Concept B**: scanner with live guidance and auto-capture (user chat request; no board) | 2026-12-17 |
 | `intake-final.html` and `intake-issues.html` mockups: intake form, header `orb`, four tile icon loops (user asked in chat) | 2026-12-17 |
+| `chat-combined.html` mockup: chat screen (approved 2026-12-14, build requested in chat) | 2026-12-18 |
+| `admin-reports.html` mockup: web admin dashboard for AI response reports, all 5 screens, with its Lottie and Remotion (user replied `approved`; HTML mockup, no Penpot board) | 2026-12-18 |
 
 Database test, commit and live provider approvals do not carry over to a new session.

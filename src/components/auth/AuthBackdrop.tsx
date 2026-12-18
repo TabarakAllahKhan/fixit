@@ -19,12 +19,15 @@ export function AuthBackdrop({
   glowX = 0.5,
   glowRadius = [294, 224],
   glowOpacity = 0.55,
+  glowColor = authColors.accent,
 }: {
   /** Horizontal centre of the glow, as a fraction of the width (Notifications: 0.85). */
   glowX?: number;
   /** Horizontal and vertical radius of the glow in dp. */
   glowRadius?: readonly [number, number];
   glowOpacity?: number;
+  /** Colour of the glow (the finished chat uses green). */
+  glowColor?: string;
   /** Height of the sky glow, as a fraction of the backdrop (Home: 0.62). */
   glowAt?: number;
   /** Where the middle gradient stop sits (Home: 0.4). */
@@ -72,8 +75,8 @@ export function AuthBackdrop({
               <Stop offset="1" stopColor={authColors.brandDeep} />
             </LinearGradient>
             <RadialGradient id="authGlow">
-              <Stop offset="0" stopColor={authColors.accent} stopOpacity={glowOpacity} />
-              <Stop offset="1" stopColor={authColors.accent} stopOpacity={0} />
+              <Stop offset="0" stopColor={glowColor} stopOpacity={glowOpacity} />
+              <Stop offset="1" stopColor={glowColor} stopOpacity={0} />
             </RadialGradient>
           </Defs>
           <Rect width={width} height={height} fill="url(#authSky)" />

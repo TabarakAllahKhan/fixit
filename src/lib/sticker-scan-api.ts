@@ -10,14 +10,14 @@ import { parseStickerScanResult, type StickerScanResult } from '@/lib/sticker-sc
 // size so large camera photos never load at full resolution.
 const MAX_UPLOAD_SIDE = 2400;
 const JPEG_QUALITY = 0.85;
-const UPLOAD_NAME = 'sticker.jpg';
+export const UPLOAD_NAME = 'sticker.jpg';
 const UPLOAD_TYPE = 'image/jpeg';
 
 /**
  * Re-encodes any picked or captured photo (including HEIC) as an upright JPEG,
  * the format the backend accepts, before upload.
  */
-async function prepareStickerJpeg(uri: string): Promise<string> {
+export async function prepareStickerJpeg(uri: string): Promise<string> {
   const context = ImageManipulator.manipulate(uri, { maxWidth: MAX_UPLOAD_SIDE, maxHeight: MAX_UPLOAD_SIDE });
   try {
     const rendered = await context.renderAsync();
@@ -32,7 +32,7 @@ async function prepareStickerJpeg(uri: string): Promise<string> {
   }
 }
 
-type ImagePart = Blob | File | { name: string; type: string; bytes: () => Promise<Uint8Array> };
+export type ImagePart = Blob | File | { name: string; type: string; bytes: () => Promise<Uint8Array> };
 
 /**
  * The multipart `image` part for the prepared JPEG.
@@ -43,7 +43,7 @@ type ImagePart = Blob | File | { name: string; type: string; bytes: () => Promis
  * objects with `bytes()`, such as expo-file-system's `File` (the documented
  * SDK 58 upload pattern). On web, the saved image is a blob/data URL.
  */
-async function imagePart(jpegUri: string): Promise<ImagePart> {
+export async function imagePart(jpegUri: string): Promise<ImagePart> {
   if (Platform.OS === 'web') {
     const blob = await (await fetch(jpegUri)).blob();
     return blob.type === UPLOAD_TYPE ? blob : new Blob([blob], { type: UPLOAD_TYPE });

@@ -99,6 +99,23 @@ module.exports = {
           outline: '#CDD7E8',
           scrim: 'rgba(5, 14, 40, 0.48)',
         },
+        // Diagnosis chat (theme.ts `chatColors`).
+        chat: {
+          'soft-border': '#D7E5FF',
+          'field-border': '#CDD7E8',
+          placeholder: '#7B87A1',
+          dash: '#BCD0F5',
+          'report-border': '#F3C2BD',
+          'done-border': '#BFE6CD',
+          'photo-chip': 'rgba(5, 18, 52, 0.62)',
+          'photo-remove': 'rgba(5, 18, 52, 0.7)',
+          'read-shade': 'rgba(5, 18, 52, 0.18)',
+          'read-box': 'rgba(63, 184, 255, 0.16)',
+          'read-box-ring': 'rgba(63, 184, 255, 0.18)',
+          skeleton: '#EEF2F9',
+          'finish-glow': 'rgba(92, 242, 160, 0.35)',
+          'finish-ring': 'rgba(255, 255, 255, 0.14)',
+        },
         // Blue Appliances tab (theme.ts `appliancesColors`).
         appliances: {
           ring: 'rgba(255, 255, 255, 0.07)',
@@ -180,6 +197,8 @@ module.exports = {
         'details-current': '0px 0px 0px 2px #0B5CF0, 0px 8px 24px 0px rgba(11, 40, 110, 0.07)',
         'details-dialog': '0px 24px 60px 0px rgba(5, 14, 40, 0.35)',
         'details-app-icon': '0px 10px 22px 0px rgba(11, 92, 240, 0.25)',
+        // Diagnosis chat (theme.ts `chatShadows`).
+        'chat-finish-core': '0px 0px 0px 10px rgba(255, 255, 255, 0.14), 0px 18px 36px 0px rgba(3, 20, 80, 0.35)',
         // Blue Appliances tab (theme.ts `appliancesShadows`).
         'appliances-spot': '0px 14px 24px 0px rgba(6, 56, 181, 0.3)',
         'appliances-spot-cta': '0px 10px 24px 0px rgba(3, 20, 80, 0.25)',

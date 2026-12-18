@@ -102,7 +102,8 @@ fixit-backend/
 | `POST /diagnosis/:id/initial-reply` | §6.2 |
 | `POST /diagnosis/:id/messages` `{ requestId, content ≤4000 }` | §6.3 |
 | `POST /diagnosis/:id/confirm` `{ challengeId }` | server-issued, hashed, single-use, unexpired challenge → `COMPLETED + FIXED`; turns carry `progress.resolution: USER_CONFIRMED` when the user plainly reported the fix, whatever outcome the model chose; `TECHNICIAN_REQUIRED` gets no challenge and is rejected |
-| `POST /diagnosis/:id/complete` `{ acknowledged: true }` | only for backend-set `NEEDS_PART` / `TECHNICIAN_REQUIRED` / `UNRESOLVED` |
+| `POST /diagnosis/:id/photos` multipart `image` + `requestId` (uuid) | sticker photo in chat; needs the sticker reader enabled (else 503 `OCR_STICKER_DISABLED`). No AI call: reads the sticker (advisory), keeps only a ~360px JPEG thumbnail in `Message.metadata` (`USER_PHOTO`), adds a USER message and a fixed ASSISTANT reply asking the user to confirm the model number; idempotent by `requestId`. A model number enters the diagnosis only when the user confirms it as a normal text message |
+| `POST /diagnosis/:id/complete` `{ acknowledged: true }` | `NEEDS_PART` / `TECHNICIAN_REQUIRED` / `UNRESOLVED` keep their verdict; an OPEN chat with no verdict closes as `UNRESOLVED` ("Not fixed, close"); `FIXED` is only via `/confirm` (409 `SESSION_NOT_COMPLETABLE`) |
 | `POST /ocr/error-code` | §7.1 |
 | `POST /ocr/sticker` | §7.2 |
 
@@ -747,6 +748,24 @@ Mobile clients must reach the API at `http://<LAN-IP>:3000` (`EXPO_PUBLIC_API_UR
 9. Groq timeouts (inferred from `groq-sdk` source, not proven at runtime): its error classes set no `error.name`, so
    `isAbort()` in `groq.service.ts` likely misses the SDK's abort. A timeout would then report `AI_INVALID_RESPONSE`
    instead of `AI_TIMEOUT` and not be retried. Affects research and parts; Vision OCR also checks elapsed time.
+10. **AI response reports (not built; design approved 2026-12-18).** The chat's Report action (`chat-combined.html`)
+   and the web admin dashboard (`mockups/home-blue/admin-reports.html`, vault `Approved Design File Names.md` §13)
+   have no backend. Checked against `schema.prisma` on 2026-12-18:
+   - **Exists:** `User.id / username / email`; `DiagnosisSession.id / errorCode / status / verdict / createdAt`;
+     `Appliance.brand / modelNumber`; `Message.id / role / content / createdAt / clientRequestId`.
+   - **Derivable:** the original user message of a reported ASSISTANT reply is the USER `Message` in the same session
+     with the same `clientRequestId`. For the first reply (`/initial-reply`), the reply's `clientRequestId` is the intake
+     message's `id` (§6). The reporter is the session owner.
+   - **Missing:** a report model, e.g. `AiResponseReport { id uuid(7), messageId → Message (ASSISTANT, unique),
+     userMessageId? → Message, reporterId → User, reason ReportReason, details String? (OTHER only, length-capped),
+     status ReportStatus @default(PENDING), createdAt, updatedAt }`, with `ReportReason { UNSAFE_ADVICE,
+     WRONG_FOR_APPLIANCE, NOT_HELPFUL, OTHER }` and `ReportStatus { PENDING, IN_REVIEW, RESOLVED, DISMISSED }`; a
+     migration; an owner-only `POST` report endpoint; admin list / detail / status endpoints; and admin access (no
+     role or admin login exists).
+   - **Open decisions:** messages cascade when a user deletes a chat, which would delete the report too (keep copies
+     of the two texts or not: a privacy choice); who changed a status; where the dashboard is hosted.
+   Nothing here is authorised yet: model, migration and endpoints each need approval (migrations: §12 and
+   `CLAUDE.md` §8).
 
 ## 14. Technical history, decisions and lessons
 

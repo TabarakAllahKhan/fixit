@@ -113,10 +113,37 @@ export const safetyDtoSchema = z.object({
   categories: z.array(safetyCategorySchema).min(1).max(safetyCategorySchema.options.length),
 });
 
+const photoReadFieldSchema = z.object({
+  value: z.string().trim().min(1).max(80).nullable(),
+  status: z.enum(['DETECTED', 'UNCERTAIN', 'NOT_FOUND']),
+  candidates: z.array(z.string().trim().min(1).max(80)).max(5),
+});
+
+// What the sticker reader found in a photo sent in the chat. Advisory only: the
+// model number is used for the diagnosis only after the user confirms it in a
+// normal text message.
+export const photoReadSchema = z.object({
+  brand: photoReadFieldSchema,
+  modelNumber: photoReadFieldSchema,
+  message: z.string().trim().max(300).nullable(),
+});
+
+// Stored on the USER message of a photo turn. Only a small JPEG thumbnail is
+// kept; the photo itself is discarded after it is read.
+export const userPhotoMetadataSchema = z.object({
+  kind: z.literal('USER_PHOTO'),
+  requestId: z.uuid(),
+  photo: z.object({
+    mimeType: z.literal('image/jpeg'),
+    thumbnailBase64: z.string().min(1).max(80_000),
+  }),
+});
+
 export const assistantMessageMetadataSchema = z.object({
   kind: z.literal('ASSISTANT_TURN'),
   requestId: z.uuid(),
   progress: diagnosisProgressSchema,
+  photoRead: photoReadSchema.optional(),
   knowledge: knowledgeDtoSchema.optional(),
   parts: partsDtoSchema.optional(),
   troubleshooting: troubleshootingDtoSchema.optional(),
@@ -250,6 +277,8 @@ export type PartCandidateDto = z.infer<typeof partCandidateSchema>;
 export type PartsDto = z.infer<typeof partsDtoSchema>;
 export type DiagnosisProgressDto = z.infer<typeof diagnosisProgressSchema>;
 export type AssistantMessageMetadataDto = z.infer<typeof assistantMessageMetadataSchema>;
+export type PhotoReadDto = z.infer<typeof photoReadSchema>;
+export type UserPhotoDto = z.infer<typeof userPhotoMetadataSchema>['photo'];
 export type DiagnosisContextDto = z.infer<typeof diagnosisContextSchema>;
 export type PersistedIdentityDto = PersistedTrustedApplianceIdentity;
 export type SubmitDiagnosisOutcome = z.infer<typeof submitDiagnosisOutcomeSchema>;
@@ -263,6 +292,12 @@ export function parseAssistantMetadata(value: unknown): AssistantMessageMetadata
   if (value === null || value === undefined) return null;
   const parsed = assistantMessageMetadataSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
+}
+
+export function parseUserPhoto(value: unknown): UserPhotoDto | null {
+  if (value === null || value === undefined) return null;
+  const parsed = userPhotoMetadataSchema.safeParse(value);
+  return parsed.success ? parsed.data.photo : null;
 }
 
 export function parseDiagnosisContext(value: unknown): DiagnosisContextDto {
