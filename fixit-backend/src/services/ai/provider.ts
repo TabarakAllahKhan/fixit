@@ -6,8 +6,9 @@ import { HttpError } from '../../utils/httpError.js';
 
 // Provider-neutral boundary for the diagnosis agent. The orchestrator works
 // only with these types; all Gemini-specific request/response shapes stay in
-// this module. Exactly one interaction is created per call: no retries, no SDK
-// continuation hops and no parallel model calls for a single turn.
+// this module. One interaction is created per call. The SDK retries only
+// transient 500/503/504 errors (at most 2 retries, one shared deadline); there
+// are no SDK continuation hops and no parallel model calls for a single turn.
 
 export type AiFunctionDeclaration = {
   type: 'function';
@@ -67,8 +68,8 @@ function getClient(): GoogleGenAI {
     throw new HttpError(503, 'AI_NOT_CONFIGURED', 'AI provider is not configured');
   }
   if (!client) {
-    // The SDK is constructed without retries; per-request options below repeat
-    // that policy explicitly so a future SDK default cannot re-enable them.
+    // Retry policy is set explicitly per request in createAiInteraction, so a
+    // future SDK default cannot change it.
     client = new GoogleGenAI({ apiKey: env.GOOGLE_API_KEY });
   }
   return client;
@@ -212,10 +213,18 @@ export async function createAiInteraction(
     const interaction = (await getClient().interactions.create(
       { automatic_continuation: false, ...params } as never,
       {
-        retries: { strategy: 'none' },
-        retry_codes: [],
-        maxRetries: 0,
-        timeout_ms: env.GEMINI_TIMEOUT_MS,
+        // Bounded retry for transient overload only (500/503/504). 429 is not
+        // retried: on the free tier that is quota and a retry would burn more.
+        retries: {
+          strategy: 'attempt-count-backoff',
+          maxRetries: 2,
+          backoff: { initialInterval: 1000, exponent: 2, maxInterval: 4000 },
+          retryConnectionErrors: false,
+        },
+        retry_codes: ['500', '503', '504'],
+        // One shared deadline for every attempt in this round, so worst-case
+        // time stays GEMINI_TIMEOUT_MS. An expired deadline maps to AI_TIMEOUT.
+        signal: AbortSignal.timeout(env.GEMINI_TIMEOUT_MS),
       } as never,
     )) as GeminiInteractionLike;
 

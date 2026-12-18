@@ -71,7 +71,7 @@ afterEach(() => {
 });
 
 describe('Gemini Interactions adapter', () => {
-  it('sends one stateless, retry-free request with central model configuration', async () => {
+  it('sends one stateless request with bounded transient retry and central model configuration', async () => {
     const response = await createAiInteraction(request());
 
     expect(createMock).toHaveBeenCalledTimes(1);
@@ -87,11 +87,16 @@ describe('Gemini Interactions adapter', () => {
     expect(params).not.toHaveProperty('previous_interaction_id');
     expect((params.generation_config as Record<string, unknown>).tool_choice).toBe('any');
     expect(options).toMatchObject({
-      retries: { strategy: 'none' },
-      retry_codes: [],
-      maxRetries: 0,
-      timeout_ms: 30_000,
+      retries: {
+        strategy: 'attempt-count-backoff',
+        maxRetries: 2,
+        backoff: { initialInterval: 1000, exponent: 2, maxInterval: 4000 },
+        retryConnectionErrors: false,
+      },
+      retry_codes: ['500', '503', '504'],
     });
+    expect(options.signal).toBeInstanceOf(AbortSignal);
+    expect(options).not.toHaveProperty('timeout_ms');
     expect(response).toMatchObject({
       text: 'Model text',
       finishReason: 'completed',
