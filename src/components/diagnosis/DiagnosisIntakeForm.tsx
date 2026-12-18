@@ -341,7 +341,7 @@ export function DiagnosisIntakeForm({ initialValues }: Props) {
  * measured keyboard overlap, because edge-to-edge never shrinks the window and
  * `KeyboardAvoidingView` did not lift the form there.
  */
-function KeyboardAvoider({
+export function KeyboardAvoider({
   ios,
   offset,
   overlap,

@@ -158,7 +158,7 @@ export const ChatMessage = memo(function ChatMessage({
         </Bubble>
 
         {details.troubleshootingSteps.length > 0 ? (
-          <Bubble style={aiFollow}>
+          <Bubble style={aiFollow} fill>
             <Text className="mb-[8px] font-manrope-bold text-[13px] leading-[18px] text-auth-text">
               Things you can safely check
             </Text>
@@ -178,7 +178,7 @@ export const ChatMessage = memo(function ChatMessage({
         ) : null}
 
         {details.parts ? (
-          <Bubble style={aiFollow}>
+          <Bubble style={aiFollow} fill>
             <Text className="mb-[8px] font-manrope-bold text-[13px] leading-[18px] text-auth-text">
               {details.parts.length === 1 ? 'Possible replacement part' : 'Possible replacement parts'}
             </Text>
@@ -199,9 +199,12 @@ export const ChatMessage = memo(function ChatMessage({
   );
 });
 
-function Bubble({ style, children }: PropsWithChildren<{ style: ViewStyle }>) {
+function Bubble({ style, fill, children }: PropsWithChildren<{ style: ViewStyle; fill?: boolean }>) {
   return (
-    <View className="max-w-[272px] border border-auth-border bg-auth-surface px-[14px] py-[12px]" style={style}>
+    <View
+      className={`min-w-0 max-w-[272px] shrink border border-auth-border bg-auth-surface px-[14px] py-[12px] ${fill ? 'w-full' : ''}`}
+      style={style}
+    >
       {children}
     </View>
   );

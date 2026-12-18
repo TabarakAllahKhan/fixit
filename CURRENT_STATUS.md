@@ -17,6 +17,7 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
   NOT_HELPFUL|OTHER, comment?}` (comment only for OTHER, max 500; 409 `REPORT_ALREADY_EXISTS` = sent); until it exists
   the UI shows a retry error. New native module `expo-clipboard` (dev build must be rebuilt). Checks run: backend tsc +
   full Vitest (2793 pass), frontend tsc, lint, Vitest (316 pass). Not run: DB tests, live providers, device/iOS.
+- **Saved-appliance intake rebuilt in the blue theme (2026-12-18, uncommitted, not device-tested):** logic unchanged.
 - **Admin dashboard mockup for AI response reports: approved 2026-12-18 (design only, nothing built).**
   `mockups/home-blue/admin-reports.html` (+ `admin.css`, `admin-reports.js`, `admin-lottie.js`, `admin-remotion.js`):
   a desktop-first **web** dashboard where the project lead reviews answers users reported from the chat (Unsafe advice /
@@ -50,15 +51,13 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
   error code) have no live Groq check. **Open:** the cause of the LG photo's Groq 400/422 is unknown until a rescan.
 - **Render QA:** the service is live; QA testing with a preview APK is pending (§3). Render's real proxy hop count is
   **unverified**, so `TRUST_PROXY_HOPS` stays at the default `0`.
-- Local Android builds on this PC need a temporary JDK 17 and a short CMake staging dir (long paths are off); EAS builds
-  are not affected.
+- Local Android builds here need a temporary JDK 17 and a short CMake staging dir; EAS builds are unaffected.
 
 ## 2. Git state
 
 - Branch `feat/backend-setup`, level with `origin/feat/backend-setup` (checked 2026-12-18); `HEAD` is `66c6805`.
   Render auto-deploys pushes to this branch; push only when the user asks.
-- Uncommitted (2026-12-18): this file and `fixit-backend/CONTEXT.md` (admin-dashboard approval records). Nothing is
-  staged. The admin mockup files are under the git-ignored `mockups/`.
+- Uncommitted (2026-12-18): this file, `CONTEXT.md`, chat components, saved-appliance intake. Nothing staged.
 - `core.autocrlf=true` with no `.gitattributes`: see `CONTEXT.md` §14.6 before relying on a fresh checkout.
 - `fixit-backend/flow-docs/` is local only (git-ignored); after backend changes run
   `node flow-docs/shared/build-source.cjs` from `fixit-backend/`. Obsidian vault `D:\fixit-vault` mirrors this file in
@@ -195,5 +194,6 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 | `intake-final.html` and `intake-issues.html` mockups: intake form, header `orb`, four tile icon loops (user asked in chat) | 2026-12-17 |
 | `chat-combined.html` mockup: chat screen (approved 2026-12-14, build requested in chat) | 2026-12-18 |
 | `admin-reports.html` mockup: web admin dashboard for AI response reports, all 5 screens, with its Lottie and Remotion (user replied `approved`; HTML mockup, no Penpot board) | 2026-12-18 |
+| `intake-saved.html` mockup: saved-appliance "New diagnosis" form in the blue theme (user replied `approved`; HTML mockup, no Penpot board; built 2026-12-18, uncommitted, not device-tested) | 2026-12-18 |
 
 Database test, commit and live provider approvals do not carry over to a new session.

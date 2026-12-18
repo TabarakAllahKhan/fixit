@@ -81,7 +81,7 @@ export function RecapStats({ fixed, counts, runKey = 0 }: Props) {
             transform={`rotate(-90 ${SIZE / 2} ${SIZE / 2})`}
           />
         </Svg>
-        <Animated.View collapsable={false} style={[{ position: 'absolute', top: 14, right: 14, bottom: 14, left: 14 }, core]}>
+        <Animated.View collapsable={false} style={[{ position: 'absolute', top: 10, right: 10, bottom: 10, left: 10 }, core]}>
           <View
             className={`flex-1 items-center justify-center rounded-full ${fixed ? 'bg-auth-success-soft' : 'bg-auth-warning-soft'}`}
           >
@@ -91,7 +91,10 @@ export function RecapStats({ fixed, counts, runKey = 0 }: Props) {
               {fixed ? '✓' : '!'}
             </Text>
             <Text
-              className={`mt-[2px] font-manrope-bold text-[9.5px] leading-[12px] tracking-[0.3px] ${
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              className={`mt-[2px] px-[4px] font-manrope-bold text-[9px] leading-[12px] ${
                 fixed ? 'text-auth-success' : 'text-auth-warning'
               }`}
             >
