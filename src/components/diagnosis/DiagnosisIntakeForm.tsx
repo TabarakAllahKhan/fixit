@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import {
   Keyboard,
   KeyboardAvoidingView,
@@ -59,8 +59,9 @@ export function DiagnosisIntakeForm({ initialValues }: Props) {
   const modelRef = useRef<TextInputInstance>(null);
   const errorCodeRef = useRef<TextInputInstance>(null);
   const symptomRef = useRef<TextInputInstance>(null);
-  const { containerRef, scrollRef, offset, measureOffset, scrollToField, onFieldFocus, onFieldBlur } =
+  const { containerRef, scrollRef, offset, measureOffset, keyboardOverlap, scrollToField, onFieldFocus, onFieldBlur } =
     useKeyboardScroll();
+  const isIos = Platform.OS === 'ios';
 
   const [brand, setBrand] = useState(initialValues?.brand ?? '');
   const [modelNumber, setModelNumber] = useState(initialValues?.modelNumber ?? '');
@@ -77,6 +78,7 @@ export function DiagnosisIntakeForm({ initialValues }: Props) {
   const scanNote =
     fromSticker && !initialValues?.brandUnsure && !initialValues?.modelNumberUnsure ? initialValues?.scanNote : null;
   const [errorCode, setErrorCode] = useState('');
+  const [footerHeight, setFooterHeight] = useState(0);
   const [symptom, setSymptom] = useState(initialValues?.symptom ?? '');
   const [errors, setErrors] = useState<DiagnosisFieldErrors>(EMPTY_ERRORS);
   const [formError, setFormError] = useState<string | null>(null);
@@ -127,11 +129,7 @@ export function DiagnosisIntakeForm({ initialValues }: Props) {
       <Stack.Screen options={{ headerShown: false }} />
       <FocusedStatusBar />
       <View ref={containerRef} className="flex-1" onLayout={measureOffset} collapsable={false}>
-        <KeyboardAvoidingView
-          className="flex-1"
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          keyboardVerticalOffset={offset}
-        >
+        <KeyboardAvoider ios={isIos} offset={offset} overlap={keyboardOverlap}>
           <ScrollView
             ref={scrollRef}
             className="flex-1"
@@ -140,6 +138,7 @@ export function DiagnosisIntakeForm({ initialValues }: Props) {
             onLayout={scrollToField}
             onContentSizeChange={scrollToField}
             showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ paddingBottom: footerHeight }}
           >
             <View className="overflow-hidden px-[24px] pb-[52px]" style={{ paddingTop: insets.top + 9 }}>
               <AuthBackdrop glowAt={0.3} glowX={0.8} glowRadius={[300, 200]} glowOpacity={0.5} midStop={0.45} fadeAt={1} />
@@ -310,7 +309,13 @@ export function DiagnosisIntakeForm({ initialValues }: Props) {
             </View>
           </ScrollView>
 
-          <View className="px-[24px] pb-[16px] pt-[8px]">
+          {/* Transparent footer overlapping the scroll's bottom so the button floats. */}
+          <View
+            pointerEvents="box-none"
+            className="px-[24px] pb-[16px] pt-[8px]"
+            style={{ marginTop: -footerHeight }}
+            onLayout={(event) => setFooterHeight(Math.round(event.nativeEvent.layout.height))}
+          >
             {formError ? (
               <View className="mb-[12px]">
                 <BlueAuthBanner message={formError} />
@@ -324,10 +329,40 @@ export function DiagnosisIntakeForm({ initialValues }: Props) {
               onPress={() => void handleSubmit()}
             />
           </View>
-        </KeyboardAvoidingView>
+        </KeyboardAvoider>
       </View>
       <StatusBarFade />
     </SafeAreaView>
+  );
+}
+
+/**
+ * iOS: the stock `KeyboardAvoidingView`. Android: a plain view padded by the
+ * measured keyboard overlap, because edge-to-edge never shrinks the window and
+ * `KeyboardAvoidingView` did not lift the form there.
+ */
+function KeyboardAvoider({
+  ios,
+  offset,
+  overlap,
+  children,
+}: {
+  ios: boolean;
+  offset: number;
+  overlap: number;
+  children: ReactNode;
+}) {
+  if (ios) {
+    return (
+      <KeyboardAvoidingView className="flex-1" behavior="padding" keyboardVerticalOffset={offset}>
+        {children}
+      </KeyboardAvoidingView>
+    );
+  }
+  return (
+    <View className="flex-1" style={{ paddingBottom: overlap }}>
+      {children}
+    </View>
   );
 }
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Keyboard, type ScrollView, type View } from 'react-native';
+import { Dimensions, Keyboard, type ScrollView, type View } from 'react-native';
 
 /**
  * Keeps the last field of a form (and what follows it) above the keyboard.
@@ -16,10 +16,18 @@ export function useKeyboardScroll() {
   const focused = useRef(false);
   const [offset, setOffset] = useState(0);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+  // Top edge of the keyboard in screen coordinates, or null while it is hidden.
+  const keyboardTop = useRef<number | null>(null);
+  const [keyboardOverlap, setKeyboardOverlap] = useState(0);
 
   const measureOffset = useCallback(() => {
-    containerRef.current?.measureInWindow((_x, y) => {
+    containerRef.current?.measureInWindow((_x, y, _w, height) => {
       if (Number.isFinite(y)) setOffset(y);
+      // How far the keyboard still covers the container. Zero when the window
+      // already shrank for the keyboard, so Android never pads twice.
+      const top = keyboardTop.current;
+      const covered = top === null || !Number.isFinite(height) ? 0 : Math.max(0, Math.round(y + height - top));
+      setKeyboardOverlap(covered);
     });
   }, []);
 
@@ -30,12 +38,23 @@ export function useKeyboardScroll() {
   }, []);
 
   useEffect(() => {
-    const shown = Keyboard.addListener('keyboardDidShow', () => {
+    const shown = Keyboard.addListener('keyboardDidShow', (event) => {
+      // Derive the top from the keyboard height: `screenY` is unreliable on
+      // Android edge-to-edge, where it can ignore the keyboard's suggestion bar.
+      const { height, screenY } = event.endCoordinates;
+      const screenHeight = Dimensions.get('screen').height;
+      keyboardTop.current = height > 0 ? Math.min(screenHeight - height, screenY || screenHeight) : screenY;
       measureOffset();
+      // Measure again once the keyboard animation and any resize have settled.
+      setTimeout(measureOffset, 150);
       setKeyboardVisible(true);
       scrollToField();
     });
-    const hidden = Keyboard.addListener('keyboardDidHide', () => setKeyboardVisible(false));
+    const hidden = Keyboard.addListener('keyboardDidHide', () => {
+      keyboardTop.current = null;
+      setKeyboardOverlap(0);
+      setKeyboardVisible(false);
+    });
     return () => {
       shown.remove();
       hidden.remove();
@@ -51,5 +70,5 @@ export function useKeyboardScroll() {
     focused.current = false;
   }, []);
 
-  return { containerRef, scrollRef, offset, measureOffset, keyboardVisible, scrollToField, onFieldFocus, onFieldBlur };
+  return { containerRef, scrollRef, offset, measureOffset, keyboardVisible, keyboardOverlap, scrollToField, onFieldFocus, onFieldBlur };
 }
