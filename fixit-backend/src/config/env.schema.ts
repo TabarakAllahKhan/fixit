@@ -74,6 +74,14 @@ export const envSchema = z
     // 32 characters; changing it invalidates every issued access token.
     JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
     ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(86400).default(900),
+    // Signing key for admin dashboard tokens. Optional: when unset, every /admin
+    // route answers 503 ADMIN_UNAVAILABLE. Must differ from JWT_ACCESS_SECRET so a
+    // mobile-user token can never validate as an admin token (or the reverse).
+    ADMIN_JWT_SECRET: z.preprocess(
+      (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+      z.string().min(32, 'ADMIN_JWT_SECRET must be at least 32 characters').optional(),
+    ),
+    ADMIN_ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(86400).default(1800),
     REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
     // Backend-only AI credential. Optional for development/test, required in
     // production (enforced below). Never log this value.
@@ -184,6 +192,14 @@ export const envSchema = z
         code: 'custom',
         path: ['PASSWORD_RESET_HMAC_SECRET'],
         message: 'PASSWORD_RESET_HMAC_SECRET must differ from JWT_ACCESS_SECRET',
+      });
+    }
+
+    if (value.ADMIN_JWT_SECRET && value.ADMIN_JWT_SECRET === value.JWT_ACCESS_SECRET) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ADMIN_JWT_SECRET'],
+        message: 'ADMIN_JWT_SECRET must differ from JWT_ACCESS_SECRET',
       });
     }
 

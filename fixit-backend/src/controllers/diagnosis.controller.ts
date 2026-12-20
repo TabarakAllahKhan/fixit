@@ -10,6 +10,8 @@ import type {
   CreateSessionInput,
   ListMessagesQuery,
   ListSessionsQuery,
+  ReportMessageInput,
+  ReportMessageParam,
   SendMessageInput,
   SessionIdParam,
 } from '../validators/diagnosis.validator.js';
@@ -112,6 +114,17 @@ export async function completeSession(req: Request, res: Response, next: NextFun
     const input = req.body as CompleteSessionInput;
     const result = await diagnosisService.completeSession(currentUserId(req), params, input);
     sendSuccess(res, result);
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function reportMessage(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const params = req.params as unknown as ReportMessageParam;
+    const input = req.body as ReportMessageInput;
+    const result = await diagnosisService.reportMessage(currentUserId(req), params, input);
+    sendSuccess(res, result, 201);
   } catch (error) {
     next(error);
   }

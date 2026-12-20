@@ -43,7 +43,7 @@ citations, parts compatibility, confirmation challenges, persistence and complet
 
 ```
 fixit-backend/
-├─ prisma/schema.prisma, prisma/migrations/   # 8 migrations (§8)
+├─ prisma/schema.prisma, prisma/migrations/   # 10 migrations, 10 applied (§8)
 ├─ database_design/DATABASE_DESIGN.md         # safety/review rules — read before schema work
 ├─ src/
 │  ├─ server.ts, app.ts                        # env first; mounts /health /auth /diagnosis /appliances /ocr [/docs]
@@ -104,6 +104,7 @@ fixit-backend/
 | `POST /diagnosis/:id/confirm` `{ challengeId }` | server-issued, hashed, single-use, unexpired challenge → `COMPLETED + FIXED`; turns carry `progress.resolution: USER_CONFIRMED` when the user plainly reported the fix, whatever outcome the model chose; `TECHNICIAN_REQUIRED` gets no challenge and is rejected |
 | `POST /diagnosis/:id/photos` multipart `image` + `requestId` (uuid) | sticker photo in chat; needs the sticker reader enabled (else 503 `OCR_STICKER_DISABLED`). No AI call: reads the sticker (advisory), keeps only a ~360px JPEG thumbnail in `Message.metadata` (`USER_PHOTO`), adds a USER message and a fixed ASSISTANT reply asking the user to confirm the model number; idempotent by `requestId`. A model number enters the diagnosis only when the user confirms it as a normal text message |
 | `POST /diagnosis/:id/complete` `{ acknowledged: true }` | `NEEDS_PART` / `TECHNICIAN_REQUIRED` / `UNRESOLVED` keep their verdict; an OPEN chat with no verdict closes as `UNRESOLVED` ("Not fixed, close"); `FIXED` is only via `/confirm` (409 `SESSION_NOT_COMPLETABLE`) |
+| `POST /diagnosis/:id/messages/:messageId/report` `{ reason, comment? }` | report an AI reply. `reason`: `UNSAFE_ADVICE` / `WRONG_FOR_APPLIANCE` / `NOT_HELPFUL` / `OTHER`; `comment` ≤500, only with `OTHER`. Session ownership from the token (`404 SESSION_NOT_FOUND`); the message must be an ASSISTANT message of that session (`404 MESSAGE_NOT_FOUND`). Links `userMessageId` when the answered USER message is identifiable (shared `clientRequestId`, or the initial message id for the first reply), else null. Creates a `PENDING` `AiResponseReport`, 201 `{ id, messageId, reason, status, createdAt }`; a repeat → `409 REPORT_ALREADY_EXISTS` (unique `messageId`). Write rate limit. No admin API yet |
 | `POST /ocr/error-code` | §7.1 |
 | `POST /ocr/sticker` | §7.2 |
 
@@ -565,17 +566,29 @@ No frontend caller yet.
   DETECTED values, offers UNCERTAIN candidates as tappable suggestions, and submits through
   `POST /diagnosis`; no OCR metadata reaches diagnosis.
 
-## 8. Data model (10 models, 8 migrations)
+## 8. Data model (12 models, 10 migrations — 10 applied)
 
 ```
 User 1─* Appliance 1─*o DiagnosisSession *o─1 ErrorCode *─* RepairStep (ErrorCodeRepairStep)
 User 1─* DiagnosisSession 1─* Message;  User 1─* RefreshToken;  KnowledgeSource 1─* ErrorCode/RepairStep
 User 1─* PasswordResetCode
+User 1─* AiResponseReport *─1 DiagnosisSession;  Message 1─o AiResponseReport (assistant reply; optional user message)
 ```
 
 - `PasswordResetCode`: `codeHash`, `expiresAt`, `attempts`, `usedAt` (succeeded **or** superseded), `createdAt`;
   Cascade from `User`; index `(userId, createdAt)`.
 
+- `AiResponseReport`: a user's report against one exact assistant reply, kept for review. Names, emails and message
+  text are never copied; they are read through relations. Fields: `id` (UUID v7), `userId` (reporter, always the session
+  owner), `sessionId`, `messageId` (the reported ASSISTANT message), `userMessageId` (nullable, the USER message it
+  answered), `reason` `ReportReason` (`UNSAFE_ADVICE`, `WRONG_FOR_APPLIANCE`, `NOT_HELPFUL`, `OTHER`), `comment`
+  (nullable text), `status` `ReportStatus` (`PENDING` default, `IN_REVIEW`, `RESOLVED`, `DISMISSED`), `createdAt`,
+  `updatedAt`. Cascade delete/update from `User`, `DiagnosisSession` and `Message`. Unique `(messageId)` (one report per
+  reply). `Message` gains unique `(id, sessionId)`, the target of the composite FKs `(messageId, sessionId)` and
+  `(userMessageId, sessionId)`, which force both messages into the report's session. Indexes: `(status, createdAt)`,
+  `userId`, `sessionId`, `userMessageId`. A hand-written SQL CHECK `AiResponseReport_comment_only_other_check`
+  (`"reason" = 'OTHER' OR "comment" IS NULL`) is not expressible in Prisma. The service (`reportMessage`) verifies
+  message roles and ownership; Zod caps the comment.
 - `Appliance`: `brand` required, `modelNumber` / legacy `nickname` optional, no category.
 - `DiagnosisSession`: `applianceId` nullable (DB rule still SetNull — the appliance delete
   service removes linked sessions first, so the rule only matters for direct SQL),
@@ -589,9 +602,11 @@ User 1─* PasswordResetCode
   (`UNSPECIFIED` is never a wildcard). Review statuses on codes, steps and links.
 - Migrations: `init`, `add_user_auth`, `add_refresh_token_family`,
   `verdict_pending_confirmation`, `ai_diagnosis_metadata`, `general_appliance_diagnosis_input`,
-  `remove_appliance_category`, `add_password_reset_code`. The DB smoke test expects eight.
-- Applied state (2026-12-08): `fixit-test` and `fixit-development-preserved` each have 8 applied, 0 pending. The
-  development apply was verified, but no pre-migration Neon snapshot was taken.
+  `remove_appliance_category`, `add_password_reset_code`, `20261220120000_ai_response_report` and `20261221090000_add_admin`.
+- Applied state (2026-12-21): `fixit-test` and `fixit-development-preserved` each have all 10 applied, 0 pending
+  (`ai_response_report` applied to both on 2026-12-20, a backup snapshot/branch of development taken first; `add_admin`
+  applied to both on 2026-12-21, `Admin` table and unique `Admin_email_key` verified in both). The
+  2026-12-08 development apply had no pre-migration Neon snapshot.
 
 Invariants in code: UUID v7 ids generated by Prisma only; any edit to approved knowledge resets
 it to `UNREVIEWED`; repair steps are returned only when the code, every link and every step are
@@ -612,6 +627,7 @@ complete returnable sequence (LG `FE`, `TOP_LOAD`). Not promoted to production.
 | Core | `NODE_ENV` (required), `PORT` 3000, `CORS_ALLOWED_ORIGINS`, `ENABLE_API_DOCS` false, `HEALTH_CHECK_TIMEOUT_MS` 3000 |
 | DB | `DATABASE_URL` (pooled runtime), `DIRECT_URL` (migrations/seed), `SEED_TARGET=development` (seed only) |
 | Auth | `JWT_ACCESS_SECRET` (≥32, required), `ACCESS_TOKEN_TTL_SECONDS` 900, `REFRESH_TOKEN_TTL_DAYS` 30 |
+| Admin API | `ADMIN_JWT_SECRET` (≥32, optional; must differ from `JWT_ACCESS_SECRET`; unset → every `/admin` route 503 `ADMIN_UNAVAILABLE`), `ADMIN_ACCESS_TOKEN_TTL_SECONDS` 1800. `ADMIN_BOOTSTRAP_EMAIL` / `ADMIN_BOOTSTRAP_PASSWORD` are read only by `npm run admin:create` (not in the env schema) |
 | Password reset | `PASSWORD_RESET_HMAC_SECRET` (≥32; required in production; must differ from `JWT_ACCESS_SECRET`; unset → 503), `PASSWORD_RESET_CODE_TTL_MINUTES` 15, `PASSWORD_RESET_MAX_ATTEMPTS` 5, `PASSWORD_RESET_RESEND_COOLDOWN_SECONDS` 60, `PASSWORD_RESET_MAX_PER_HOUR` 5, `PASSWORD_RESET_MIN_RESPONSE_MS` 1500 |
 | Mail | `MAIL_PROVIDER` none \| console \| brevo (default none; production requires brevo), `MAIL_TIMEOUT_MS` 5000 (1000–10000), `BREVO_API_KEY` and `BREVO_SENDER_EMAIL` (required when brevo), `BREVO_SENDER_NAME` `Fixit` |
 | Rate limits | `RATE_LIMIT_ENABLED` true, `RATE_LIMIT_WINDOW_MS` 60000, `RATE_LIMIT_AUTH_MAX` 30, `RATE_LIMIT_MESSAGE_MAX` 60, `TRUST_PROXY_HOPS` 0 (0–5, digits only; verified Render value unknown) |
@@ -628,6 +644,42 @@ Databases are separate Neon projects: `fixit-development-preserved` (development
 **production-bound — never reset, migrate, reseed or run destructive SQL without explicit
 approval**, see `CURRENT_STATUS.md`), `fixit-test` (isolated DB tests), production (never
 touched by tooling).
+
+## 9a. Admin API (dashboard backend, added 2026-12-21; code uncommitted and undeployed, migration applied)
+
+Serves the separate Vercel dashboard for reviewing `AiResponseReport` rows. Independent of the mobile-user auth.
+
+- **State (2026-12-21):** `add_admin` is applied to `fixit-test` and `fixit-development-preserved`. The first admin exists on
+  development only. `ADMIN_JWT_SECRET` is set locally and on the Render service `fixit`. The Vercel dashboard origin is
+  **not yet** in Render's `CORS_ALLOWED_ORIGINS` (the dashboard frontend is not built or deployed). The `Admin` table has no
+  username/display-name field (email only).
+
+- **Model:** `Admin` (`id`, unique lowercase `email`, bcrypt `passwordHash`, `tokenVersion`, timestamps), migration
+  `20261221090000_add_admin`. Deliberately not a `User.role`. No registration endpoint exists.
+- **Tokens:** HS256 JWT, `ADMIN_JWT_SECRET`, audience `fixit-admin`, `type: admin-access`, claim `tv` = tokenVersion,
+  30 min default. `services/adminToken.service.ts`. Mobile tokens (other secret, audience `fixit-app`) never validate here
+  and the reverse. Sent as `Authorization: Bearer`; no cookies, so CORS needs only the dashboard origin in
+  `CORS_ALLOWED_ORIGINS` (`PATCH` is already allowed). The dashboard should keep the token in memory.
+- **Middleware** `requireAdmin`: verifies the token, loads the `Admin` row (one PK lookup), rejects a deleted admin or
+  `tv !== tokenVersion`. Logout increments `tokenVersion` (revokes all of that admin's tokens). No refresh tokens: after
+  expiry the admin logs in again.
+- **Login:** unknown email costs the same bcrypt work as a wrong password (dummy hash); both give 401
+  `INVALID_CREDENTIALS`. Rate limits: `admin-login` (max 10 per window, per IP) and `admin` (2× `RATE_LIMIT_AUTH_MAX`).
+- **Routes** (all `{success, data}`; all but login need the admin token):
+  `POST /admin/auth/login {email,password}` → `{admin, accessToken, expiresInSeconds}`; `POST /admin/auth/logout`;
+  `GET /admin/auth/me`; `GET /admin/reports?page&limit(≤100)&status&reason&q&sort=newest|oldest` → `{items,page,limit,
+  total,totalPages}` (item: id, createdAt, updatedAt, status, reason, sessionId, messageId, user{id,email,username});
+  `q` = exact UUID of report / session / message, else case-insensitive substring of reporter email or username;
+  `GET /admin/reports/:id` → summary fields + `comment`, `aiMessage`, `userMessage|null`, `session{status, verdict,
+  symptom, errorCode, appliance{brand, modelNumber}|null}`; `PATCH /admin/reports/:id/status {status}` (strict body,
+  updates only `status`). Missing report → 404 `REPORT_NOT_FOUND`.
+- **Provisioning:** `npm run admin:create` (`src/scripts/create-admin.ts`) reads `ADMIN_BOOTSTRAP_EMAIL` and
+  `ADMIN_BOOTSTRAP_PASSWORD` (12–72 chars), refuses if any admin exists, never prints the password or hash. It has
+  already been run once, on development only; do not rerun it. For any future admin, supply the variables for that one
+  command, with explicit approval, then remove them.
+- **Tests (DB-free, Prisma mocked):** `tests/http/admin.routes.test.ts`, `admin.unavailable.test.ts`,
+  `tests/docs/admin.openapi.test.ts`, admin cases in `tests/config/env.test.ts`.
+
 
 ## 10. Commands (from `fixit-backend/`)
 
@@ -1079,7 +1131,7 @@ configured. Database state was not inspected. **QA testing with the preview APK:
 
 **Database (decided):** Render QA uses the existing Neon database `fixit-development-preserved`, which is also intended
 for eventual production. Before deployment:
-- Verify its migration status **read-only** (last recorded: 8 applied, 0 pending, §5; not re-checked).
+- Verify its migration status **read-only** (last recorded 2026-12-21: 10 applied, 0 pending, §8).
 - Take a **Neon snapshot before any QA traffic**.
 
 **Backend / Render settings (planned list; verify against the live service):**

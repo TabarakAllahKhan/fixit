@@ -12,12 +12,12 @@ describe('fixit-test smoke checks (read-only)', () => {
     expect(rows[0]?.ok).toBe(true);
   });
 
-  it('has the eight finished migrations', async () => {
+  it('has the nine finished migrations', async () => {
     const rows = await prisma.$queryRaw<Array<{ count: number }>>`
       SELECT count(*)::int AS count FROM "_prisma_migrations"
       WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
     `;
-    expect(rows[0]?.count).toBe(8);
+    expect(rows[0]?.count).toBe(9);
   });
 
   it('has the PasswordResetCode lookup index and cascading user foreign key', async () => {

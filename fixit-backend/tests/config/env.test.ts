@@ -442,3 +442,16 @@ describe('environment schema', () => {
     expect(parseEnv({ ...production, ...productionMail }).success).toBe(true);
   });
 });
+
+describe('admin API settings', () => {
+  it('is optional and defaults the token lifetime to 30 minutes', () => {
+    const result = parseEnv(baseEnv);
+    expect(result.success && result.data).toMatchObject({ ADMIN_ACCESS_TOKEN_TTL_SECONDS: 1800 });
+    expect(result.success && result.data.ADMIN_JWT_SECRET).toBeUndefined();
+  });
+
+  it('rejects a short secret or one equal to JWT_ACCESS_SECRET', () => {
+    expect(failingPaths({ ...baseEnv, ADMIN_JWT_SECRET: 'short' })).toContain('ADMIN_JWT_SECRET');
+    expect(failingPaths({ ...baseEnv, ADMIN_JWT_SECRET: baseEnv.JWT_ACCESS_SECRET })).toContain('ADMIN_JWT_SECRET');
+  });
+});

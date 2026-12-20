@@ -8,6 +8,7 @@ import {
   getSession,
   listMessages,
   listSessions,
+  reportMessage,
   sendMessage,
   sendPhoto,
 } from '../controllers/diagnosis.controller.js';
@@ -24,6 +25,8 @@ import {
   createSessionSchema,
   listMessagesQuerySchema,
   listSessionsQuerySchema,
+  reportMessageParamSchema,
+  reportMessageSchema,
   sendMessageSchema,
   sessionIdParamSchema,
 } from '../validators/diagnosis.validator.js';
@@ -112,4 +115,13 @@ diagnosisRouter.post(
   validateParams(sessionIdParamSchema),
   validateBody(completeSessionSchema),
   completeSession,
+);
+// Report one assistant reply. Writes one row, so it shares the write rate limit.
+diagnosisRouter.post(
+  '/:id/messages/:messageId/report',
+  requireAuth,
+  writeRateLimit,
+  validateParams(reportMessageParamSchema),
+  validateBody(reportMessageSchema),
+  reportMessage,
 );

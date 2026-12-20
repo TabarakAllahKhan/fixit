@@ -85,6 +85,32 @@ export const completeSessionSchema = z.object({
   acknowledged: z.literal(true, { message: 'Acknowledgement is required' }),
 });
 
+// Report target: the session and the reported message, both shape-checked only.
+// Ownership, role and uniqueness are enforced by the service.
+export const reportMessageParamSchema = z.object({
+  id: z.uuid('Session ID must be a valid UUID'),
+  messageId: z.uuid('Message ID must be a valid UUID'),
+});
+
+export const reportReasonValues = ['UNSAFE_ADVICE', 'WRONG_FOR_APPLIANCE', 'NOT_HELPFUL', 'OTHER'] as const;
+
+// The comment is only meaningful for OTHER (a database CHECK enforces it too).
+// A blank comment counts as no comment.
+export const reportMessageSchema = z
+  .object({
+    reason: z.enum(reportReasonValues, { message: 'Reason is not valid' }),
+    comment: z
+      .string()
+      .trim()
+      .max(500, 'Comment is too long')
+      .optional()
+      .transform((value) => (value ? value : undefined)),
+  })
+  .refine((data) => data.comment === undefined || data.reason === 'OTHER', {
+    message: 'Comment is only allowed when the reason is OTHER',
+    path: ['comment'],
+  });
+
 export type SessionIdParam = z.infer<typeof sessionIdParamSchema>;
 export type CreateSessionInput = z.infer<typeof createSessionSchema>;
 export type ListSessionsQuery = z.infer<typeof listSessionsQuerySchema>;
@@ -93,3 +119,5 @@ export type SendMessageInput = z.infer<typeof sendMessageSchema>;
 export type SendPhotoInput = z.infer<typeof sendPhotoSchema>;
 export type ConfirmFixInput = z.infer<typeof confirmFixSchema>;
 export type CompleteSessionInput = z.infer<typeof completeSessionSchema>;
+export type ReportMessageParam = z.infer<typeof reportMessageParamSchema>;
+export type ReportMessageInput = z.infer<typeof reportMessageSchema>;

@@ -5,37 +5,41 @@ at the start of every session. Contracts, technical history and lessons are in `
 §14; the long per-feature log of 2026-12-11 to 12-17 is §14.8). Replace stale content rather than appending, and keep
 this file under 200 lines. Do not trust this file blindly: check `git status`.
 
-**Last updated:** 2026-12-18.
+**Last updated:** 2026-12-21.
 
 ## 1. Now
 
+- **Admin backend for AI-response reports (2026-12-21): code implemented and tested locally, uncommitted and
+  undeployed.** `/admin/auth/{login,logout,me}`, `/admin/reports` (list, detail, `PATCH …/status`), `npm run admin:create`.
+  Migration `20261221090000_add_admin` is **applied** to `fixit-test` and `fixit-development-preserved` (`Admin` table +
+  unique email index in both). The first admin is provisioned on **development only** (none on `fixit-test`); do not rerun
+  `admin:create`. `ADMIN_JWT_SECRET` is set locally and on the Render service `fixit` (the bootstrap password was removed
+  from `.env`). **Pending:** the Vercel dashboard origin in Render's `CORS_ALLOWED_ORIGINS` (the dashboard frontend is not
+  built or deployed), then commit + push so Render builds the admin code (the live service does not have it yet).
+  Contracts: `CONTEXT.md` §9a. Checks (2026-12-21): tsc (+ test config), ESLint on admin files, full Vitest (2855 pass).
 - **Chat screen rebuilt from `chat-combined.html` (2026-12-18, uncommitted, not device-tested).** Photo of the model
   sticker in chat (`POST /diagnosis/:id/photos`, sticker reader only, ~360px thumbnail in message metadata, no AI call,
   idempotent by `requestId`); `POST /complete` now also closes an OPEN chat with no verdict as `UNRESOLVED`; Report /
-  Copy / Mark done row under the newest AI answer only (gone once the chat continues). **Report backend NOT built:** the
-  client calls `POST /diagnosis/:sessionId/messages/:messageId/report` `{reason: UNSAFE_ADVICE|WRONG_FOR_APPLIANCE|
+  Copy / Mark done row under the newest AI answer only (gone once the chat continues). Report endpoint is built (code uncommitted; migration
+  `20261220120000` applied to both Neon DBs 2026-12-20); the client calls `POST /diagnosis/:sessionId/messages/:messageId/report` `{reason: UNSAFE_ADVICE|WRONG_FOR_APPLIANCE|
   NOT_HELPFUL|OTHER, comment?}` (comment only for OTHER, max 500; 409 `REPORT_ALREADY_EXISTS` = sent); until it exists
   the UI shows a retry error. New native module `expo-clipboard` (dev build must be rebuilt). Checks run: backend tsc +
   full Vitest (2793 pass), frontend tsc, lint, Vitest (316 pass). Not run: DB tests, live providers, device/iOS.
 - **Saved-appliance intake rebuilt in the blue theme (2026-12-18, uncommitted, not device-tested):** logic unchanged.
 - **Admin dashboard mockup for AI response reports: approved 2026-12-18 (design only, nothing built).**
   `mockups/home-blue/admin-reports.html` (+ `admin.css`, `admin-reports.js`, `admin-lottie.js`, `admin-remotion.js`):
-  a desktop-first **web** dashboard where the project lead reviews answers users reported from the chat (Unsafe advice /
-  Wrong for my appliance / Not helpful / Other + optional text). 5 screens: overview (status tiles = filter, Remotion
-  queue bar, search, reason / date filters, sort, paged table), details (Remotion timeline, reason, original user message
-  and reported AI response with both message IDs and the conversation ID, whole conversation, user and conversation
-  cards), change status (Pending / In review / Resolved / Dismissed), confirm before dismissing an unsafe report, no
-  results. Handoff: vault `Approved Design File Names.md` §13. **Nothing in the backend supports it yet:** no report
-  model, no report endpoint, no admin role (§9). `mockups/` is git-ignored, so the files are local only.
+  a desktop-first **web** dashboard to review answers users reported from the chat: overview (status tiles, search,
+  reason / date filters, sort, paged table), details, change status (Pending / In review / Resolved / Dismissed), confirm
+  before dismissing an unsafe report, no results. Handoff: vault `Approved Design File Names.md` §13. The backend now
+  exists (first bullet); the frontend is not built. `mockups/` is git-ignored, so the files are local only.
 - **Gemini 503 retry (Step 1 of the vault plan `Decisions/Gemini Time out.md`): committed and pushed in `66c6805`
   (2026-12-18, backend only; Render auto-deploys the branch, the deploy was not checked).** `services/ai/provider.ts` retries only 500, 503 and 504: at most 2 retries (3 attempts),
   1 s then 2 s backoff (cap 4 s), never 429 (free-tier quota), no connection-error retries. One shared
   `AbortSignal.timeout(GEMINI_TIMEOUT_MS)` covers every attempt in a round, so worst-case time is unchanged and an
   expired deadline maps to `AI_TIMEOUT`. Requests are stateless (`store: false`), so a retry is safe. Same free model,
   **no fallback model** (Step 2 needs separate approval), no new env var. `CONTEXT.md` §14.5.
-  Tests: `gemini.service.test.ts` (options shape, SDK mocked) and the new `gemini.retry.transport.test.ts` (real SDK
-  retry engine over a stubbed `fetch`, no network or key): 503 then 200 succeeds in 2 calls; persistent 503 stops at 3
-  and maps to `AI_PROVIDER_UNAVAILABLE`; 429 makes 1 call; an expired 300 ms deadline stops the retries and maps to
+  Tests: `gemini.service.test.ts` (SDK mocked) and `gemini.retry.transport.test.ts` (real SDK retry engine over a stubbed
+  `fetch`): 503 then 200 succeeds; persistent 503 stops at 3 attempts; 429 makes 1 call; an expired deadline maps to
   `AI_TIMEOUT`. **Not run:** any live Gemini call, so real-world 503 recovery is unobserved.
 - **Blue theme redesign, all screens (2026-12-14 to 12-17): committed and pushed** (through `748e0d8`). Welcome / Log in /
   Sign up / Forgot Password, Home, Notifications, Profile, Change password, Appliances, Appliance details, Diagnoses (one
@@ -51,7 +55,6 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
   error code) have no live Groq check. **Open:** the cause of the LG photo's Groq 400/422 is unknown until a rescan.
 - **Render QA:** the service is live; QA testing with a preview APK is pending (§3). Render's real proxy hop count is
   **unverified**, so `TRUST_PROXY_HOPS` stays at the default `0`.
-- Local Android builds here need a temporary JDK 17 and a short CMake staging dir; EAS builds are unaffected.
 
 ## 2. Git state
 
@@ -69,7 +72,7 @@ Full checklist and Render / EAS settings: `CONTEXT.md` §14.8 ("Release readines
 - **Render** service `fixit` (`https://fixit-kmmj.onrender.com`), Free plan, Singapore, auto-deploys the branch. No
   health-check path is configured. Database state was not inspected.
 - **Database (decided):** QA uses the existing Neon `fixit-development-preserved`. Before QA traffic: verify migration
-  status **read-only** (last recorded 8 applied, 0 pending) and take a **Neon snapshot**.
+  status **read-only** (last recorded 2026-12-21: 10 applied, 0 pending) and take a **Neon snapshot**.
 - **EAS:** `eas.json` has no API URL, so the `preview` environment must set `EXPO_PUBLIC_API_URL` to the Render **HTTPS**
   URL. The Android package is still the placeholder `com.anonymous.fixit`: decide before distributing a QA build.
 - **Before production (needs approval):** verified `TRUST_PROXY_HOPS`, email deliverability, Groq data-retention terms.
@@ -85,30 +88,26 @@ user); the 429 message on Resend (board `Forgot — 02k`) is not yet seen on a d
 
 | Check (latest run) | Result |
 | --- | --- |
-| Gemini retry work (2026-12-18, agent-run, mocked transport, DB-free): backend `npm test`, `tsc --noEmit`, ESLint on the 3 touched files | 62 files, 2,786/2,786 (final run); clean; 0 errors (4 existing warnings in `gemini.service.test.ts`) |
+| Admin API (2026-12-21, agent-run, DB-free): backend `tsc --noEmit` (+ test tsconfig), full `npm test`, ESLint on admin files | clean; 67 files, 2,855/2,855; 0 errors |
 | Sticker auto-capture after the second tolerance pass, on the user's Android phone (user-reported 2026-12-17); agent-run frontend `npm test`, `tsc --noEmit`, `npx expo lint` | working fine; 296/296, passed, passed |
 | Groq Vision sticker OCR on a physical device against Render `70df4d1` (user-reported 2026-12-14) | tested by the user; individual results not recorded |
 
-- Older runs (Groq Vision POC, OCR final, auth concurrency, `TRUST_PROXY_HOPS`, `test:db` 116/116 on `fixit-test`,
-  Expo SDK 58.1.2): `CONTEXT.md` §14.8 and §14.1.
-- `sticker-engine.test.ts` ("does not surface a refine rejection that arrives after the deadline") failed in two full
-  parallel backend runs on 2026-12-18 and passed alone and on the next full run: it looks timing-flaky under load.
+- Older runs: `CONTEXT.md` §14.8 and §14.1.
+- `sticker-engine.test.ts` and `sticker-scan.service.test.ts` (timeouts) fail intermittently in full parallel runs; they pass alone.
 - No database tests ran against development. **No database test covers** session deletion, the `GET /diagnosis`
   `applianceId` filter or `sort=updated`, or `updatedAt` stamping on turn updates.
-- No screen rendering tests; hook tests mock React; auth hooks have no unit tests.
 - **Not run:** any live Gemini or Groq call this session, iOS, TalkBack, QA testing of the preview APK.
 
 ## 6. Databases
 
 | Database | Migrations (last recorded) | Notes |
 | --- | --- | --- |
-| `fixit-test` | 8 applied, 0 pending | isolated DB-test target (guard allowlist) |
-| `fixit-development-preserved` | 8 applied, 0 pending | development; designated for **Render QA** and eventual production |
+| `fixit-test` | 10 applied, 0 pending (2026-12-21) | isolated DB-test target (guard allowlist); no admin account |
+| `fixit-development-preserved` | 10 applied, 0 pending (2026-12-21) | development; designated for **Render QA** and eventual production; holds the first admin |
 
-- `20261208070401_add_password_reset_code` was applied to both on 2026-12-08. The development apply was verified (new
-  table; existing structure and row counts unchanged), but **no pre-migration Neon snapshot was taken**. No drift check
-  or seed was run.
-- Throwaway accounts in development: `ocrcheck_…` (2 test diagnoses), `p31v…` (empty).
+- `ai_response_report` applied to both 2026-12-20 and `add_admin` on 2026-12-21 (CONTEXT.md §8); nothing is unapplied.
+  `20261208070401_add_password_reset_code` was applied to both on 2026-12-08. The development apply was verified (new
+  table; existing structure and row counts unchanged), but **no pre-migration Neon snapshot was taken**. No drift check/seed.
 - No migrations, seeds, `test:db` or destructive SQL on development without approval (explain, inspect, back up, ask).
 
 ## 7. What exists

@@ -26,6 +26,7 @@ delete process.env.PASSWORD_RESET_HMAC_SECRET;
 // provider keys so no test can reach a real service by accident.
 process.env.DATABASE_URL = 'postgresql://test:test@127.0.0.1:5432/fixit_test?sslmode=disable';
 process.env.JWT_ACCESS_SECRET = 'test-only-access-secret-at-least-32-characters';
+process.env.ADMIN_JWT_SECRET = 'test-only-admin-secret-at-least-32-characters';
 process.env.GROQ_API_KEY = 'test-dummy-groq-key';
 process.env.GROQ_MODEL = 'openai/gpt-oss-20b';
 process.env.GROQ_TIMEOUT_MS = '15000';

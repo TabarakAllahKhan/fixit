@@ -1,3 +1,51 @@
+// Admin dashboard API. Fragments are shared so the documented shapes stay in step.
+const adminSecurity = [{ adminBearerAuth: [] }];
+const apiErrorContent = { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } };
+const reportStatusEnum = ['PENDING', 'IN_REVIEW', 'RESOLVED', 'DISMISSED'];
+const reportReasonEnum = ['UNSAFE_ADVICE', 'WRONG_FOR_APPLIANCE', 'NOT_HELPFUL', 'OTHER'];
+const adminReportIdParam = { name: 'id', in: 'path', required: true, description: 'UUID of the report.', schema: { type: 'string', format: 'uuid' } };
+const adminReporter = {
+  type: 'object',
+  required: ['id', 'email', 'username'],
+  properties: { id: { type: 'string', format: 'uuid' }, email: { type: 'string' }, username: { type: 'string' } },
+};
+const adminReportSummary = {
+  type: 'object',
+  required: ['id', 'createdAt', 'updatedAt', 'status', 'reason', 'sessionId', 'messageId', 'user'],
+  properties: {
+    id: { type: 'string', format: 'uuid' },
+    createdAt: { type: 'string', format: 'date-time' },
+    updatedAt: { type: 'string', format: 'date-time' },
+    status: { type: 'string', enum: reportStatusEnum },
+    reason: { type: 'string', enum: reportReasonEnum },
+    sessionId: { type: 'string', format: 'uuid' },
+    messageId: { type: 'string', format: 'uuid', description: 'The reported AI (ASSISTANT) message.' },
+    user: adminReporter,
+  },
+};
+const adminMessage = {
+  type: 'object',
+  required: ['id', 'content', 'createdAt'],
+  properties: {
+    id: { type: 'string', format: 'uuid' },
+    content: { type: 'string' },
+    createdAt: { type: 'string', format: 'date-time' },
+  },
+};
+function adminEnvelope(data: object) {
+  return {
+    'application/json': {
+      schema: { type: 'object', required: ['success', 'data'], properties: { success: { type: 'boolean', enum: [true] }, data } },
+    },
+  };
+}
+const adminCommonResponses = {
+  '401': { description: 'UNAUTHORIZED: missing, invalid, expired or revoked admin token (mobile-user tokens are never accepted)', content: apiErrorContent },
+  '429': { $ref: '#/components/responses/RateLimited' },
+  '500': { $ref: '#/components/responses/InternalError' },
+  '503': { description: 'ADMIN_UNAVAILABLE: ADMIN_JWT_SECRET is not configured', content: apiErrorContent },
+};
+
 export const openApiSpec = {
   openapi: '3.0.3',
   info: {
@@ -27,6 +75,11 @@ export const openApiSpec = {
         'Owner-scoped diagnosis sessions and backend-controlled AI turns. Identity always comes from the access token, never from the request. Workflow: create a session, POST messages with unique requestId values, review returned knowledge/parts/progress, confirm a fix challenge or complete a terminal verdict.',
     },
     {
+      name: 'Admin',
+      description:
+        'Dashboard-only API for reviewing reported AI responses. Separate from the mobile-user API: admin accounts live in their own table, are created only by `npm run admin:create` (there is no registration endpoint), and tokens use a separate secret and audience (`fixit-admin`). Every route except login requires an admin bearer token.',
+    },
+    {
       name: 'OCR',
       description:
         'OCR (local Tesseract; /ocr/sticker can be configured to use Groq Vision first). /ocr/error-code detects error-code candidates on display images; /ocr/sticker reads brand and model number from a model sticker. Results are advisory and must be confirmed or corrected by the user before entering the diagnosis flow.',
@@ -39,6 +92,12 @@ export const openApiSpec = {
         scheme: 'bearer',
         bearerFormat: 'JWT',
         description: 'Access token JWT. Obtain via /auth/register, /auth/login, or /auth/refresh.',
+      },
+      adminBearerAuth: {
+        type: 'http',
+        scheme: 'bearer',
+        bearerFormat: 'JWT',
+        description: 'Admin access token (default 30 minutes). Obtain via POST /admin/auth/login; revoked by POST /admin/auth/logout.',
       },
     },
     parameters: {
@@ -1950,6 +2009,70 @@ export const openApiSpec = {
         },
       },
     },
+    '/diagnosis/{id}/messages/{messageId}/report': {
+      post: {
+        tags: ['Diagnosis'],
+        summary: 'Report an AI reply',
+        description:
+          'Stores a PENDING report against one ASSISTANT message of an owned session, for later review. reason is one of UNSAFE_ADVICE, WRONG_FOR_APPLIANCE, NOT_HELPFUL, OTHER; comment (at most 500 characters) is allowed only with OTHER. The USER message the reply answered is linked when it can be identified. One report per reply: a repeat returns 409 REPORT_ALREADY_EXISTS. A message that is missing, in another session or not an ASSISTANT message returns 404 MESSAGE_NOT_FOUND.',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { $ref: '#/components/parameters/SessionIdParam' },
+          { name: 'messageId', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['reason'],
+                properties: {
+                  reason: { type: 'string', enum: ['UNSAFE_ADVICE', 'WRONG_FOR_APPLIANCE', 'NOT_HELPFUL', 'OTHER'] },
+                  comment: { type: 'string', maxLength: 500, description: 'Only allowed when reason is OTHER' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '201': {
+            description: 'Report stored',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['success', 'data'],
+                  properties: {
+                    success: { type: 'boolean', enum: [true] },
+                    data: {
+                      type: 'object',
+                      required: ['id', 'messageId', 'reason', 'status', 'createdAt'],
+                      properties: {
+                        id: { type: 'string', format: 'uuid' },
+                        messageId: { type: 'string', format: 'uuid' },
+                        reason: { type: 'string' },
+                        status: { type: 'string', enum: ['PENDING', 'IN_REVIEW', 'RESOLVED', 'DISMISSED'] },
+                        createdAt: { type: 'string', format: 'date-time' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '400': { $ref: '#/components/responses/ValidationError' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
+          '404': { description: 'SESSION_NOT_FOUND or MESSAGE_NOT_FOUND', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
+          '409': {
+            description: 'REPORT_ALREADY_EXISTS',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } },
+          },
+          '429': { $ref: '#/components/responses/RateLimited' },
+          '500': { $ref: '#/components/responses/InternalError' },
+        },
+      },
+    },
     '/diagnosis/{id}/initial-reply': {
       post: {
         tags: ['Diagnosis'],
@@ -2226,6 +2349,196 @@ export const openApiSpec = {
             content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } },
           },
           '500': { $ref: '#/components/responses/InternalError' },
+        },
+      },
+    },
+    '/admin/auth/login': {
+      post: {
+        tags: ['Admin'],
+        summary: 'Admin login',
+        description:
+          'Exchanges admin credentials for a short-lived bearer token (the dashboard should keep it in memory). Unknown email and wrong password return the same 401 INVALID_CREDENTIALS. Strictly rate limited per IP.',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['email', 'password'],
+                additionalProperties: false,
+                properties: { email: { type: 'string', format: 'email' }, password: { type: 'string', maxLength: 72 } },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'Logged in',
+            content: adminEnvelope({
+              type: 'object',
+              required: ['admin', 'accessToken', 'expiresInSeconds'],
+              properties: {
+                admin: { type: 'object', required: ['id', 'email'], properties: { id: { type: 'string', format: 'uuid' }, email: { type: 'string' } } },
+                accessToken: { type: 'string' },
+                expiresInSeconds: { type: 'integer' },
+              },
+            }),
+          },
+          '400': { $ref: '#/components/responses/ValidationError' },
+          '401': { description: 'INVALID_CREDENTIALS', content: apiErrorContent },
+          '429': { $ref: '#/components/responses/RateLimited' },
+          '500': { $ref: '#/components/responses/InternalError' },
+          '503': { description: 'ADMIN_UNAVAILABLE: ADMIN_JWT_SECRET is not configured', content: apiErrorContent },
+        },
+      },
+    },
+    '/admin/auth/logout': {
+      post: {
+        tags: ['Admin'],
+        summary: 'Admin logout',
+        description: 'No body. Increments the admin\'s tokenVersion, which revokes every access token issued to that admin, including the one used for this call.',
+        security: adminSecurity,
+        responses: {
+          '200': { description: 'Logged out', content: adminEnvelope({ type: 'object', required: ['message'], properties: { message: { type: 'string' } } }) },
+          ...adminCommonResponses,
+        },
+      },
+    },
+    '/admin/auth/me': {
+      get: {
+        tags: ['Admin'],
+        summary: 'Current admin',
+        security: adminSecurity,
+        responses: {
+          '200': {
+            description: 'The authenticated admin',
+            content: adminEnvelope({
+              type: 'object',
+              required: ['admin'],
+              properties: {
+                admin: { type: 'object', required: ['id', 'email'], properties: { id: { type: 'string', format: 'uuid' }, email: { type: 'string' } } },
+              },
+            }),
+          },
+          ...adminCommonResponses,
+        },
+      },
+    },
+    '/admin/reports': {
+      get: {
+        tags: ['Admin'],
+        summary: 'List AI response reports',
+        description:
+          'Paginated, filterable list for the dashboard table. `q` is an exact report, session or reported-message UUID when it is a UUID, otherwise a case-insensitive substring of the reporter\'s email or username. Ordered by createdAt (ties by id).',
+        security: adminSecurity,
+        parameters: [
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
+          { name: 'status', in: 'query', schema: { type: 'string', enum: reportStatusEnum } },
+          { name: 'reason', in: 'query', schema: { type: 'string', enum: reportReasonEnum } },
+          { name: 'q', in: 'query', schema: { type: 'string', maxLength: 254 } },
+          { name: 'sort', in: 'query', schema: { type: 'string', enum: ['newest', 'oldest'], default: 'newest' } },
+        ],
+        responses: {
+          '200': {
+            description: 'A page of reports',
+            content: adminEnvelope({
+              type: 'object',
+              required: ['items', 'page', 'limit', 'total', 'totalPages'],
+              properties: {
+                items: { type: 'array', items: adminReportSummary },
+                page: { type: 'integer' },
+                limit: { type: 'integer' },
+                total: { type: 'integer' },
+                totalPages: { type: 'integer' },
+              },
+            }),
+          },
+          '400': { $ref: '#/components/responses/ValidationError' },
+          ...adminCommonResponses,
+        },
+      },
+    },
+    '/admin/reports/{id}': {
+      get: {
+        tags: ['Admin'],
+        summary: 'Report details',
+        description:
+          'One report with the exact reported AI response, the user message it answered (null for older replies with no matching user message), the reporter and the session/appliance context.',
+        security: adminSecurity,
+        parameters: [adminReportIdParam],
+        responses: {
+          '200': {
+            description: 'The report',
+            content: adminEnvelope({
+              type: 'object',
+              required: ['id', 'createdAt', 'updatedAt', 'status', 'reason', 'comment', 'user', 'aiMessage', 'userMessage', 'session'],
+              properties: {
+                id: { type: 'string', format: 'uuid' },
+                createdAt: { type: 'string', format: 'date-time' },
+                updatedAt: { type: 'string', format: 'date-time' },
+                status: { type: 'string', enum: reportStatusEnum },
+                reason: { type: 'string', enum: reportReasonEnum },
+                comment: { type: 'string', nullable: true, description: 'Only present for reason OTHER.' },
+                user: adminReporter,
+                aiMessage: adminMessage,
+                userMessage: { ...adminMessage, nullable: true },
+                session: {
+                  type: 'object',
+                  required: ['id', 'status', 'verdict', 'symptom', 'errorCode', 'createdAt', 'appliance'],
+                  properties: {
+                    id: { type: 'string', format: 'uuid' },
+                    status: { type: 'string', enum: ['OPEN', 'COMPLETED', 'ABANDONED'] },
+                    verdict: { type: 'string', nullable: true, enum: ['FIXED', 'NEEDS_PART', 'TECHNICIAN_REQUIRED', 'UNRESOLVED', null] },
+                    symptom: { type: 'string', nullable: true },
+                    errorCode: { type: 'string', nullable: true },
+                    createdAt: { type: 'string', format: 'date-time' },
+                    appliance: {
+                      type: 'object',
+                      nullable: true,
+                      required: ['id', 'brand', 'modelNumber'],
+                      properties: {
+                        id: { type: 'string', format: 'uuid' },
+                        brand: { type: 'string' },
+                        modelNumber: { type: 'string', nullable: true },
+                      },
+                    },
+                  },
+                },
+              },
+            }),
+          },
+          '400': { $ref: '#/components/responses/ValidationError' },
+          '404': { description: 'REPORT_NOT_FOUND', content: apiErrorContent },
+          ...adminCommonResponses,
+        },
+      },
+    },
+    '/admin/reports/{id}/status': {
+      patch: {
+        tags: ['Admin'],
+        summary: 'Update a report\'s status',
+        description: 'Changes only the status; any other body field is a 400. updatedAt is maintained by Prisma. Returns the same shape as a list item.',
+        security: adminSecurity,
+        parameters: [adminReportIdParam],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['status'],
+                additionalProperties: false,
+                properties: { status: { type: 'string', enum: reportStatusEnum } },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'The updated report', content: adminEnvelope(adminReportSummary) },
+          '400': { $ref: '#/components/responses/ValidationError' },
+          '404': { description: 'REPORT_NOT_FOUND', content: apiErrorContent },
+          ...adminCommonResponses,
         },
       },
     },

@@ -25,6 +25,8 @@ import type {
   CompleteSessionInput,
   ConfirmFixInput,
   ListMessagesQuery,
+  ReportMessageInput,
+  ReportMessageParam,
   SendMessageInput,
   SendPhotoInput,
   SessionIdParam,
@@ -879,6 +881,86 @@ async function performSendPhoto(
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       const stored = await findStoredTurn(session.id, input.requestId);
       if (stored) return stored;
+    }
+    throw error;
+  }
+}
+
+// True only when a P2002 names the AiResponseReport messageId unique index. The
+// target's shape differs between Prisma engines and the pg driver adapter, so
+// read the classic `meta.target` and the adapter's `constraint` (fields/index).
+function isReportMessageIdConflict(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') return false;
+  const meta = (error.meta ?? {}) as {
+    target?: unknown;
+    driverAdapterError?: { cause?: { constraint?: { fields?: unknown; index?: unknown } } };
+  };
+  const constraint = meta.driverAdapterError?.cause?.constraint;
+  const names = [meta.target, constraint?.fields, constraint?.index].flat().filter((v): v is string => typeof v === 'string');
+  return names.some((name) => name === 'messageId' || name === 'AiResponseReport_messageId_key');
+}
+
+export interface ReportDto {
+  id: string;
+  messageId: string;
+  reason: ReportMessageInput['reason'];
+  status: string;
+  createdAt: Date;
+}
+
+/**
+ * Stores one user report against one assistant reply. The reporter is the
+ * session owner (from the token). Missing/foreign sessions and messages that
+ * are not an ASSISTANT message of that session share one 404 each, so ids
+ * cannot be probed. One report per message; a repeat is 409.
+ */
+export async function reportMessage(
+  userId: string,
+  params: ReportMessageParam,
+  input: ReportMessageInput,
+): Promise<ReportDto> {
+  await requireOwnedSession(userId, params.id);
+
+  const message = await prisma.message.findFirst({
+    where: { id: params.messageId, sessionId: params.id, role: MessageRole.ASSISTANT },
+    select: { id: true, clientRequestId: true },
+  });
+  if (!message) {
+    throw new HttpError(404, 'MESSAGE_NOT_FOUND', 'Message not found');
+  }
+
+  // The USER message this reply answered: a normal turn shares its
+  // clientRequestId; the first reply is keyed by the initial USER message id.
+  // Older replies may have neither, so the link is optional.
+  let userMessageId: string | null = null;
+  if (message.clientRequestId) {
+    const userMessage = await prisma.message.findFirst({
+      where: {
+        sessionId: params.id,
+        role: MessageRole.USER,
+        OR: [{ clientRequestId: message.clientRequestId }, { id: message.clientRequestId, clientRequestId: null }],
+      },
+      select: { id: true },
+    });
+    userMessageId = userMessage?.id ?? null;
+  }
+
+  try {
+    const report = await prisma.aiResponseReport.create({
+      data: {
+        userId,
+        sessionId: params.id,
+        messageId: message.id,
+        userMessageId,
+        reason: input.reason,
+        comment: input.comment ?? null,
+      },
+      select: { id: true, messageId: true, reason: true, status: true, createdAt: true },
+    });
+    return report;
+  } catch (error) {
+    if (isReportMessageIdConflict(error)) {
+      throw new HttpError(409, 'REPORT_ALREADY_EXISTS', 'You have already reported this reply');
     }
     throw error;
   }

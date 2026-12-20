@@ -16,6 +16,7 @@ model User {
   diagnosisSessions  DiagnosisSession[]
   refreshTokens      RefreshToken[]
   passwordResetCodes PasswordResetCode[]
+  aiResponseReports  AiResponseReport[]
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 }
@@ -202,7 +203,8 @@ model DiagnosisSession {
   // Application code validates the JSON shape on every read/write.
   context Json?
 
-  messages Message[]
+  messages          Message[]
+  aiResponseReports AiResponseReport[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -235,6 +237,76 @@ model Message {
   // knowledge, citations, parts). Validated by application code.
   metadata Json?
 
+  // A list only because Prisma requires a unique on the composite relation fields
+  // for one-to-one; @@unique([messageId]) on AiResponseReport still allows at most one.
+  reportsAsAssistant   AiResponseReport[] @relation("ReportedAssistantMessage")
+  reportsAsUserMessage AiResponseReport[] @relation("ReportedUserMessage")
+
   @@unique([sessionId, clientRequestId, role])
+  // Target of the AiResponseReport composite foreign keys (same-session integrity).
+  @@unique([id, sessionId])
   @@index([sessionId])
+}
+
+enum ReportReason {
+  UNSAFE_ADVICE
+  WRONG_FOR_APPLIANCE
+  NOT_HELPFUL
+  OTHER
+}
+
+enum ReportStatus {
+  PENDING
+  IN_REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+// A user's report against one exact assistant reply. Names, emails and message
+// text are never copied: they are read through the relations. The migration adds
+// a hand-written CHECK (reason = 'OTHER' OR comment IS NULL), which Prisma cannot
+// express; the service also verifies roles (ASSISTANT / USER) and ownership.
+model AiResponseReport {
+  id String @id @default(uuid(7)) @db.Uuid
+
+  userId String @db.Uuid // reporter; always the session owner
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  sessionId String           @db.Uuid
+  session   DiagnosisSession @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  // The reported ASSISTANT message; the composite key forces it into sessionId.
+  messageId String  @db.Uuid
+  message   Message @relation("ReportedAssistantMessage", fields: [messageId, sessionId], references: [id, sessionId], onDelete: Cascade, onUpdate: Cascade)
+
+  // The USER message the reply answered. Null for older replies with no matching
+  // user message; when present it is forced into sessionId.
+  userMessageId String?  @db.Uuid
+  userMessage   Message? @relation("ReportedUserMessage", fields: [userMessageId, sessionId], references: [id, sessionId], onDelete: Cascade, onUpdate: Cascade)
+
+  reason  ReportReason
+  comment String? // OTHER only; length cap in Zod, reason check in SQL
+  status  ReportStatus @default(PENDING)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([messageId])
+  @@index([status, createdAt])
+  @@index([userId])
+  @@index([sessionId])
+  @@index([userMessageId])
+}
+
+// Dashboard operators. Deliberately separate from User: there is no public
+// registration, the only creator is `npm run admin:create`, and admin tokens
+// use their own secret and audience. `tokenVersion` is embedded in each admin
+// JWT and incremented on logout, which revokes every outstanding token.
+model Admin {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  email        String   @unique // Normalised to lowercase before it reaches the database
+  passwordHash String // bcrypt hash only; the plaintext password is never stored
+  tokenVersion Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 }
