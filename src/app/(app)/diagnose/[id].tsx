@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Keyboard, Platform, Pressable, Text, View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import * as ImagePicker from 'expo-image-picker';
 import { StatusBar } from 'expo-status-bar';
@@ -22,11 +22,13 @@ import { FinishedScreen } from '@/components/diagnosis/FinishedScreen';
 import { MessageActions } from '@/components/diagnosis/MessageActions';
 import { QuickReplies, type QuickReply } from '@/components/diagnosis/QuickReplies';
 import { ReportCard } from '@/components/diagnosis/ReportCard';
+import { KeyboardAvoider } from '@/components/diagnosis/DiagnosisIntakeForm';
 import { TechnicianRequiredBanner } from '@/components/diagnosis/TechnicianRequiredBanner';
 import { authColors, authShadows } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useDeleteDiagnosis } from '@/hooks/useDeleteDiagnosis';
 import { useFixConfirmation } from '@/hooks/useFixConfirmation';
+import { useKeyboardScroll } from '@/hooks/useKeyboardScroll';
 import { useKeyboardVisible } from '@/hooks/useKeyboardVisible';
 import { useVoiceDictation } from '@/hooks/useVoiceDictation';
 import { ApiError } from '@/lib/api';
@@ -104,6 +106,7 @@ export default function DiagnosisChat() {
   const { accessToken } = useAuth();
   const insets = useSafeAreaInsets();
   const keyboardVisible = useKeyboardVisible();
+  const { containerRef, offset, measureOffset, keyboardOverlap } = useKeyboardScroll();
   const listRef = useRef<FlatList<DiagnosisMessage>>(null);
 
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -702,7 +705,8 @@ export default function DiagnosisChat() {
           deletion.openMenu(session.id, anchor);
         }}
       />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+      <View ref={containerRef} className="flex-1" onLayout={measureOffset} collapsable={false}>
+      <KeyboardAvoider ios={Platform.OS === 'ios'} offset={offset} overlap={keyboardOverlap}>
         {session.verdict === 'TECHNICIAN_REQUIRED' ? (
           <TechnicianRequiredBanner open={isTechnicianRequired(session)} />
         ) : null}
@@ -804,7 +808,8 @@ export default function DiagnosisChat() {
             </Pressable>
           </View>
         )}
-      </KeyboardAvoidingView>
+      </KeyboardAvoider>
+      </View>
       {toast ? <ChatToast message={toast} bottom={(open ? composerHeight : 120) + 12} /> : null}
       <DiagnosisDeletion controller={deletion} replying={sending || firstReply === 'pending'} />
       {finishedOpen ? (

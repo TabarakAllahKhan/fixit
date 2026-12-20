@@ -118,7 +118,7 @@ export function FixConfirmationCard({
                 style={({ pressed }) => (pressed ? { opacity: 0.85 } : undefined)}
               >
                 {mode === 'busy' ? <ActivityIndicator size="small" color={authColors.onBrand} /> : null}
-                <Text numberOfLines={1} className="font-manrope-bold text-[13px] leading-[18px] text-on-brand">
+                <Text className="shrink text-center font-manrope-bold text-[13px] leading-[18px] text-on-brand">
                   {mode === 'busy' ? 'Confirming…' : "Yes, it's fixed"}
                 </Text>
               </Pressable>
@@ -129,13 +129,13 @@ export function FixConfirmationCard({
               accessibilityState={{ disabled: busy, busy: closing }}
               disabled={busy}
               onPress={onClose}
-              className={`min-h-[44px] flex-1 flex-row items-center justify-center gap-[6px] rounded-[12px] border-[1.5px] border-chat-field-border bg-auth-surface px-[10px] ${
+              className={`min-h-[44px] flex-1 flex-row items-center justify-center gap-[6px] rounded-[12px] border-[1.5px] py-[8px] border-chat-field-border bg-auth-surface px-[10px] ${
                 busy && !closing ? 'opacity-50' : ''
               }`}
               style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
             >
               {closing ? <ActivityIndicator size="small" color={authColors.brand} /> : null}
-              <Text numberOfLines={1} className="font-manrope-bold text-[13px] leading-[18px] text-auth-brand">
+              <Text className="shrink text-center font-manrope-bold text-[13px] leading-[18px] text-auth-brand">
                 {closing ? 'Closing…' : canClaimFixed ? 'Not fixed, close' : 'Close diagnosis'}
               </Text>
             </Pressable>
