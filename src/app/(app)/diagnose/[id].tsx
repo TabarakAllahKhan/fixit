@@ -742,7 +742,7 @@ export default function DiagnosisChat() {
           }
           ListFooterComponent={footer}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'none'}
           onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
         />
 
