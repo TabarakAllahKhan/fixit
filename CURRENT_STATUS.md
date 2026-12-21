@@ -9,32 +9,29 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
 
 ## 1. Now
 
-- **Admin backend for AI-response reports (2026-12-21): code implemented and tested locally, uncommitted and
-  undeployed.** `/admin/auth/{login,logout,me}`, `/admin/reports` (list, detail, `PATCH …/status`), `npm run admin:create`.
-  Migration `20261221090000_add_admin` is **applied** to `fixit-test` and `fixit-development-preserved` (`Admin` table +
-  unique email index in both). The first admin is provisioned on **development only** (none on `fixit-test`); do not rerun
-  `admin:create`. `ADMIN_JWT_SECRET` is set locally and on the Render service `fixit` (the bootstrap password was removed
-  from `.env`). **Pending:** the Vercel dashboard origin in Render's `CORS_ALLOWED_ORIGINS` (the dashboard is built, not
-  deployed), then commit + push so Render builds the admin code (the live service does not have it yet).
-  Contracts: `CONTEXT.md` §9a. Checks (2026-12-21): tsc (+ test config), ESLint on admin files, full Vitest (2855 pass).
-- **Admin reports dashboard (2026-12-21): built, uncommitted, undeployed.** `admin-dashboard/src/views/dashboard/`, from
-  `admin-reports.html`. Overview, search, reason filter, sort, paging, details, status change, unsafe-dismiss confirm,
-  sign out, 401 → sign-in. Counts are `total` from `limit=1` list calls (5 per filter change; admin limit 60/min).
-  Differs from the mockup because the API lacks the data: Conversation ID column instead of the AI answer; no date filter,
-  "unsafe first" sort, message-ID search for user messages, or whole conversation. Checks: Vite build, ESLint, browser
-  run against a throwaway mock API (desktop + 390px). Not run: real backend. No TypeScript in this project.
-- **Chat screen rebuilt from `chat-combined.html` (2026-12-18, uncommitted, not device-tested).** Photo of the model
+- **Admin backend and reports dashboard (2026-12-21): working together, no issues so far (user-reported 2026-12-21).**
+  Committed and pushed (`2a097fb`, `109afb1`). The user tested it locally; the deployed services are not yet checked.
+  Backend: `/admin/auth/{login,logout,me}`, `/admin/reports` (list, detail, `PATCH …/status`), `npm run admin:create`;
+  contracts in `CONTEXT.md` §9a. Migration `20261221090000_add_admin` is applied to both Neon DBs; the first admin is on
+  **development only** (do not rerun `admin:create`). `ADMIN_JWT_SECRET` is set locally and on the Render service `fixit`.
+  Dashboard: `admin-dashboard/` (no TypeScript). It differs from the mockup where the API lacks data: Conversation ID
+  column instead of the AI answer; no date filter, "unsafe first" sort, message-ID search or whole conversation.
+  Agent-run checks: backend tsc, ESLint, Vitest (2855 pass), Vite build, mock-API browser run. Not confirmed here: the
+  Render deploy, or a deployed dashboard with its origin in `CORS_ALLOWED_ORIGINS`.
+- **Chat keyboard fix (2026-12-21, committed and pushed `b7130de`):** on Android, scrolling the chat no longer closes
+  the keyboard (`keyboardDismissMode` `none`). tsc and lint passed; not device-tested.
+- **Chat screen rebuilt from `chat-combined.html` (2026-12-18, committed, not device-tested).** Photo of the model
   sticker in chat (`POST /diagnosis/:id/photos`, sticker reader only, ~360px thumbnail in message metadata, no AI call,
   idempotent by `requestId`); `POST /complete` now also closes an OPEN chat with no verdict as `UNRESOLVED`; Report /
-  Copy / Mark done row under the newest AI answer only (gone once the chat continues). Report endpoint is built (code uncommitted; migration
+  Copy / Mark done row under the newest AI answer only (gone once the chat continues). Report endpoint is built (committed; migration
   `20261220120000` applied to both Neon DBs 2026-12-20); the client calls `POST /diagnosis/:sessionId/messages/:messageId/report` `{reason: UNSAFE_ADVICE|WRONG_FOR_APPLIANCE|
   NOT_HELPFUL|OTHER, comment?}` (comment only for OTHER, max 500; 409 `REPORT_ALREADY_EXISTS` = sent); until it exists
   the UI shows a retry error. New native module `expo-clipboard` (dev build must be rebuilt). Checks run: backend tsc +
   full Vitest (2793 pass), frontend tsc, lint, Vitest (316 pass). Not run: DB tests, live providers, device/iOS.
-- **Saved-appliance intake rebuilt in the blue theme (2026-12-18, uncommitted, not device-tested):** logic unchanged.
+- **Saved-appliance intake rebuilt in the blue theme (2026-12-18, committed, not device-tested):** logic unchanged.
 - **Admin dashboard mockup approved 2026-12-18:** `mockups/home-blue/admin-reports.html` (git-ignored, local only).
-- **Admin sign-in (Phase 1, 2026-12-21, uncommitted, awaiting review):** `admin-dashboard/`, from mockup concept A;
-  build + mock-API browser checks only. Backend CORS needs `http://localhost:5173`; `Retry-After` unreadable (60 s used).
+- **Admin sign-in (Phase 1, 2026-12-21, committed):** `admin-dashboard/`, from mockup concept A. Backend CORS needs the
+  dashboard origin (`http://localhost:5173` locally); `Retry-After` is unreadable (60 s used).
 - **Gemini 503 retry (Step 1 of the vault plan `Decisions/Gemini Time out.md`): committed and pushed in `66c6805`
   (2026-12-18, backend only; Render auto-deploys the branch, the deploy was not checked).** `services/ai/provider.ts` retries only 500, 503 and 504: at most 2 retries (3 attempts),
   1 s then 2 s backoff (cap 4 s), never 429 (free-tier quota), no connection-error retries. One shared
@@ -61,9 +58,9 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
 
 ## 2. Git state
 
-- Branch `feat/backend-setup`, level with `origin/feat/backend-setup` (checked 2026-12-18); `HEAD` is `66c6805`.
+- Branch `feat/backend-setup`, level with `origin/feat/backend-setup` (checked 2026-12-21); `HEAD` is `b7130de`.
   Render auto-deploys pushes to this branch; push only when the user asks.
-- Uncommitted (2026-12-18): this file, `CONTEXT.md`, chat components, saved-appliance intake. Nothing staged.
+- Uncommitted (2026-12-21): this file only.
 - `core.autocrlf=true` with no `.gitattributes`: see `CONTEXT.md` §14.6 before relying on a fresh checkout.
 - `fixit-backend/flow-docs/` is local only (git-ignored); after backend changes run
   `node flow-docs/shared/build-source.cjs` from `fixit-backend/`. Obsidian vault `D:\fixit-vault` mirrors this file in
@@ -153,7 +150,7 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
   `applianceKind`; the empty state keeps the old green style.
 - **FormMessage contrast:** `error` text on `error-soft` is below AA outside the chat (which uses `ChatErrorNotice` with
   `error-strong`).
-- **Branding (2026-12-21, uncommitted, not device-tested):** app, adaptive, splash, favicon and iOS icons now come from
+- **Branding (2026-12-21, committed, not device-tested):** app, adaptive, splash, favicon and iOS icons now come from
   the blue crossed-tools icon (`assets/brand/fixit-tools-icon-source.png`); splash `#0B5CF0`; no themed (monochrome)
   icon. The Saved Appliances empty state now shows it too (floating, no blink), so `AuthLogoAnimation` has no
   caller left. Still green / visor: `assets/brand/*.svg`, the `brand` tokens used by unredesigned screens, and
@@ -178,8 +175,8 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 4. Package ID decision (`com.anonymous.fixit`) before wider distribution of the APK.
 5. Device-test the items in §8; add database tests for the gaps in §5 (running them needs approval).
 6. Pending design: the add-appliance decision and Appliances list follow-ups.
-7. AI response reports: review the dashboard against the real backend, then (on request) deploy it with `VITE_API_BASE_URL`
-   set and its origin in `CORS_ALLOWED_ORIGINS`.
+7. AI response reports: backend + dashboard check passed (user-reported). If not yet done, (on request) deploy the
+   dashboard with `VITE_API_BASE_URL` set and its origin in `CORS_ALLOWED_ORIGINS`.
 
 ## 11. Approval records
 
@@ -196,7 +193,7 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 | `chat-combined.html` mockup: chat screen (approved 2026-12-14, build requested in chat) | 2026-12-18 |
 | `admin-reports.html` mockup: web admin dashboard for AI response reports, all 5 screens, with its Lottie and Remotion (user replied `approved`; HTML mockup, no Penpot board) | 2026-12-18 |
 | `admin-login.html` mockup, concept A "Split brand panel": web admin sign-in with its Lottie and Remotion; success redirects to the dashboard (user replied `approved A`; HTML mockup, no Penpot board) | 2026-12-21 |
-| `intake-saved.html` mockup: saved-appliance "New diagnosis" form in the blue theme (user replied `approved`; HTML mockup, no Penpot board; built 2026-12-18, uncommitted, not device-tested) | 2026-12-18 |
+| `intake-saved.html` mockup: saved-appliance "New diagnosis" form in the blue theme (user replied `approved`; HTML mockup, no Penpot board; built 2026-12-18, not device-tested) | 2026-12-18 |
 | Saved Appliances empty state: blue app icon replaces the visor logo (user chat request; no board) | 2026-12-21 |
 
 Database test, commit and live provider approvals do not carry over to a new session.
