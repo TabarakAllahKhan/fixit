@@ -8,7 +8,6 @@
     "scheme": "fixit",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon",
       "infoPlist": {
         "NSSpeechRecognitionUsageDescription": "Fixit uses speech recognition to turn what you say into text you can check before sending.",
         "NSMicrophoneUsageDescription": "Fixit uses the microphone so you can describe your appliance problem by voice."
@@ -16,10 +15,8 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#176B5B",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "backgroundColor": "#0B5CF0",
+        "foregroundImage": "./assets/images/android-icon-foreground.png"
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.anonymous.fixit",
@@ -38,9 +35,9 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#176B5B",
+          "backgroundColor": "#0B5CF0",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 220,
+          "imageWidth": 140,
           "resizeMode": "contain"
         }
       ],

@@ -1,0 +1,132 @@
+@media (max-width: 960px) {
+  .login-app {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .lgva-panel {
+    padding: 24px 32px;
+    gap: 16px;
+  }
+  .lgva-copy h2 {
+    font-size: 26px;
+  }
+  .lgva-copy p {
+    font-size: 15px;
+    margin-top: 8px;
+  }
+  .lgva-stage {
+    min-height: 0;
+  }
+  .lgva-form {
+    padding: 40px 32px 56px;
+  }
+}
+
+@media (max-width: 640px) {
+  .lgva-panel {
+    padding: 24px 16px;
+  }
+  .lgva-stage,
+  .lgva-foot,
+  .lgva-copy p {
+    display: none;
+  }
+  .lgva-copy h2 {
+    font-size: 22px;
+  }
+  .lgva-form {
+    padding: 32px 16px 48px;
+    align-items: flex-start;
+  }
+  .lf-head h1 {
+    font-size: 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inp {
+    transition: none;
+  }
+}
+
+/* Short desktop windows: tighten the vertical spacing so the page fits without scrolling. */
+@media (min-width: 961px) and (max-height: 800px) {
+  .lgva-panel {
+    padding: 24px 48px;
+    gap: 16px;
+  }
+
+  .lgva-copy h2 {
+    font-size: 28px;
+  }
+
+  .lgva-copy p {
+    margin-top: 8px;
+    font-size: 15px;
+  }
+
+  .lgva-stage {
+    min-height: 0;
+  }
+
+  .qp {
+    gap: 8px;
+  }
+
+  .qp-card {
+    padding: 10px 16px;
+    gap: 8px;
+  }
+
+  .lgva-form {
+    padding: 16px 48px;
+  }
+
+  .lf {
+    gap: 14px;
+  }
+
+  .lf-head {
+    gap: 6px;
+  }
+
+  .lf-ico {
+    width: 48px;
+    height: 48px;
+    border-radius: 16px;
+    margin-bottom: 0;
+  }
+
+  .lf-ico .lottie {
+    width: 36px;
+    height: 36px;
+  }
+
+  .lf-head h1 {
+    font-size: 24px;
+  }
+
+  .fields {
+    gap: 10px;
+  }
+
+  .fld {
+    gap: 6px;
+  }
+
+  .inp {
+    min-height: 48px;
+  }
+
+  .inp input {
+    height: 44px;
+  }
+
+  .lf-submit {
+    min-height: 48px;
+  }
+
+  .lalert {
+    padding: 10px 12px;
+  }
+}

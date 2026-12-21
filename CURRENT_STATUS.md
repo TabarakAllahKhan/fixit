@@ -14,9 +14,15 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
   Migration `20261221090000_add_admin` is **applied** to `fixit-test` and `fixit-development-preserved` (`Admin` table +
   unique email index in both). The first admin is provisioned on **development only** (none on `fixit-test`); do not rerun
   `admin:create`. `ADMIN_JWT_SECRET` is set locally and on the Render service `fixit` (the bootstrap password was removed
-  from `.env`). **Pending:** the Vercel dashboard origin in Render's `CORS_ALLOWED_ORIGINS` (the dashboard frontend is not
-  built or deployed), then commit + push so Render builds the admin code (the live service does not have it yet).
+  from `.env`). **Pending:** the Vercel dashboard origin in Render's `CORS_ALLOWED_ORIGINS` (the dashboard is built, not
+  deployed), then commit + push so Render builds the admin code (the live service does not have it yet).
   Contracts: `CONTEXT.md` §9a. Checks (2026-12-21): tsc (+ test config), ESLint on admin files, full Vitest (2855 pass).
+- **Admin reports dashboard (2026-12-21): built, uncommitted, undeployed.** `admin-dashboard/src/views/dashboard/`, from
+  `admin-reports.html`. Overview, search, reason filter, sort, paging, details, status change, unsafe-dismiss confirm,
+  sign out, 401 → sign-in. Counts are `total` from `limit=1` list calls (5 per filter change; admin limit 60/min).
+  Differs from the mockup because the API lacks the data: Conversation ID column instead of the AI answer; no date filter,
+  "unsafe first" sort, message-ID search for user messages, or whole conversation. Checks: Vite build, ESLint, browser
+  run against a throwaway mock API (desktop + 390px). Not run: real backend. No TypeScript in this project.
 - **Chat screen rebuilt from `chat-combined.html` (2026-12-18, uncommitted, not device-tested).** Photo of the model
   sticker in chat (`POST /diagnosis/:id/photos`, sticker reader only, ~360px thumbnail in message metadata, no AI call,
   idempotent by `requestId`); `POST /complete` now also closes an OPEN chat with no verdict as `UNRESOLVED`; Report /
@@ -26,12 +32,9 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
   the UI shows a retry error. New native module `expo-clipboard` (dev build must be rebuilt). Checks run: backend tsc +
   full Vitest (2793 pass), frontend tsc, lint, Vitest (316 pass). Not run: DB tests, live providers, device/iOS.
 - **Saved-appliance intake rebuilt in the blue theme (2026-12-18, uncommitted, not device-tested):** logic unchanged.
-- **Admin dashboard mockup for AI response reports: approved 2026-12-18 (design only, nothing built).**
-  `mockups/home-blue/admin-reports.html` (+ `admin.css`, `admin-reports.js`, `admin-lottie.js`, `admin-remotion.js`):
-  a desktop-first **web** dashboard to review answers users reported from the chat: overview (status tiles, search,
-  reason / date filters, sort, paged table), details, change status (Pending / In review / Resolved / Dismissed), confirm
-  before dismissing an unsafe report, no results. Handoff: vault `Approved Design File Names.md` §13. The backend now
-  exists (first bullet); the frontend is not built. `mockups/` is git-ignored, so the files are local only.
+- **Admin dashboard mockup approved 2026-12-18:** `mockups/home-blue/admin-reports.html` (git-ignored, local only).
+- **Admin sign-in (Phase 1, 2026-12-21, uncommitted, awaiting review):** `admin-dashboard/`, from mockup concept A;
+  build + mock-API browser checks only. Backend CORS needs `http://localhost:5173`; `Retry-After` unreadable (60 s used).
 - **Gemini 503 retry (Step 1 of the vault plan `Decisions/Gemini Time out.md`): committed and pushed in `66c6805`
   (2026-12-18, backend only; Render auto-deploys the branch, the deploy was not checked).** `services/ai/provider.ts` retries only 500, 503 and 504: at most 2 retries (3 attempts),
   1 s then 2 s backoff (cap 4 s), never 429 (free-tier quota), no connection-error retries. One shared
@@ -136,13 +139,8 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 
 ## 9. Open issues and decisions
 
-- **AI response reports (admin dashboard, approved mockup):** needs new backend work, each step with approval: an
-  `AiResponseReport` model (`messageId` → ASSISTANT `Message`, unique; optional `userMessageId`; `reason` enum
-  UNSAFE_ADVICE / WRONG_FOR_APPLIANCE / NOT_HELPFUL / OTHER; `details?` for OTHER; `status` enum PENDING / IN_REVIEW /
-  RESOLVED / DISMISSED; timestamps), a migration, the chat's report endpoint, admin endpoints and an admin role or login
-  (none exists). Open decisions: where the web dashboard lives (not decided); whether a report keeps copies of the two
-  messages when the user deletes the chat (messages cascade today); recording who changed a status. The original user
-  message can be derived from the reply's `clientRequestId` (`CONTEXT.md` §13).
+- **AI response reports:** open decisions are whether a report keeps copies of the two messages when the user deletes
+  the chat (they cascade today), recording who changed a status, and where the dashboard is hosted.
 - **Add appliance:** with `+ Add` removed there is no clear way to add one from Saved Appliances. Decision needed.
 - **Session deletion** (review: "Approved with concerns"): delete-versus-appliance-delete deadlock risk and related
   items, unfixed and unproven (`CONTEXT.md` §14.2). Do not fix without approval.
@@ -155,7 +153,10 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
   `applianceKind`; the empty state keeps the old green style.
 - **FormMessage contrast:** `error` text on `error-soft` is below AA outside the chat (which uses `ChatErrorNotice` with
   `error-strong`).
-- **iOS:** still uses the template `assets/expo.icon`.
+- **Branding (2026-12-21, uncommitted, not device-tested):** app, adaptive, splash, favicon and iOS icons now come from
+  the blue crossed-tools icon (`assets/brand/fixit-tools-icon-source.png`); splash `#0B5CF0`; no themed (monochrome)
+  icon. Still green / visor: the Saved Appliances empty-state logo (needs UI approval), `assets/brand/*.svg`, the
+  `brand` tokens used by unredesigned screens, and `CLAUDE.md` §4. Needs a native rebuild.
 - **Groq timeouts:** the SDK's abort is likely not recognised (inferred from source; research and parts affected,
   `CONTEXT.md` §13). Not changed. Also open: `providerFailedGeneration` is not filled from real errors.
 - **OCR limitations** are accepted and listed in `CONTEXT.md` §7.2. iOS HEIC and long conversations are untested.
@@ -176,8 +177,8 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 4. Package ID decision (`com.anonymous.fixit`) before wider distribution of the APK.
 5. Device-test the items in §8; add database tests for the gaps in §5 (running them needs approval).
 6. Pending design: the add-appliance decision and Appliances list follow-ups.
-7. AI response reports: when the user asks, plan the backend (model, migration, endpoints, admin access) and where the
-   approved admin dashboard will be built (§9). No code until then.
+7. AI response reports: review the dashboard against the real backend, then (on request) deploy it with `VITE_API_BASE_URL`
+   set and its origin in `CORS_ALLOWED_ORIGINS`.
 
 ## 11. Approval records
 
@@ -193,6 +194,7 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 | `intake-final.html` and `intake-issues.html` mockups: intake form, header `orb`, four tile icon loops (user asked in chat) | 2026-12-17 |
 | `chat-combined.html` mockup: chat screen (approved 2026-12-14, build requested in chat) | 2026-12-18 |
 | `admin-reports.html` mockup: web admin dashboard for AI response reports, all 5 screens, with its Lottie and Remotion (user replied `approved`; HTML mockup, no Penpot board) | 2026-12-18 |
+| `admin-login.html` mockup, concept A "Split brand panel": web admin sign-in with its Lottie and Remotion; success redirects to the dashboard (user replied `approved A`; HTML mockup, no Penpot board) | 2026-12-21 |
 | `intake-saved.html` mockup: saved-appliance "New diagnosis" form in the blue theme (user replied `approved`; HTML mockup, no Penpot board; built 2026-12-18, uncommitted, not device-tested) | 2026-12-18 |
 
 Database test, commit and live provider approvals do not carry over to a new session.

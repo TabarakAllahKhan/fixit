@@ -1,0 +1,122 @@
+@font-face {
+  font-family: Manrope;
+  src: url('/fonts/Manrope_500Medium.ttf');
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: Manrope;
+  src: url('/fonts/Manrope_600SemiBold.ttf');
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: Manrope;
+  src: url('/fonts/Manrope_700Bold.ttf');
+  font-weight: 700;
+  font-display: swap;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+body {
+  font-family: Manrope, system-ui, sans-serif;
+  color: var(--text-primary);
+  background: var(--background);
+  -webkit-font-smoothing: antialiased;
+}
+
+.ico {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+.ico.sm {
+  width: 18px;
+  height: 18px;
+}
+.ico.xs {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.2;
+}
+
+.btn {
+  min-height: 48px;
+  border-radius: 16px;
+  padding: 0 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 15px;
+}
+.btn-brand {
+  background: var(--brand);
+  color: var(--on-brand);
+  box-shadow: var(--shadow-cta);
+}
+.btn-brand:disabled {
+  background: var(--border);
+  color: var(--text-muted);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.app-icon {
+  display: block;
+  flex: none;
+  overflow: hidden;
+}
+.app-icon img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  clip-path: inset(8.6% round 18%);
+  transform: scale(1.21);
+}
+.brandmark {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.brandmark .app-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+.brandmark b {
+  font-size: 18px;
+  letter-spacing: -0.01em;
+}
+.brandmark .tag {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  display: inline-flex;
+  align-items: center;
+}
+
+.tabnum {
+  font-variant-numeric: tabular-nums;
+}
+

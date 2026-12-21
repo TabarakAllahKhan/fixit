@@ -1,0 +1,399 @@
+/* Admin sign-in, concept A "Split brand panel". */
+.login-app {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.lgva-panel {
+  position: relative;
+  overflow: hidden;
+  color: var(--on-brand);
+  padding: 40px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  background: var(--grad-panel);
+}
+.lgva-panel .brandmark .tag {
+  background: var(--panel-glass);
+  color: var(--on-brand);
+}
+.lgva-panel .brandmark .app-icon {
+  box-shadow: 0 8px 20px rgba(3, 20, 80, 0.35);
+}
+.lgva-copy h2 {
+  font-size: 36px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  max-width: 440px;
+}
+.lgva-copy p {
+  margin-top: 16px;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--on-panel-copy);
+  font-weight: 500;
+  max-width: 420px;
+}
+.lgva-stage {
+  flex: 1;
+  min-height: 280px;
+  display: flex;
+  align-items: center;
+}
+.lgva-foot {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--on-panel-muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lgva-form {
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48px;
+}
+
+/* ---------- Review queue illustration ---------- */
+@property --qp-edge {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: #0e7a3e;
+}
+.qp {
+  width: 100%;
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.qp-card {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-preview);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.qp-card:nth-child(2) {
+  margin-left: 24px;
+}
+.qp-card:nth-child(3) {
+  margin-left: 48px;
+}
+.qp-card.unsafe {
+  --qp-edge: var(--success);
+  box-shadow:
+    inset 4px 0 0 var(--qp-edge),
+    var(--shadow-preview);
+}
+.qp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.qp-reason,
+.qp-pill {
+  height: 24px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.qp-reason {
+  border-radius: 8px;
+  background: var(--background);
+  color: var(--text-secondary);
+}
+.qp-card.unsafe .qp-reason {
+  background: var(--error-soft);
+  color: var(--error);
+}
+.qp-status {
+  display: grid;
+  justify-items: end;
+}
+.qp-status > * {
+  grid-area: 1 / 1;
+}
+.qp-pill {
+  gap: 6px;
+  border-radius: 999px;
+}
+.qp-pill i {
+  width: 7px;
+  height: 7px;
+  border-radius: 4px;
+  background: currentColor;
+}
+.qp-pill em {
+  font-style: normal;
+  font-size: 13px;
+  display: inline-block;
+}
+.qp-pill.pending {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.qp-pill.resolved {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.qp-swap .pending {
+  opacity: 0;
+}
+.qp-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.qp-lines span {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--skeleton);
+}
+.qp-lines span + span {
+  background: var(--skeleton-soft);
+}
+
+/* ---------- Form ---------- */
+.lf {
+  width: 100%;
+  max-width: 400px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.lf-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lf-ico {
+  width: 64px;
+  height: 64px;
+  border-radius: 20px;
+  background: var(--brand-soft);
+  display: grid;
+  place-items: center;
+  margin-bottom: 8px;
+}
+.lf-ico .lottie {
+  width: 48px;
+  height: 48px;
+}
+.lf-head h1 {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+.lf-head p {
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+.banner-slot:empty {
+  display: none;
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.fld {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fld label {
+  font-size: 14px;
+  font-weight: 700;
+}
+.inp {
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 0 16px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border-input);
+  background: var(--background);
+  color: var(--text-muted);
+  transition:
+    border-color 0.15s,
+    background 0.15s,
+    box-shadow 0.15s;
+}
+.inp:focus-within {
+  border-color: var(--brand);
+  background: var(--surface);
+  box-shadow: var(--focus-ring);
+  color: var(--brand);
+}
+.inp input {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  border: 0;
+  outline: 0;
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  padding-right: 12px;
+}
+.inp input::placeholder {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+.inp input[readonly] {
+  color: var(--text-secondary);
+}
+.eye {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+  flex: none;
+}
+.eye:hover {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.eye:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+.fld.bad .inp {
+  border-color: var(--error);
+  background: var(--surface);
+}
+.fld.bad .inp:focus-within {
+  box-shadow: var(--focus-ring-error);
+  color: var(--error);
+}
+.fld .err {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--error);
+}
+.fld.bad .err {
+  display: flex;
+}
+
+.lf-submit {
+  width: 100%;
+  min-height: 52px;
+  font-size: 16px;
+}
+.lf-submit .lottie {
+  width: 24px;
+  height: 24px;
+}
+.lf-submit.busy:disabled {
+  background: var(--brand-pressed);
+  color: var(--on-brand);
+}
+.lf-submit.ok {
+  background: var(--success);
+  box-shadow: var(--shadow-success);
+}
+.lf-submit:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
+.fine {
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 600;
+  color: var(--text-muted);
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.fine .ico {
+  margin-top: 1px;
+}
+
+/* ---------- Banners ---------- */
+.lalert {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1.5px solid;
+}
+.lalert .lottie {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  margin-top: -2px;
+}
+.lalert b {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+}
+.lalert > div > span {
+  display: block;
+  font-size: 13.5px;
+  line-height: 1.5;
+  font-weight: 600;
+  margin-top: 2px;
+}
+.lalert > div > span b {
+  display: inline;
+  font-size: inherit;
+}
+.lalert.err {
+  background: var(--error-soft);
+  border-color: var(--error-line);
+  color: var(--error);
+}
+.lalert.err > div > span {
+  color: var(--error-text);
+}
+.lalert.warn {
+  background: var(--warning-soft);
+  border-color: var(--warning-line);
+  color: var(--warning);
+}
+.lalert.warn > div > span {
+  color: var(--warning-text);
+}
+.lalert.info {
+  background: var(--neutral-soft);
+  border-color: var(--border);
+  color: var(--text-primary);
+}
+.lalert.info > div > span {
+  color: var(--text-secondary);
+}
+.lalert.ok {
+  background: var(--success-soft);
+  border-color: var(--success-line);
+  color: var(--success);
+}
+.lalert.ok > div > span {
+  color: var(--success-text);
+}

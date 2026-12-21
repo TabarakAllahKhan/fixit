@@ -1,0 +1,45 @@
+/* Tokens from the approved mockup (mockups/home-blue: styles.css, admin.css, admin-login.css). */
+:root {
+  --brand: #0b5cf0;
+  --brand-pressed: #0848c4;
+  --brand-soft: #eaf1ff;
+  --background: #f2f5fb;
+  --surface: #ffffff;
+  --border: #e1e7f2;
+  --border-input: #cdd7e8;
+  --text-primary: #0b1b3f;
+  --text-secondary: #45536f;
+  --text-muted: #5e6b88;
+  --on-brand: #ffffff;
+  --on-panel-copy: #e3ecff;
+  --on-panel-muted: #d7e3ff;
+  --success: #0e7a3e;
+  --success-soft: #e3f6ea;
+  --success-line: #bfe6cd;
+  --success-text: #0a5a2e;
+  --warning: #9a5806;
+  --warning-soft: #fff3dd;
+  --warning-line: #f1d9a8;
+  --warning-text: #6e3f04;
+  --error: #c42a1e;
+  --error-soft: #fde8e6;
+  --error-line: #f3c2bd;
+  --error-text: #8f1f16;
+  --neutral-soft: #eef1f6;
+  --neutral-dot: #8a95ab;
+  --amber: #e28a08;
+  --brand-soft-2: #d7e5ff;
+  --grad-brand: linear-gradient(150deg, #3fb8ff 0%, #0b5cf0 48%, #0638b5 100%);
+  --shadow-card: 0 8px 24px rgba(11, 40, 110, 0.07);
+  --skeleton: #e4eaf4;
+  --skeleton-soft: #eef2f8;
+  --shadow-cta: 0 12px 28px rgba(11, 92, 240, 0.35);
+  --shadow-success: 0 12px 28px rgba(14, 122, 62, 0.3);
+  --shadow-preview: 0 12px 28px rgba(3, 20, 80, 0.28);
+  --focus-ring: 0 0 0 4px rgba(11, 92, 240, 0.15);
+  --focus-ring-error: 0 0 0 4px rgba(196, 42, 30, 0.14);
+  --panel-glass: rgba(255, 255, 255, 0.16);
+  --grad-panel:
+    radial-gradient(520px 360px at 100% 100%, rgba(63, 184, 255, 0.35), transparent 70%),
+    linear-gradient(160deg, #0b5cf0 0%, #0638b5 58%, #05247a 100%);
+}
