@@ -32,15 +32,16 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
 - **Admin dashboard mockup approved 2026-12-18:** `mockups/home-blue/admin-reports.html` (git-ignored, local only).
 - **Admin sign-in (Phase 1, 2026-12-21, committed):** `admin-dashboard/`, from mockup concept A. Backend CORS needs the
   dashboard origin (`http://localhost:5173` locally); `Retry-After` is unreadable (60 s used).
-- **Gemini 503 retry (Step 1 of the vault plan `Decisions/Gemini Time out.md`): committed and pushed in `66c6805`
-  (2026-12-18, backend only; Render auto-deploys the branch, the deploy was not checked).** `services/ai/provider.ts` retries only 500, 503 and 504: at most 2 retries (3 attempts),
-  1 s then 2 s backoff (cap 4 s), never 429 (free-tier quota), no connection-error retries. One shared
-  `AbortSignal.timeout(GEMINI_TIMEOUT_MS)` covers every attempt in a round, so worst-case time is unchanged and an
-  expired deadline maps to `AI_TIMEOUT`. Requests are stateless (`store: false`), so a retry is safe. Same free model,
-  **no fallback model** (Step 2 needs separate approval), no new env var. `CONTEXT.md` §14.5.
-  Tests: `gemini.service.test.ts` (SDK mocked) and `gemini.retry.transport.test.ts` (real SDK retry engine over a stubbed
-  `fetch`): 503 then 200 succeeds; persistent 503 stops at 3 attempts; 429 makes 1 call; an expired deadline maps to
-  `AI_TIMEOUT`. **Not run:** any live Gemini call, so real-world 503 recovery is unobserved.
+- **Provider-independent AI tool calling: Phase 0 done, Phase 1 approved by the user (both 2026-12-21, uncommitted).**
+  Plan: vault `Decisions/Provider-Independent AI Tool Calling Architecture.md`. Phase 0: `gemini.request-golden.test.ts`
+  + snapshot (today's `interactions.create` calls; update only for an approved change; `get_repair_steps` execution and
+  the 4000-character result cut are not covered). Phase 1: `services/ai/types.ts`, `services/ai/tools/schema.ts`
+  (`compileToolSchema`) and `ai-tool-compiler.test.ts`; **not wired in**, Gemini unchanged. D1 (Zod as the single schema
+  source) accepted with it. Passed: full backend Vitest 2884/2884, `tsc` (both configs), ESLint on new files.
+  **Phase 2 not started: wait for the user to ask.** Open before it: D2a (needs compiler support) and D10.
+- **Gemini 503 retry (pushed in `66c6805`, 2026-12-18; Render deploy not checked):** `services/ai/provider.ts` retries
+  only 500/503/504, at most 2 times under one shared `GEMINI_TIMEOUT_MS` deadline; never 429; **no fallback model**
+  (needs separate approval). Mocked tests only; no live recovery observed. `CONTEXT.md` §14.5.
 - **Blue theme redesign, all screens (2026-12-14 to 12-17): committed and pushed** (through `748e0d8`). Welcome / Log in /
   Sign up / Forgot Password, Home, Notifications, Profile, Change password, Appliances, Appliance details, Diagnoses (one
   screen), floating compact tab dock, appliance picture loops, blue intake form with common-issue tiles. Built from the
@@ -58,9 +59,9 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
 
 ## 2. Git state
 
-- Branch `feat/backend-setup`, level with `origin/feat/backend-setup` (checked 2026-12-21); `HEAD` is `b7130de`.
+- Branch `feat/backend-setup`, level with `origin/feat/backend-setup` (checked 2026-12-21); `HEAD` is `3f62ee4`.
   Render auto-deploys pushes to this branch; push only when the user asks.
-- Uncommitted (2026-12-21): this file only.
+- Uncommitted (2026-12-21): this file and the Phase 0 and 1 files (all untracked): `services/ai/types.ts`, `services/ai/tools/`, the golden test, its `__snapshots__/` and `ai-tool-compiler.test.ts`.
 - `core.autocrlf=true` with no `.gitattributes`: see `CONTEXT.md` §14.6 before relying on a fresh checkout.
 - `fixit-backend/flow-docs/` is local only (git-ignored); after backend changes run
   `node flow-docs/shared/build-source.cjs` from `fixit-backend/`. Obsidian vault `D:\fixit-vault` mirrors this file in
@@ -92,8 +93,7 @@ user); the 429 message on Resend (board `Forgot — 02k`) is not yet seen on a d
 | Sticker auto-capture after the second tolerance pass, on the user's Android phone (user-reported 2026-12-17); agent-run frontend `npm test`, `tsc --noEmit`, `npx expo lint` | working fine; 296/296, passed, passed |
 | Groq Vision sticker OCR on a physical device against Render `70df4d1` (user-reported 2026-12-14) | tested by the user; individual results not recorded |
 
-- Older runs: `CONTEXT.md` §14.8 and §14.1.
-- `sticker-engine.test.ts` and `sticker-scan.service.test.ts` (timeouts) fail intermittently in full parallel runs; they pass alone.
+- Older runs: `CONTEXT.md` §14.8 and §14.1. `sticker-engine.test.ts` and `sticker-scan.service.test.ts` (timeouts) fail intermittently in full parallel runs; they pass alone.
 - No database tests ran against development. **No database test covers** session deletion, the `GET /diagnosis`
   `applianceId` filter or `sort=updated`, or `updatedAt` stamping on turn updates.
 - **Not run:** any live Gemini or Groq call this session, iOS, TalkBack, QA testing of the preview APK.
