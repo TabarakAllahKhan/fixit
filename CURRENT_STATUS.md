@@ -155,8 +155,9 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
   `error-strong`).
 - **Branding (2026-12-21, uncommitted, not device-tested):** app, adaptive, splash, favicon and iOS icons now come from
   the blue crossed-tools icon (`assets/brand/fixit-tools-icon-source.png`); splash `#0B5CF0`; no themed (monochrome)
-  icon. Still green / visor: the Saved Appliances empty-state logo (needs UI approval), `assets/brand/*.svg`, the
-  `brand` tokens used by unredesigned screens, and `CLAUDE.md` §4. Needs a native rebuild.
+  icon. The Saved Appliances empty state now shows it too (floating, no blink), so `AuthLogoAnimation` has no
+  caller left. Still green / visor: `assets/brand/*.svg`, the `brand` tokens used by unredesigned screens, and
+  `CLAUDE.md` §4. Needs a native rebuild.
 - **Groq timeouts:** the SDK's abort is likely not recognised (inferred from source; research and parts affected,
   `CONTEXT.md` §13). Not changed. Also open: `providerFailedGeneration` is not filled from real errors.
 - **OCR limitations** are accepted and listed in `CONTEXT.md` §7.2. iOS HEIC and long conversations are untested.
@@ -196,5 +197,6 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 | `admin-reports.html` mockup: web admin dashboard for AI response reports, all 5 screens, with its Lottie and Remotion (user replied `approved`; HTML mockup, no Penpot board) | 2026-12-18 |
 | `admin-login.html` mockup, concept A "Split brand panel": web admin sign-in with its Lottie and Remotion; success redirects to the dashboard (user replied `approved A`; HTML mockup, no Penpot board) | 2026-12-21 |
 | `intake-saved.html` mockup: saved-appliance "New diagnosis" form in the blue theme (user replied `approved`; HTML mockup, no Penpot board; built 2026-12-18, uncommitted, not device-tested) | 2026-12-18 |
+| Saved Appliances empty state: blue app icon replaces the visor logo (user chat request; no board) | 2026-12-21 |
 
 Database test, commit and live provider approvals do not carry over to a new session.
