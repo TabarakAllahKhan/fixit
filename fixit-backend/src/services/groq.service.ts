@@ -10,6 +10,8 @@ type Completion = Extract<Awaited<ReturnType<Groq['chat']['completions']['create
 // The only place that constructs a Groq client. The API key is read from the
 // validated backend environment and never accepted from requests or logs.
 
+const SDK_TIMEOUT_MARGIN_MS = 1_000;
+
 let client: Groq | null = null;
 
 function getClient(): Groq {
@@ -30,15 +32,22 @@ function statusOf(error: unknown): number | undefined {
   return typeof status === 'number' ? status : undefined;
 }
 
-function isAbort(error: unknown): boolean {
-  return error instanceof Error && (error.name === 'AbortError' || error.name === 'APIUserAbortError');
+// Our own timer ended the request. The SDK reports that as APIUserAbortError,
+// whose `name` is just "Error", so the aborted signal is the evidence.
+export class GroqTimeoutError extends Error {
+  override name = 'GroqTimeoutError';
+
+  constructor() {
+    super('Groq request exceeded its timeout');
+  }
 }
 
 function isRetryable(error: unknown): boolean {
   const status = statusOf(error);
   // Do not immediately retry rate limits: that adds pressure during a 429 and
   // can extend the limiting window. The caller receives a stable 503 instead.
-  return isAbort(error) || (status !== undefined && status >= 500);
+  // A timeout has no status and is never retried: it has used the time budget.
+  return status !== undefined && status >= 500;
 }
 
 function providerCodeOf(error: unknown): string | undefined {
@@ -78,7 +87,7 @@ function toHttpError(error: unknown): HttpError {
   if (error instanceof HttpError) return error;
 
   const status = statusOf(error);
-  if (isAbort(error)) {
+  if (error instanceof GroqTimeoutError) {
     return new HttpError(504, 'AI_TIMEOUT', 'AI provider timed out');
   }
   if (status === 429) {
@@ -106,9 +115,15 @@ async function request(params: CompletionParams, timeoutMs: number): Promise<Com
     const completion = await getClient().chat.completions.create(params, {
       signal: controller.signal,
       maxRetries: 0,
+      // The SDK has its own timer (60 s by default). Keeping it behind ours
+      // means every timeout is reported as ours, up to the 120 s clamp.
+      timeout: timeoutMs + SDK_TIMEOUT_MARGIN_MS,
     });
     if ('choices' in completion) return completion;
     throw new Error('Streaming completions are not supported');
+  } catch (error) {
+    if (controller.signal.aborted) throw new GroqTimeoutError();
+    throw error;
   } finally {
     clearTimeout(timer);
   }
@@ -124,11 +139,10 @@ export type CompletionDiagnostics = {
 // Per-call bounds. Callers on a latency-sensitive path pass their own
 // per-attempt timeout. `timeoutMs` is clamped to 1..120000 ms; it may be
 // shorter or longer than GROQ_TIMEOUT_MS. `maxRetries` can only lower
-// GROQ_MAX_RETRIES, never raise it. A timed-out attempt or a 5xx counts as
-// retryable, so the worst case for one call is
-// (1 + effective retries) x timeoutMs. Research passes maxRetries: 0 (one
-// attempt of RESEARCH_TIMEOUT_MS). The parts lookup passes only its timeout,
-// so it keeps GROQ_MAX_RETRIES: by default 2 x PARTS_TIMEOUT_MS = 20 s.
+// GROQ_MAX_RETRIES, never raise it. Only a 5xx is retried, never a timeout.
+// Each attempt gets its own timer, so the worst case for one call is
+// (1 + effective retries) x timeoutMs. Parts, research and sticker Vision all
+// pass maxRetries: 0, so each is a single attempt. SDK retries stay off.
 export type CompletionOptions = {
   timeoutMs?: number;
   maxRetries?: number;
@@ -136,6 +150,9 @@ export type CompletionOptions = {
   // only, for callers whose provider error bodies may quote private input.
   // Errors are thrown as usual.
   logFailures?: boolean;
+  // The provider-failure log leaves out every field the provider wrote as free
+  // text, because input may be quoted back. Only an explicit false includes it.
+  omitProviderText?: boolean;
 };
 
 function boundedInt(value: number | undefined, fallback: number, max: number): number {
@@ -152,6 +169,7 @@ export async function createChatCompletion(
   const maxRetries = boundedInt(options?.maxRetries, env.GROQ_MAX_RETRIES, env.GROQ_MAX_RETRIES);
   let attempt = 0;
   while (true) {
+    const startedAt = performance.now();
     try {
       return await request(params, timeoutMs);
     } catch (error) {
@@ -167,6 +185,10 @@ export async function createChatCompletion(
             error,
             round: diagnostics?.round,
             toolChoice: diagnostics?.toolChoice ?? params.tool_choice,
+            elapsedMs: Math.round(performance.now() - startedAt),
+            timeoutMs,
+            timedOut: error instanceof GroqTimeoutError,
+            omitProviderText: options?.omitProviderText,
           });
         } else {
           logGroqProviderStatus(error);

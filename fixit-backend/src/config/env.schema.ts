@@ -99,6 +99,8 @@ export const envSchema = z
     GROQ_API_KEY: optionalTrimmedString,
     // Cost-conscious default. 120b remains available for manual comparison.
     GROQ_MODEL: z.string().trim().min(1).default('openai/gpt-oss-20b'),
+    // Defaults for a Groq call that sets no limits of its own. Parts, research
+    // and sticker Vision all set both, so neither value affects any of them.
     GROQ_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(15_000),
     GROQ_MAX_RETRIES: z.coerce.number().int().min(0).max(2).default(1),
     GROQ_MAX_TOOL_ROUNDS: z.coerce.number().int().min(1).max(5).default(2),
@@ -155,9 +157,8 @@ export const envSchema = z
         'samsung.com,lg.com,whirlpool.com,bosch-home.com,bosch.com,haier.com,partselect.com,repairclinic.com,appliancepartspros.com,searspartsdirect.com',
       ),
     PARTS_MAX_RESULTS: z.coerce.number().int().min(1).max(10).default(5),
-    // Per-attempt timeout for the optional parts lookup. The lookup keeps
-    // GROQ_MAX_RETRIES, and a timed-out attempt is retried, so its worst case
-    // is (1 + GROQ_MAX_RETRIES) x PARTS_TIMEOUT_MS (20 s with the defaults).
+    // Time limit for the optional parts lookup. It is a single attempt:
+    // GROQ_MAX_RETRIES does not apply.
     PARTS_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(60_000).default(10_000),
 
     // Backend web research is opt-in and disabled by default. Groq browser

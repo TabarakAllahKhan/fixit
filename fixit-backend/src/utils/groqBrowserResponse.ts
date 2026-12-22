@@ -95,29 +95,48 @@ function normalizeResult(value: unknown, kind: BrowserResultKind): BrowserResult
   };
 }
 
+export type BrowserExtraction = {
+  results: BrowserResult[];
+  // Entries in `executed_tools`, whether or not they carried results.
+  toolsExecuted: number;
+  // Result entries that failed validation. Counting stops at `maxResults`.
+  parseFailures: number;
+};
+
 export function extractBrowserResults(completion: unknown, maxResults = DEFAULT_MAX_RESULTS): BrowserResult[] {
-  if (!Number.isFinite(maxResults) || maxResults <= 0) return [];
+  return inspectBrowserResults(completion, maxResults).results;
+}
+
+export function inspectBrowserResults(completion: unknown, maxResults = DEFAULT_MAX_RESULTS): BrowserExtraction {
+  const results: BrowserResult[] = [];
+  let toolsExecuted = 0;
+  let parseFailures = 0;
+  const summary = (): BrowserExtraction => ({ results, toolsExecuted, parseFailures });
+  if (!Number.isFinite(maxResults) || maxResults <= 0) return summary();
 
   const root = asRecord(completion);
   const choices = root?.choices;
-  if (!Array.isArray(choices)) return [];
+  if (!Array.isArray(choices)) return summary();
 
-  const results: BrowserResult[] = [];
   for (const choice of choices) {
     const message = asRecord(asRecord(choice)?.message);
     const tools = message?.executed_tools;
     if (!Array.isArray(tools)) continue;
+    toolsExecuted += tools.length;
 
     for (const tool of tools) {
       const extracted = resultsFromTool(tool);
       if (!extracted) continue;
       for (const candidate of extracted.results) {
         const result = normalizeResult(candidate, extracted.kind);
-        if (!result) continue;
+        if (!result) {
+          parseFailures += 1;
+          continue;
+        }
         results.push(result);
-        if (results.length >= maxResults) return results;
+        if (results.length >= maxResults) return summary();
       }
     }
   }
-  return results;
+  return summary();
 }

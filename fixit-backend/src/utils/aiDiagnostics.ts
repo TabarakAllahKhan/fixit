@@ -110,6 +110,14 @@ export type ProviderFailureDetails = {
   toolChoice?: unknown;
 };
 
+// How long one provider request ran against its time limit.
+export type RequestTiming = {
+  elapsedMs: number;
+  timeoutMs: number;
+  // True only when our own timer ended the request.
+  timedOut: boolean;
+};
+
 function safeToolChoice(value: unknown): string | undefined {
   if (typeof value === 'string') return safeToken(value);
   const choice = asRecord(value);
@@ -123,7 +131,20 @@ function safeToolChoice(value: unknown): string | undefined {
   return typeof name === 'string' ? `function:${safeToken(name) ?? 'unknown'}` : undefined;
 }
 
-export function logGroqProviderFailure({ model, error, round, toolChoice }: ProviderFailureDetails): void {
+// Provider error codes are fixed identifiers such as "json_validate_failed".
+// Letters and underscores only, so a value or message can never pass as one.
+const PROVIDER_CODE = /^[a-z][a-z_]{0,63}$/;
+
+export function logGroqProviderFailure({
+  model,
+  error,
+  round,
+  toolChoice,
+  elapsedMs,
+  timeoutMs,
+  timedOut,
+  omitProviderText = true,
+}: ProviderFailureDetails & RequestTiming & { omitProviderText?: boolean }): void {
   const record = asRecord(error);
   const body = asRecord(record?.error);
   const detail = groqErrorDetail(error);
@@ -137,13 +158,17 @@ export function logGroqProviderFailure({ model, error, round, toolChoice }: Prov
     body?.failedGeneration ??
     record?.failed_generation ??
     record?.failedGeneration;
-  const rawRequestId =
-    headerValue(record?.headers, 'x-request-id') ??
-    headerValue(record?.headers, 'x-groq-request-id') ??
-    body?.request_id ??
-    body?.requestId ??
-    record?.request_id ??
-    record?.requestId;
+  const headerRequestId =
+    headerValue(record?.headers, 'x-request-id') ?? headerValue(record?.headers, 'x-groq-request-id');
+  // With provider text omitted, nothing is taken from the response body but
+  // fixed identifiers.
+  const rawRequestId = omitProviderText
+    ? headerRequestId
+    : (headerRequestId ?? body?.request_id ?? body?.requestId ?? record?.request_id ?? record?.requestId);
+  const identifier = (value: unknown): string | undefined => {
+    if (!omitProviderText) return safeToken(value);
+    return typeof value === 'string' && PROVIDER_CODE.test(value) ? value : undefined;
+  };
 
   emit('error', 'groq.provider_failure', {
     model: safeToken(model, 'unknown'),
@@ -152,17 +177,16 @@ export function logGroqProviderFailure({ model, error, round, toolChoice }: Prov
     status: typeof status === 'number' && Number.isFinite(status) ? status : undefined,
     round: typeof round === 'number' && Number.isFinite(round) ? round : undefined,
     toolChoice: safeToolChoice(toolChoice),
-    providerErrorType: safeToken(detail?.type ?? record?.type),
-    providerErrorCode: safeToken(detail?.code ?? record?.code),
-    providerErrorMessage: safeMessage(rawMessage),
-    providerFailedGeneration: safeMessage(rawFailedGeneration),
+    providerErrorType: identifier(detail?.type ?? record?.type),
+    providerErrorCode: identifier(detail?.code ?? record?.code),
+    providerErrorMessage: omitProviderText ? undefined : safeMessage(rawMessage),
+    providerFailedGeneration: omitProviderText ? undefined : safeMessage(rawFailedGeneration),
     providerRequestId: safeToken(rawRequestId),
+    elapsedMs,
+    timeoutMs,
+    timedOut,
   });
 }
-
-// Provider error codes are fixed identifiers such as "json_validate_failed".
-// Letters and underscores only, so a value or message can never pass as one.
-const PROVIDER_CODE = /^[a-z][a-z_]{0,63}$/;
 
 /**
  * For callers whose provider error bodies may quote private input: HTTP status
@@ -246,9 +270,14 @@ export function logAiToolFailure(details: ToolFailureDetails): void {
   });
 }
 
-const MAX_LOGGED_HOSTS = 10;
+const MAX_LOGGED_HOSTS = 50;
 
-export type PartsSearchDiagnostics = {
+export type PartsSearchDiagnostics = RequestTiming & {
+  // Browser tool calls Groq reported (search and page opening). Zero means no
+  // search ran.
+  toolsExecuted: number;
+  // Result entries dropped for lacking a usable title or URL.
+  parseFailures: number;
   // Provider results that parsed, before any filtering.
   rawResults: number;
   // Distinct pages on an allowlisted HTTPS host.
@@ -271,12 +300,25 @@ function hostOf(url: string): string | undefined {
   }
 }
 
-function hostSummary(hosts: readonly (string | undefined)[]): { count: number; hosts: string[]; unparsed: number } {
-  const valid = [...new Set(hosts.filter((host): host is string => host !== undefined))];
+function hostSummary(hosts: readonly (string | undefined)[]): {
+  count: number;
+  hosts: { host: string; count: number }[];
+  unparsed: number;
+} {
+  const counts = new Map<string, number>();
+  let unparsed = 0;
+  for (const host of hosts) {
+    if (host === undefined) unparsed += 1;
+    else counts.set(host, (counts.get(host) ?? 0) + 1);
+  }
   return {
     count: hosts.length,
-    hosts: valid.slice(0, MAX_LOGGED_HOSTS).map((host) => safeToken(host, 'invalid') as string),
-    unparsed: hosts.filter((host) => host === undefined).length,
+    // Most frequent first, so a cut at the limit drops the rarest hosts.
+    hosts: [...counts]
+      .sort(([, a], [, b]) => b - a)
+      .slice(0, MAX_LOGGED_HOSTS)
+      .map(([host, count]) => ({ host: safeToken(host, 'invalid') as string, count })),
+    unparsed,
   };
 }
 
@@ -285,6 +327,11 @@ function hostSummary(hosts: readonly (string | undefined)[]): { count: number; h
 // page text, titles or any conversation content.
 export function logPartsSearch(details: PartsSearchDiagnostics): void {
   emit('info', 'parts.search', {
+    elapsedMs: details.elapsedMs,
+    timeoutMs: details.timeoutMs,
+    timedOut: details.timedOut,
+    toolsExecuted: details.toolsExecuted,
+    parseFailures: details.parseFailures,
     rawResults: details.rawResults,
     allowlistSurvivors: details.allowlistSurvivors,
     relevanceSurvivors: details.relevanceSurvivors,

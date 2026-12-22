@@ -73,7 +73,8 @@ describe('createChatCompletion', () => {
       [{ status: 422 }, 502, 'AI_PROVIDER_REJECTED'],
       [{ status: 429 }, 503, 'AI_RATE_LIMITED'],
       [{ status: 500 }, 503, 'AI_PROVIDER_UNAVAILABLE'],
-      [Object.assign(new Error('aborted'), { name: 'AbortError' }), 504, 'AI_TIMEOUT'],
+      // Named like an abort, but our timer did not fire.
+      [Object.assign(new Error('aborted'), { name: 'AbortError' }), 502, 'AI_INVALID_RESPONSE'],
       [new Error('unexpected'), 502, 'AI_INVALID_RESPONSE'],
     ];
 
@@ -125,14 +126,7 @@ describe('createChatCompletion', () => {
   it('aborts at the caller-supplied timeout and maps it to AI_TIMEOUT', async () => {
     vi.useFakeTimers();
     try {
-      createMock.mockImplementationOnce(
-        (_params: unknown, options: { signal: AbortSignal }) =>
-          new Promise((_resolve, reject) => {
-            options.signal.addEventListener('abort', () =>
-              reject(Object.assign(new Error('aborted'), { name: 'AbortError' })),
-            );
-          }),
-      );
+      await rejectOnAbort();
 
       const pending = createChatCompletion(params as never, undefined, { timeoutMs: 8_000, maxRetries: 0 });
       const assertion = expect(pending).rejects.toMatchObject({ statusCode: 504, code: 'AI_TIMEOUT' });
@@ -143,6 +137,125 @@ describe('createChatCompletion', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // What the SDK really throws when our signal aborts: its name is "Error".
+  async function rejectOnAbort(): Promise<void> {
+    const { APIUserAbortError } = await vi.importActual<typeof import('groq-sdk')>('groq-sdk');
+    expect(new APIUserAbortError().name).toBe('Error');
+    createMock.mockImplementation(
+      (_params: unknown, options: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          options.signal.addEventListener('abort', () => reject(new APIUserAbortError()));
+        }),
+    );
+  }
+
+  it('classifies the real SDK abort from our timer as a timeout and does not retry it', async () => {
+    env.GROQ_MAX_RETRIES = 2;
+    await rejectOnAbort();
+    vi.useFakeTimers();
+    try {
+      const pending = createChatCompletion(params as never, undefined, { timeoutMs: 10_000 });
+      const assertion = expect(pending).rejects.toMatchObject({ statusCode: 504, code: 'AI_TIMEOUT' });
+      await vi.advanceTimersByTimeAsync(10_000);
+      await assertion;
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(createMock).toHaveBeenCalledTimes(1);
+    expect(providerFailureLogs()[0]).toMatchObject({
+      errorClass: 'GroqTimeoutError',
+      errorName: 'GroqTimeoutError',
+      timedOut: true,
+      timeoutMs: 10_000,
+      elapsedMs: expect.any(Number),
+    });
+  });
+
+  it('does not call an error a timeout when our timer did not abort', async () => {
+    const { APIUserAbortError } = await vi.importActual<typeof import('groq-sdk')>('groq-sdk');
+    createMock.mockRejectedValueOnce(new APIUserAbortError());
+
+    await expect(createChatCompletion(params as never)).rejects.toMatchObject({
+      statusCode: 502,
+      code: 'AI_INVALID_RESPONSE',
+    });
+    expect(providerFailureLogs()[0]).toMatchObject({ errorClass: 'APIUserAbortError', timedOut: false });
+  });
+
+  it('keeps the SDK timer behind ours, including above its 60 s default', async () => {
+    createMock.mockResolvedValue(success);
+
+    await createChatCompletion(params as never, undefined, { timeoutMs: 90_000 });
+
+    expect(createMock.mock.calls[0]?.[1]).toMatchObject({ timeout: 91_000 });
+  });
+
+  it('logs only fixed identifiers when provider text is omitted', async () => {
+    const { APIError } = await vi.importActual<typeof import('groq-sdk')>('groq-sdk');
+    const quoted = 'LG WT-H7550 AP123456 https://parts.example/item?q=1 Drain pump page text';
+    createMock.mockRejectedValueOnce(
+      APIError.generate(
+        400,
+        {
+          error: { message: quoted, type: 'invalid_request_error', code: 'tool_use_failed' },
+          failed_generation: quoted,
+          request_id: 'WT-H7550',
+        },
+        undefined,
+        new Headers({ 'x-request-id': 'req_01abc' }),
+      ),
+    );
+    createMock.mockRejectedValueOnce(
+      APIError.generate(400, { error: { message: quoted, type: 'WT-H7550', code: 'AP123456' } }, undefined, new Headers()),
+    );
+
+    for (let call = 0; call < 2; call += 1) {
+      await expect(
+        createChatCompletion(params as never, undefined, { omitProviderText: true }),
+      ).rejects.toMatchObject({ code: 'AI_PROVIDER_REJECTED' });
+    }
+
+    const [first, second] = providerFailureLogs();
+    expect(first).toMatchObject({
+      errorClass: 'BadRequestError',
+      status: 400,
+      providerErrorType: 'invalid_request_error',
+      providerErrorCode: 'tool_use_failed',
+      providerRequestId: 'req_01abc',
+      timedOut: false,
+    });
+    expect(second).not.toHaveProperty('providerErrorType');
+    expect(second).not.toHaveProperty('providerErrorCode');
+    expect(capturedLogs.join('\n')).not.toMatch(/WT-H7550|AP123456|parts\.example|Drain pump|page text/);
+  });
+
+  it('omits provider text for a caller that passes no logging option', async () => {
+    const { APIError } = await vi.importActual<typeof import('groq-sdk')>('groq-sdk');
+    const quoted = 'Zyqorbrand ZQX-9981K E47 https://leak.example/manual page text';
+    createMock.mockRejectedValueOnce(
+      APIError.generate(
+        400,
+        {
+          error: { message: quoted, type: 'invalid_request_error', code: 'tool_use_failed' },
+          failed_generation: quoted,
+          request_id: 'ZQX-9981K',
+        },
+        undefined,
+        new Headers(),
+      ),
+    );
+
+    await expect(createChatCompletion(params as never)).rejects.toMatchObject({ code: 'AI_PROVIDER_REJECTED' });
+
+    const [log] = providerFailureLogs();
+    expect(log).toMatchObject({ status: 400, providerErrorCode: 'tool_use_failed' });
+    expect(log).not.toHaveProperty('providerErrorMessage');
+    expect(log).not.toHaveProperty('providerFailedGeneration');
+    expect(log).not.toHaveProperty('providerRequestId');
+    expect(capturedLogs.join('\n')).not.toMatch(/Zyqorbrand|ZQX-9981K|E47|leak\.example|page text/);
   });
 
   it('does not expose provider errors or API keys', async () => {
@@ -175,7 +288,9 @@ describe('createChatCompletion', () => {
 
     createMock.mockRejectedValueOnce(new FakeBadRequestError(longMessage));
 
-    await expect(createChatCompletion(params as never)).rejects.toMatchObject({
+    await expect(
+      createChatCompletion(params as never, undefined, { omitProviderText: false }),
+    ).rejects.toMatchObject({
       statusCode: 502,
       code: 'AI_PROVIDER_REJECTED',
       message: 'AI provider rejected the request',
@@ -223,6 +338,7 @@ describe('createChatCompletion', () => {
       createChatCompletion(
         { ...params, tool_choice: toolChoice } as never,
         { round: 1, toolChoice },
+        { omitProviderText: false },
       ),
     ).rejects.toMatchObject({ statusCode: 502, code: 'AI_PROVIDER_REJECTED' });
 
@@ -253,6 +369,7 @@ describe('createChatCompletion', () => {
       createChatCompletion(
         { ...params, tool_choice: 'required' } as never,
         { round: 0, toolChoice: 'required' },
+        { omitProviderText: false },
       ),
     ).rejects.toMatchObject({ statusCode: 502, code: 'AI_PROVIDER_REJECTED' });
 
@@ -350,9 +467,13 @@ describe('createChatCompletion with real groq-sdk errors', () => {
     return APIError.generate(status, body, text, new Headers({ 'x-request-id': 'req_7' }));
   }
 
-  async function rejectionFor(error: Error, toolChoice: unknown = forced): Promise<unknown> {
+  async function rejectionFor(
+    error: Error,
+    toolChoice: unknown = forced,
+    options?: Parameters<typeof createChatCompletion>[2],
+  ): Promise<unknown> {
     createMock.mockRejectedValueOnce(error);
-    return createChatCompletion({ ...params, tool_choice: toolChoice } as never).then(
+    return createChatCompletion({ ...params, tool_choice: toolChoice } as never, undefined, options).then(
       () => undefined,
       (thrown: unknown) => thrown,
     );
@@ -406,7 +527,7 @@ describe('createChatCompletion with real groq-sdk errors', () => {
     env.GROQ_API_KEY = 'gsk_test_secret_abcdefghijklmnop';
     const error = await sdkError(400, body('tool_use_failed', `bad key ${env.GROQ_API_KEY}`));
 
-    await rejectionFor(error);
+    await rejectionFor(error, forced, { omitProviderText: false });
 
     const serialized = JSON.stringify(providerFailureLogs());
     expect(serialized).toContain('[REDACTED]');

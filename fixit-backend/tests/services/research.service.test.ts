@@ -679,7 +679,11 @@ describe('research request bounds', () => {
     await researchApplianceIssue(baseInput);
 
     expect(createChatCompletionMock).toHaveBeenCalledTimes(1);
-    expect(createChatCompletionMock.mock.calls[0]?.[2]).toEqual({ timeoutMs: 8_000, maxRetries: 0 });
+    expect(createChatCompletionMock.mock.calls[0]?.[2]).toEqual({
+      timeoutMs: 8_000,
+      maxRetries: 0,
+      omitProviderText: true,
+    });
   });
 
   it('returns UNAVAILABLE after a timeout instead of retrying', async () => {

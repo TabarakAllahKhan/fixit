@@ -553,6 +553,8 @@ export async function researchApplianceIssue(raw: ResearchQueryInput): Promise<R
       // critical path, so a slow or failing provider is never retried.
       timeoutMs: env.RESEARCH_TIMEOUT_MS,
       maxRetries: 0,
+      // Provider error bodies can quote the query: brand, model, error code and symptoms.
+      omitProviderText: true,
     });
   } catch {
     // groq.service already maps and logs provider failures safely. Research is

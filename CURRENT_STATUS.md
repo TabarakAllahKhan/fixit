@@ -9,61 +9,45 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
 
 ## 1. Now
 
-- **Admin backend and reports dashboard (2026-12-21): deployed (dashboard on Vercel, backend on Render) and working;
-  reports show up in the dashboard, also tested on the user's mobile phone (user-reported 2026-12-21).**
-  Committed and pushed (`2a097fb`, `109afb1`).
-  Backend: `/admin/auth/{login,logout,me}`, `/admin/reports` (list, detail, `PATCH …/status`), `npm run admin:create`;
-  contracts in `CONTEXT.md` §9a. Migration `20261221090000_add_admin` is applied to both Neon DBs; the first admin is on
-  **development only** (do not rerun `admin:create`). `ADMIN_JWT_SECRET` is set locally and on the Render service `fixit`.
-  Dashboard: `admin-dashboard/` (no TypeScript). It differs from the mockup where the API lacks data: Conversation ID
-  column instead of the AI answer; no date filter, "unsafe first" sort, message-ID search or whole conversation.
-  Agent-run checks: backend tsc, ESLint, Vitest (2855 pass), Vite build, mock-API browser run. The deployment was not
-  checked by an agent.
-- **Chat keyboard fix (2026-12-21, committed and pushed `b7130de`):** on Android, scrolling the chat no longer closes
-  the keyboard (`keyboardDismissMode` `none`). tsc and lint passed; not device-tested.
-- **Chat screen rebuilt from `chat-combined.html` (2026-12-18, committed, not device-tested).** Photo of the model
-  sticker in chat (`POST /diagnosis/:id/photos`, sticker reader only, ~360px thumbnail in message metadata, no AI call,
-  idempotent by `requestId`); `POST /complete` now also closes an OPEN chat with no verdict as `UNRESOLVED`; Report /
-  Copy / Mark done row under the newest AI answer only (gone once the chat continues). Report endpoint is built (committed; migration
-  `20261220120000` applied to both Neon DBs 2026-12-20); the client calls `POST /diagnosis/:sessionId/messages/:messageId/report` `{reason: UNSAFE_ADVICE|WRONG_FOR_APPLIANCE|
-  NOT_HELPFUL|OTHER, comment?}` (comment only for OTHER, max 500; 409 `REPORT_ALREADY_EXISTS` = sent); until it exists
-  the UI shows a retry error. New native module `expo-clipboard` (dev build must be rebuilt). Checks run: backend tsc +
-  full Vitest (2793 pass), frontend tsc, lint, Vitest (316 pass). Not run: DB tests, live providers, device/iOS.
-- **Saved-appliance intake rebuilt in the blue theme (2026-12-18, committed, not device-tested):** logic unchanged.
-- **Admin dashboard mockup approved 2026-12-18:** `mockups/home-blue/admin-reports.html` (git-ignored, local only).
-- **Admin sign-in (Phase 1, 2026-12-21, committed):** `admin-dashboard/`, from mockup concept A. Backend CORS needs the
-  dashboard origin (`http://localhost:5173` locally); `Retry-After` is unreadable (60 s used).
-- **Provider-independent AI tool calling: Phase 5 (OpenAI adapter) built 2026-12-22, uncommitted, awaiting review.**
-  Plan: vault `Decisions/Provider-Independent AI Tool Calling Architecture.md`. Phases 0-4 and the schema-check
-  prerequisite are committed (through `047cb22`). `AI_PROVIDER=openai` uses `providers/openai.ts` (Responses API,
-  `openai@7.80.0`, strict tools); Gemini stays the default. `OPENAI_MODEL` has no default (user has not chosen one).
-  Mocked tests only: backend Vitest 2991/2991, `tsc` (both configs), ESLint clean. Not run: DB tests, any live Gemini or
-  OpenAI call. **Do not set `openai` on Render** (Phase 6, privacy/D9 not approved). Review: `include` removed; token
-  ceiling 32768; Render Node 22.24.0 is fine. **Open:** 5 older `npm audit` findings, via the `prisma` CLI, not loaded
-  by the server's Prisma client; not fixed. Tool results are cut at 4000 chars.
-- **Gemini 503 retry (pushed in `66c6805`, 2026-12-18; in Render's live `047cb22`, checked 2026-12-22):** `services/ai/providers/gemini.ts` retries
-  only 500/503/504, at most 2 times under one shared `GEMINI_TIMEOUT_MS` deadline; never 429; **no fallback model**
-  (needs separate approval). Mocked tests only; no live recovery observed. `CONTEXT.md` §14.5.
-- **Blue theme redesign, all screens (2026-12-14 to 12-17): committed and pushed** (through `748e0d8`). Welcome / Log in /
-  Sign up / Forgot Password, Home, Notifications, Profile, Change password, Appliances, Appliance details, Diagnoses (one
-  screen), floating compact tab dock, appliance picture loops, blue intake form with common-issue tiles. Built from the
-  `mockups/home-blue/` HTML mockups (user chat approvals, §11). Details and per-screen caveats: `CONTEXT.md` §14.8.
-  **Still not viewed on iOS**; most screens were checked on web only, and Android device checks are partial (§8).
-- **Sticker auto-capture + scanner Concept B:** verified on the user's Android phone after the second tolerance pass
-  (user-reported 2026-12-17). VisionCamera 5 + ML Kit, one `/ocr/sticker` call, Android `minSdkVersion` 26 (older APKs
-  need a rebuild). Moving capture, photo orientation, heat and dim light were not individually reported; iOS not run.
-- **Sticker OCR:** Groq Vision is primary when `OCR_STICKER_PROVIDER=groq` (Render has it set, user-reported 2026-12-14);
-  Tesseract is the fallback and is frozen (`4c51619`; Render: 3 / 9 correct, 0 wrong, avg 13.17 s). The code default is
-  still `tesseract`. 2026-12-17 backend fixes (Vision provider status log, `MODÈLE` label, spaced suffix, Groq nested
-  error code) have no live Groq check. **Open:** the cause of the LG photo's Groq 400/422 is unknown until a rescan.
+- **Parts search timeout, diagnostics and Groq log privacy (2026-12-22): built and reviewed by the agent, uncommitted,
+  awaiting the user's review; not deployed, no live Groq call.** Timeouts are recognised, a parts lookup is one 10 s
+  attempt, `parts.search` logs show where results were lost, and Groq failure logs omit provider text by default
+  (`CONTEXT.md` §12–13). `PARTS_LISTING_DOMAINS` (`electrocare.pk`, `babastrader.com`, `pakref.com`) is deferred until
+  the new production logs are reviewed.
+- **Admin backend and reports dashboard: deployed (dashboard on Vercel, backend on Render) and working, including on the
+  user's phone (user-reported 2026-12-21).** Backend: `/admin/auth/{login,logout,me}`, `/admin/reports` (list, detail,
+  `PATCH …/status`), `npm run admin:create`; contracts in `CONTEXT.md` §9a. The first admin is on **development only**
+  (do not rerun `admin:create`). `ADMIN_JWT_SECRET` is set locally and on Render. Dashboard: `admin-dashboard/` (no
+  TypeScript); backend CORS needs its origin (`http://localhost:5173` locally); `Retry-After` is unreadable (60 s used).
+  Where the API lacks data it differs from the mockup: Conversation ID column instead of the AI answer; no date filter,
+  "unsafe first" sort, message-ID search or whole conversation.
+- **Chat (committed, not device-tested):** rebuilt from `chat-combined.html`, with model-sticker photos in chat
+  (`POST /diagnosis/:id/photos`, no AI call), `POST /complete` closing a no-verdict chat as `UNRESOLVED`, and Report /
+  Copy / Mark done under the newest AI answer. On Android, scrolling no longer closes the keyboard. `expo-clipboard` is
+  native, so the dev build must be rebuilt.
+- **AI Phase 5 (OpenAI adapter): committed.** Gemini stays the default; `OPENAI_MODEL` is unchosen; mocked tests only.
+  **Do not set `openai` on Render** (Phase 6, privacy/D9 not approved). 5 older `npm audit` findings (via the `prisma`
+  CLI) are open. Plan: vault `Decisions/Provider-Independent AI Tool Calling Architecture.md`.
+- **Gemini 503 retry (pushed):** only 500/503/504, at most 2 retries under one shared `GEMINI_TIMEOUT_MS` deadline;
+  never 429; **no fallback model** (needs separate approval). Mocked tests only; no live recovery observed.
+  `CONTEXT.md` §14.5.
+- **Blue theme redesign, all screens: committed and pushed**, built from the `mockups/home-blue/` HTML mockups (§11),
+  including the saved-appliance intake. Details and per-screen caveats: `CONTEXT.md` §14.8. **Not viewed on iOS**; most
+  screens were checked on web only, and Android device checks are partial (§8).
+- **Sticker auto-capture + scanner Concept B:** verified on the user's Android phone (user-reported 2026-12-17).
+  VisionCamera 5 + ML Kit, one `/ocr/sticker` call, Android `minSdkVersion` 26 (older APKs need a rebuild). Moving
+  capture, photo orientation, heat and dim light were not individually reported; iOS not run.
+- **Sticker OCR:** Groq Vision is primary when `OCR_STICKER_PROVIDER=groq` (set on Render, user-reported 2026-12-14);
+  Tesseract is the frozen fallback (Render: 3 / 9 correct, 0 wrong, avg 13.17 s) and the code default. The 2026-12-17
+  backend fixes have no live Groq check. **Open:** the cause of the LG photo's Groq 400/422 is unknown until a rescan.
 - **Render QA:** the service is live; QA testing with a preview APK is pending (§3). Render's real proxy hop count is
   **unverified**, so `TRUST_PROXY_HOPS` stays at the default `0`.
 
 ## 2. Git state
 
-- Branch `feat/backend-setup`; `HEAD` is `047cb22` (checked 2026-12-22). Render auto-deploys pushes to this branch;
-  push only when the user asks.
-- Uncommitted (2026-12-22): Phase 5 (backend provider, config, diagnostics, tests, `package*.json`, `.env.example`, `CONTEXT.md`) and this file.
+- Branch `feat/backend-setup`; `HEAD` is `dcc8ee9`, level with `origin` (checked 2026-12-22). Push only when the user
+  asks (Render auto-deploys it). Uncommitted: the parts and log-privacy change (backend source, docs, tests including
+  the new `tests/services/groq-privacy.test.ts`) and this file.
 - `core.autocrlf=true` with no `.gitattributes`: see `CONTEXT.md` §14.6 before relying on a fresh checkout.
 - `fixit-backend/flow-docs/` is local only (git-ignored); after backend changes run
   `node flow-docs/shared/build-source.cjs` from `fixit-backend/`. Obsidian vault `D:\fixit-vault` mirrors this file in
@@ -75,41 +59,44 @@ Full checklist and Render / EAS settings: `CONTEXT.md` §14.8 ("Release readines
 - **Render** service `fixit` (`https://fixit-kmmj.onrender.com`), Free plan, Singapore, auto-deploys the branch. No
   health-check path is configured. Database state was not inspected.
 - **Database (decided):** QA uses the existing Neon `fixit-development-preserved`. Before QA traffic: verify migration
-  status **read-only** (last recorded 2026-12-21: 10 applied, 0 pending) and take a **Neon snapshot**.
+  status **read-only** and take a **Neon snapshot**.
 - **EAS:** `eas.json` has no API URL, so the `preview` environment must set `EXPO_PUBLIC_API_URL` to the Render **HTTPS**
   URL. The Android package is still the placeholder `com.anonymous.fixit`: decide before distributing a QA build.
 - **Before production (needs approval):** verified `TRUST_PROXY_HOPS`, email deliverability, Groq data-retention terms.
 
 ## 4. Forgot Password
 
-Done: backend (`6bd199d`, `7654bc6`) and app (route `(auth)/forgot-password`, blue redesign 2026-12-15). Contract, rules
-and the auth concurrency review: `CONTEXT.md` §5.1. User-tested 2026-12-08 on a physical Android phone (console mail
-mode) and with real Brevo delivery; iOS not tested. Resend limit is 3 code requests per email per hour (kept by the
-user); the 429 message on Resend (board `Forgot — 02k`) is not yet seen on a device.
+Done: backend and app (route `(auth)/forgot-password`). Contract, rules and the auth concurrency review: `CONTEXT.md`
+§5.1. User-tested 2026-12-08 on a physical Android phone (console mail mode) and with real Brevo delivery; iOS not
+tested. Resend limit is 3 code requests per email per hour (kept by the user); the 429 message on Resend (board
+`Forgot — 02k`) is not yet seen on a device.
 
 ## 5. Verification
 
 | Check (latest run) | Result |
 | --- | --- |
+| Parts and log privacy (2026-12-22): backend `typecheck`, `typecheck:test`, root ESLint on changed `.ts` files, Vitest | clean; clean; 0 errors (warnings only); 75 files, 3,028/3,028 with `--testTimeout=30000` |
 | Admin API (2026-12-21, agent-run, DB-free): backend `tsc --noEmit` (+ test tsconfig), full `npm test`, ESLint on admin files | clean; 67 files, 2,855/2,855; 0 errors |
-| Sticker auto-capture after the second tolerance pass, on the user's Android phone (user-reported 2026-12-17); agent-run frontend `npm test`, `tsc --noEmit`, `npx expo lint` | working fine; 296/296, passed, passed |
-| Groq Vision sticker OCR on a physical device against Render `70df4d1` (user-reported 2026-12-14) | tested by the user; individual results not recorded |
+| Chat rebuild (2026-12-18): frontend `tsc`, lint, Vitest | clean; clean; 316 pass |
+| Sticker auto-capture on the user's Android phone (user-reported 2026-12-17) | working fine |
+| Groq Vision sticker OCR on a physical device against Render (user-reported 2026-12-14) | tested by the user; individual results not recorded |
 
-- Older runs: `CONTEXT.md` §14.8 and §14.1. `sticker-engine.test.ts` and `sticker-scan.service.test.ts` (timeouts) fail intermittently in full parallel runs; they pass alone.
+- Older runs: `CONTEXT.md` §14.8 and §14.1. At the default 5 s timeout, full parallel runs have intermittent timeouts in
+  sticker and admin tests; they pass alone.
 - No database tests ran against development. **No database test covers** session deletion, the `GET /diagnosis`
   `applianceId` filter or `sort=updated`, or `updatedAt` stamping on turn updates.
-- **Not run:** any live Gemini or Groq call this session, iOS, TalkBack, QA testing of the preview APK.
+- **Not run for the current change:** database tests, any live provider call. Also not run: iOS, TalkBack, QA testing of
+  the preview APK.
 
 ## 6. Databases
 
-| Database | Migrations (last recorded) | Notes |
+| Database | Migrations (last recorded 2026-12-21) | Notes |
 | --- | --- | --- |
-| `fixit-test` | 10 applied, 0 pending (2026-12-21) | isolated DB-test target (guard allowlist); no admin account |
-| `fixit-development-preserved` | 10 applied, 0 pending (2026-12-21) | development; designated for **Render QA** and eventual production; holds the first admin |
+| `fixit-test` | 10 applied, 0 pending | isolated DB-test target (guard allowlist); no admin account |
+| `fixit-development-preserved` | 10 applied, 0 pending | development; designated for **Render QA** and eventual production; holds the first admin |
 
-- `ai_response_report` applied to both 2026-12-20 and `add_admin` on 2026-12-21 (CONTEXT.md §8); nothing is unapplied.
-  `20261208070401_add_password_reset_code` was applied to both on 2026-12-08. The development apply was verified (new
-  table; existing structure and row counts unchanged), but **no pre-migration Neon snapshot was taken**. No drift check/seed.
+- The development apply of `add_password_reset_code` (2026-12-08) was verified, but **no pre-migration Neon snapshot was
+  taken**. No drift check or seed.
 - No migrations, seeds, `test:db` or destructive SQL on development without approval (explain, inspect, back up, ask).
 
 ## 7. What exists
@@ -133,32 +120,28 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
   Home / appliance / history labels.
 - Session deletion: every `⋮` entry point, menu position (Android edge-to-edge, near the dock), cancel / Back, offline
   retry, chat delete (also while replying), toast.
-- Chat layout and voice dictation; empty state (needs an account with no saved appliances); Profile photo picker and
-  account switching.
+- Chat layout, photo, report / copy and keyboard behaviour; voice dictation; empty state (needs an account with no saved
+  appliances); Profile photo picker and account switching; the new app icons and splash (native rebuild).
 
 ## 9. Open issues and decisions
 
-- **AI response reports:** open decisions are whether a report keeps copies of the two messages when the user deletes
-  the chat (they cascade today) and recording who changed a status. The dashboard is hosted on Vercel.
+- **AI response reports:** undecided whether a report keeps copies of the two messages when the user deletes the chat
+  (they cascade today), and whether to record who changed a status.
 - **Add appliance:** with `+ Add` removed there is no clear way to add one from Saved Appliances. Decision needed.
 - **Session deletion** (review: "Approved with concerns"): delete-versus-appliance-delete deadlock risk and related
   items, unfixed and unproven (`CONTEXT.md` §14.2). Do not fix without approval.
 - **Safety gate** may be over-cautious (kettle cut-out, fridge frost escalated).
-- **Auto-completion** wording limits, **parts search** limits and intermittent **Gemini 503s** (`CONTEXT.md` §14.3–14.5;
-  bounded retry added 2026-12-18, effect unobserved live; a fallback model needs separate approval).
+- **Auto-completion** wording limits, **parts search** limits and intermittent **Gemini 503s** (`CONTEXT.md` §14.3–14.5).
 - **Chat:** no research citations or NEEDS_PART / TECHNICIAN_REQUIRED "complete" action; Back returns to the previous
   stack screen.
 - **Appliances tab:** grid says "Fixed" where details says "Completed"; the list picture ignores the backend's
   `applianceKind`; the empty state keeps the old green style.
 - **FormMessage contrast:** `error` text on `error-soft` is below AA outside the chat (which uses `ChatErrorNotice` with
   `error-strong`).
-- **Branding (2026-12-21, committed, not device-tested):** app, adaptive, splash, favicon and iOS icons now come from
-  the blue crossed-tools icon (`assets/brand/fixit-tools-icon-source.png`); splash `#0B5CF0`; no themed (monochrome)
-  icon. The Saved Appliances empty state now shows it too (floating, no blink), so `AuthLogoAnimation` has no
-  caller left. Still green / visor: `assets/brand/*.svg`, the `brand` tokens used by unredesigned screens, and
-  `CLAUDE.md` §4. Needs a native rebuild.
-- **Groq timeouts:** the SDK's abort is likely not recognised (inferred from source; research and parts affected,
-  `CONTEXT.md` §13). Not changed. Also open: `providerFailedGeneration` is not filled from real errors.
+- **Branding:** the blue crossed-tools icon (`assets/brand/fixit-tools-icon-source.png`) is the app, adaptive, splash,
+  favicon and iOS icon and the Saved Appliances empty state; no themed (monochrome) icon. `AuthLogoAnimation` has no
+  caller left. `assets/brand/*.svg` and the `brand` tokens on unredesigned screens are still the green visor style.
+- **Groq logs:** `providerFailedGeneration` is not filled from real errors (and is omitted by default).
 - **OCR limitations** are accepted and listed in `CONTEXT.md` §7.2. iOS HEIC and long conversations are untested.
 - **Design follow-ups:** Home Rev 3 boards show the old dock; no chat-avatar board; the mic listening pulse and the
   Forgot Password tile loops / caret blink are not listed among the approved loops in `CLAUDE.md` §4.
@@ -168,16 +151,16 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 
 ## 10. Next action
 
-1. **AI Phase 5:** user review and acceptance, then commit on request (a push deploys). Also watch Gemini 503 recovery.
+1. **Parts and log privacy:** user review, then commit on request (a push deploys); then read the new `parts.search`
+   logs and decide on listing-only domains. Also watch Gemini 503 recovery.
 2. **QA test on the preview APK** on QA's own phone against Render. Check that the APK was built with
    `EXPO_PUBLIC_API_URL` = the Render HTTPS URL; read the `[ocr-sticker:provider]` lines in the Render log. Render OCR
    baselines are in the vault, `OCR/Render Baselines/` (two `ocrtest` accounts there still need cleanup).
-3. Still open from Render QA preparation (§3), each step with approval: read-only migration check of
-   `fixit-development-preserved`, Neon snapshot before QA traffic, verify the proxy hop count.
+3. Render QA preparation (§3), each step with approval: read-only migration check of `fixit-development-preserved`, Neon
+   snapshot before QA traffic, verify the proxy hop count.
 4. Package ID decision (`com.anonymous.fixit`) before wider distribution of the APK.
 5. Device-test the items in §8; add database tests for the gaps in §5 (running them needs approval).
 6. Pending design: the add-appliance decision and Appliances list follow-ups.
-7. AI response reports: deployed and working (user-reported 2026-12-21); no action pending.
 
 ## 11. Approval records
 
@@ -196,4 +179,5 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 | `admin-login.html` mockup, concept A "Split brand panel": web admin sign-in with its Lottie and Remotion; success redirects to the dashboard (user replied `approved A`; HTML mockup, no Penpot board) | 2026-12-21 |
 | `intake-saved.html` mockup: saved-appliance "New diagnosis" form in the blue theme (user replied `approved`; HTML mockup, no Penpot board; built 2026-12-18, not device-tested) | 2026-12-18 |
 | Saved Appliances empty state: blue app icon replaces the visor logo (user chat request; no board) | 2026-12-21 |
+
 Database test, commit and live provider approvals do not carry over to a new session.

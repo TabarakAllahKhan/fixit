@@ -27,6 +27,7 @@ import {
   isValidPartsUrl,
   searchReplacementParts,
 } from '../../src/services/parts.service.js';
+import { logPartsSearch } from '../../src/utils/aiDiagnostics.js';
 
 const originalPartsProvider = env.PARTS_PROVIDER;
 const originalAllowedDomains = env.PARTS_ALLOWED_DOMAINS;
@@ -217,7 +218,7 @@ describe('searchReplacementParts', () => {
       }),
       undefined,
       // Parts lookup uses its own bounded, configurable timeout.
-      { timeoutMs: env.PARTS_TIMEOUT_MS },
+      { timeoutMs: env.PARTS_TIMEOUT_MS, maxRetries: 0, omitProviderText: true },
     );
     expect(result.modelNumberUsed).toBe('WT-H7550');
     expect(result.candidates).toHaveLength(2);
@@ -523,8 +524,21 @@ describe('searchReplacementParts diagnostics', () => {
       allowlistSurvivors: 2,
       relevanceSurvivors: 1,
       capped: false,
-      allowlistRejected: { count: 3, hosts: ['gree.example', 'shop.example', 'lg.com'], unparsed: 0 },
-      relevanceRejected: { count: 1, hosts: ['lg.com'], unparsed: 0 },
+      elapsedMs: expect.any(Number),
+      timeoutMs: env.PARTS_TIMEOUT_MS,
+      timedOut: false,
+      toolsExecuted: 1,
+      parseFailures: 0,
+      allowlistRejected: {
+        count: 3,
+        hosts: [
+          { host: 'gree.example', count: 1 },
+          { host: 'shop.example', count: 1 },
+          { host: 'lg.com', count: 1 },
+        ],
+        unparsed: 0,
+      },
+      relevanceRejected: { count: 1, hosts: [{ host: 'lg.com', count: 1 }], unparsed: 0 },
     });
 
     const line = JSON.stringify(info.mock.calls);
@@ -557,6 +571,67 @@ describe('searchReplacementParts diagnostics', () => {
       allowlistSurvivors: 0,
       relevanceSurvivors: 0,
       allowlistRejected: { count: 0, hosts: [] },
+    });
+    info.mockRestore();
+  });
+
+  it('tells apart no tool call, an empty search and unparseable results', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    env.PARTS_PROVIDER = 'groq_browser';
+    const reply = (tools?: unknown[]) => ({ choices: [{ message: { executed_tools: tools } }] });
+    createChatCompletionMock
+      .mockResolvedValueOnce(reply())
+      .mockResolvedValueOnce(reply([{ type: 'browser_search', search_results: { results: [] } }]))
+      .mockResolvedValueOnce(
+        reply([{ type: 'browser_search', search_results: { results: [{ title: 'No URL' }, null] } }]),
+      );
+
+    for (let i = 0; i < 3; i += 1) await searchReplacementParts(query);
+
+    expect(loggedLines(info)).toMatchObject([
+      { toolsExecuted: 0, rawResults: 0, parseFailures: 0 },
+      { toolsExecuted: 1, rawResults: 0, parseFailures: 0 },
+      { toolsExecuted: 1, rawResults: 0, parseFailures: 2 },
+    ]);
+    info.mockRestore();
+  });
+
+  it('logs at most 50 rejected hosts, each with its result count, most frequent first', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    // The extractor reads at most 50 results, so this exercises the logger itself.
+    const urls = Array.from({ length: 60 }, (_, i) => `https://h${i}.example/x`);
+    logPartsSearch({
+      elapsedMs: 1,
+      timeoutMs: 2,
+      timedOut: false,
+      toolsExecuted: 1,
+      parseFailures: 0,
+      rawResults: 62,
+      allowlistSurvivors: 0,
+      relevanceSurvivors: 0,
+      capped: false,
+      allowlistRejectedUrls: [...urls, 'https://h59.example/y', 'https://h59.example/z'],
+      relevanceRejectedHosts: [],
+    });
+
+    const rejected = loggedLines(info)[0]?.allowlistRejected as { count: number; hosts: unknown[] };
+    expect(rejected.count).toBe(62);
+    expect(rejected.hosts).toHaveLength(50);
+    expect(rejected.hosts[0]).toEqual({ host: 'h59.example', count: 3 });
+    info.mockRestore();
+  });
+
+  it('makes a single attempt bounded by PARTS_TIMEOUT_MS', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    env.PARTS_PROVIDER = 'groq_browser';
+    createChatCompletionMock.mockResolvedValue({ choices: [] });
+
+    await searchReplacementParts(query);
+
+    expect(createChatCompletionMock.mock.calls[0]?.[2]).toEqual({
+      timeoutMs: env.PARTS_TIMEOUT_MS,
+      maxRetries: 0,
+      omitProviderText: true,
     });
     info.mockRestore();
   });

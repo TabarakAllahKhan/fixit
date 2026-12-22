@@ -640,7 +640,7 @@ complete returnable sequence (LG `FE`, `TOP_LOAD`). Not promoted to production.
 | Gemini | `GOOGLE_API_KEY` (required in production when `AI_PROVIDER=gemini`), `GEMINI_MODEL` (locked), `GEMINI_TIMEOUT_MS` 30000, `GEMINI_MAX_OUTPUT_TOKENS` 3000, `GEMINI_THINKING_LEVEL` minimal |
 | OpenAI | Read only when `AI_PROVIDER=openai`: `OPENAI_API_KEY` (required in production), `OPENAI_MODEL` (required, no default), `OPENAI_TIMEOUT_MS` 30000, `OPENAI_MAX_OUTPUT_TOKENS` 3000 (256–32768; includes reasoning tokens) |
 | Diagnosis | `FIX_CONFIRMATION_TTL_SECONDS` 600, `ALLOW_UNREVIEWED_KNOWLEDGE` false (startup failure in production) |
-| Optional Groq | `GROQ_API_KEY` (required in production only when a Groq research or parts provider is enabled; Vision OCR without it falls back to Tesseract), `GROQ_MODEL` `openai/gpt-oss-20b`, `GROQ_TIMEOUT_MS`, `GROQ_MAX_RETRIES` (other `GROQ_*` bounds are legacy, validated but unused) |
+| Optional Groq | `GROQ_API_KEY` (required in production only when a Groq research or parts provider is enabled; Vision OCR without it falls back to Tesseract), `GROQ_MODEL` `openai/gpt-oss-20b`, `GROQ_TIMEOUT_MS` and `GROQ_MAX_RETRIES` (no current effect: parts, research and Vision set their own timeout and do not retry; other `GROQ_*` bounds are legacy, validated but unused) |
 | Research / parts | `RESEARCH_PROVIDER` (off by default) + `RESEARCH_*` allowlists/bounds; `PARTS_PROVIDER` none \| groq_browser, `PARTS_ALLOWED_DOMAINS`, `PARTS_MAX_RESULTS`, `PARTS_TIMEOUT_MS` |
 | OCR | `OCR_STICKER_ENABLED` true, `OCR_STICKER_PROVIDER` tesseract \| groq (default tesseract), `OCR_VISION_MODEL` `qwen/qwen3.8-27b` (only value), `OCR_VISION_TIMEOUT_MS` 8000, `OCR_VISION_DAILY_LIMIT` 200; `groq` uses `GROQ_API_KEY` |
 
@@ -769,6 +769,15 @@ Mobile clients must reach the API at `http://<LAN-IP>:3000` (`EXPO_PUBLIC_API_UR
   Gemini to serve a parts request without more troubleshooting, ask for a missing model, keep the verdict
   separate, never search restricted parts, claim a search only from this turn's tool result, and not repeat
   the call. This is guidance only; the deterministic rules here remain the enforcement.
+- Parts lookup bounds and logs (2026-12-22): one Groq attempt of `PARTS_TIMEOUT_MS`; `GROQ_MAX_RETRIES` does not
+  apply, so a transient 5xx is not retried (SDK retries would also retry 429 and sleep past the deadline). Our timer
+  raises `GroqTimeoutError` (504 `AI_TIMEOUT`), decided by the aborted signal, never by the error name, and no timeout
+  is retried. `parts.search` logs `elapsedMs`, `timeoutMs`, `timedOut`, `toolsExecuted`, `parseFailures`, the raw and
+  survivor counts, and up to 50 rejected hosts per stage with counts (allowlist: per raw result; relevance: per
+  distinct page). `groq.provider_failure` carries the three timing fields. A failed lookup logs no `parts.search`.
+  By default it omits the provider's free text (`omitProviderText`): no message or failed generation, type and code only
+  when they are fixed identifiers, request id only from the response headers. The SDK's own timer is set 1 s behind
+  ours, so a limit above its 60 s default is still reported as our timeout.
 - Listing rules (`parts.service.ts`): one listing per URL, keeping the richer page text. `VERIFIED` needs the
   exact model, the part and compatibility wording in the same line or sentence; questions and "check / if /
   make sure" wording do not count. A listing that never names the part carries
@@ -818,9 +827,9 @@ Mobile clients must reach the API at `http://<LAN-IP>:3000` (`EXPO_PUBLIC_API_UR
 8. Groq Vision sticker OCR (§7.2): automated tests use mocked responses. The user tested it on a physical device
    against the Render deploy of `70df4d1` (user-reported 2026-12-14; results not recorded). QA testing on a preview
    APK is pending; accuracy on real phone photos is unmeasured; data-retention and Preview-model terms unconfirmed.
-9. Groq timeouts (inferred from `groq-sdk` source, not proven at runtime): its error classes set no `error.name`, so
-   `isAbort()` in `groq.service.ts` likely misses the SDK's abort. A timeout would then report `AI_INVALID_RESPONSE`
-   instead of `AI_TIMEOUT` and not be retried. Affects research and parts; Vision OCR also checks elapsed time.
+9. Groq timeout recognition and the parts and research error-log leaks were fixed on 2026-12-22 (§12; mocked tests with
+   the real SDK error classes, not observed live). Provider text is omitted by default; only an explicit
+   `omitProviderText: false` logs it (no caller does). Sticker Vision logs only status and code (`logFailures: false`).
 10. **AI response reports (not built; design approved 2026-12-18).** The chat's Report action (`chat-combined.html`)
    and the web admin dashboard (`mockups/home-blue/admin-reports.html`, vault `Approved Design File Names.md` §13)
    have no backend. Checked against `schema.prisma` on 2026-12-18:
@@ -896,8 +905,8 @@ Dated records. Current state is in the root `CURRENT_STATUS.md`.
 - Untested: most cue and exclusion words, page-wide negation, longer-over-shorter duplicate text, plural names.
 - English wording rules: a fit statement split across lines, or a plural part name, is under-claimed; other
   "found it" phrasings may pass; a "does not fit" anywhere on a page still gives `UNKNOWN`.
-- Groq did not apply `include_domains` and returned no search-result text. Default retry allows two Groq calls per
-  lookup.
+- Groq did not apply `include_domains` and returned no search-result text. (The second Groq call per lookup noted here
+  was removed on 2026-12-22, §12.)
 - In one live check (L1) an explicit request still got "a few safe checks are needed" with a troubleshooting
   question and no technician note.
 - "How do I replace it?" after an unflagged restricted request reaches Gemini. A forced call with no known part makes
@@ -997,8 +1006,8 @@ Detail trimmed out of `CURRENT_STATUS.md` so it stays under 200 lines. Entries a
 - **Groq SDK nested error code: fixed, uncommitted, not deployed (2026-12-17, backend only).** The general Groq failure
   log (parts, research) now reads the provider's type and code, and the Groq missed-tool check reads its code and message.
   No current caller reaches that check (diagnosis runs on Gemini, which is unaffected). `npm test` 2,782/2,782, both
-  typechecks; no live Groq call. **Open:** `providerFailedGeneration` is still not filled from real errors, and
-  `providerErrorMessage` still holds the response body text (secrets redacted, cut at 300).
+  typechecks; no live Groq call. **Open:** `providerFailedGeneration` is still not filled from real errors.
+  (`providerErrorMessage` is omitted by default since 2026-12-22, §13 item 9.)
 - **True sticker auto-capture + scanner Concept B: verified on device (user-reported 2026-12-17), uncommitted (2026-12-17, user request; plan in the vault,
   `OCR/REAL TIME CAPTURE.md`).** VisionCamera 5 + on-device ML Kit: live guidance, one photo once the text is framed and
   steady, one `/ocr/sticker` call, same intake form. Start Scan / countdown removed; shutter, gallery, manual entry kept.

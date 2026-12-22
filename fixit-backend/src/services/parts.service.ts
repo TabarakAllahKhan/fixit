@@ -7,7 +7,7 @@ import {
   type PartsDto,
 } from '../validators/ai.validator.js';
 import { logPartsSearch } from '../utils/aiDiagnostics.js';
-import { extractBrowserResults } from '../utils/groqBrowserResponse.js';
+import { inspectBrowserResults } from '../utils/groqBrowserResponse.js';
 import { containsExactToken } from '../utils/textMatching.js';
 import {
   canonicalUrlKey,
@@ -138,6 +138,8 @@ export async function searchReplacementParts(query: PartsQuery): Promise<PartsDt
   }
 
   const domains = domainList();
+  const timeoutMs = env.PARTS_TIMEOUT_MS;
+  const startedAt = performance.now();
   const completion = await createChatCompletion({
     model: env.GROQ_MODEL,
     messages: [
@@ -154,7 +156,15 @@ export async function searchReplacementParts(query: PartsQuery): Promise<PartsDt
     max_completion_tokens: 900,
     reasoning_effort: 'low',
     search_settings: { include_domains: domains },
-  }, undefined, { timeoutMs: env.PARTS_TIMEOUT_MS });
+  }, undefined, {
+    // One attempt, so the lookup cannot outlast its timeout. This gives up the
+    // retry of a transient 5xx.
+    timeoutMs,
+    maxRetries: 0,
+    // Provider error bodies can quote the query: brand, model and part.
+    omitProviderText: true,
+  });
+  const elapsedMs = Math.round(performance.now() - startedAt);
 
   // One entry per URL. A page often arrives as a search result with no text and
   // again as an opened page with it, so the richer text is kept. The search
@@ -163,7 +173,7 @@ export async function searchReplacementParts(query: PartsQuery): Promise<PartsDt
     string,
     { url: string; hostname: string; title: string; fromSearch: boolean; content: string }
   >();
-  const rawResults = extractBrowserResults(completion);
+  const { results: rawResults, toolsExecuted, parseFailures } = inspectBrowserResults(completion);
   const allowlistRejectedUrls: string[] = [];
   for (const raw of rawResults) {
     // The URL hint is best-effort; backend allowlist validation is authoritative.
@@ -230,6 +240,12 @@ export async function searchReplacementParts(query: PartsQuery): Promise<PartsDt
   }
 
   logPartsSearch({
+    elapsedMs,
+    timeoutMs,
+    // A search that timed out throws above and is logged by groq.service.
+    timedOut: false,
+    toolsExecuted,
+    parseFailures,
     rawResults: rawResults.length,
     allowlistSurvivors: pages.size,
     relevanceSurvivors: candidates.length,

@@ -21,13 +21,16 @@ Read `CURRENT_STATUS.md` at the start of every session. Do not trust it blindly:
 
 - **Frontend** (repo root): Expo SDK 58, React Native 0.88, React 19.3, Expo Router (`src/app/`,
   groups `(auth)` and `(app)` guarded by `Stack.Protected` in `src/app/_layout.tsx`), TypeScript,
-  NativeWind 4 (Tailwind 3), Reanimated 4, `react-native-svg`, Manrope fonts. API client and auth
+  NativeWind 4 (Tailwind 3), Reanimated 4, `react-native-svg`, `lottie-react-native`
+  (`components/profile/LottieIcon.tsx`), VisionCamera 5 for sticker capture, Manrope fonts. API client and auth
   live in `src/lib/` and `src/context/AuthContext.tsx` (tokens in `expo-secure-store`). Form state
   lives in hooks (`src/hooks/`). The import alias is `@/` → `src/`. Use npm (`package-lock.json`).
 - **Backend** (`fixit-backend/`): Express 5 + Zod 4 + Prisma 7 / PostgreSQL (Neon), Gemini diagnosis,
   optional Groq research and parts lookup (off by default), and local Tesseract OCR (sticker OCR uses
   Groq Vision first when `OCR_STICKER_PROVIDER=groq`, with Tesseract as the fallback; the default is
-  `tesseract`). The layering is route → controller → service → Prisma. See `fixit-backend/CONTEXT.md`.
+  `tesseract`). An OpenAI adapter exists (`AI_PROVIDER=openai`) but is not approved for Render. The layering is
+  route → controller → service → Prisma. See `fixit-backend/CONTEXT.md`.
+- **Admin dashboard** (`admin-dashboard/`): web app (Vite, no TypeScript) for admin sign-in and AI response reports.
 - **Commands:** frontend in `AGENTS.md` (`npx expo lint`, `npx tsc --noEmit`, plus `npm test` for
   Vitest); backend in `fixit-backend/CONTEXT.md` §10. Run the relevant checks before you call a task
   done, and report the real results.
@@ -43,8 +46,7 @@ For every UI/UX task (planning, designing, reviewing or implementing screens and
 - `ui-ux-pro-max:ui-styling`: Tailwind / NativeWind styling patterns.
 - For brand and logo work, also `ui-ux-pro-max:brand` and `ui-ux-pro-max:design` (section 4).
 
-Do **NOT** read or follow `.opencode/skills/ui-ux-design/SKILL.md` or
-`anthropic-skills:fixit-mobile-ui-ux`. Both are retired.
+Do **NOT** read or follow the `fixit-mobile-ui-ux` skill (under any plugin prefix). It is retired.
 
 ## 2. Design-first approval gate
 
@@ -92,12 +94,13 @@ Known NativeWind pitfalls in this repo:
 The logo is done: approved V2 "Visor head with integrated wordmark", designed on the Penpot
 **Brand Assets** board. The current revision and its commit state are in `CURRENT_STATUS.md`.
 
-- Source SVGs: `assets/brand/` (`fixit-app-icon`, `fixit-mark`, `fixit-mark-on-dark` and
-  `fixit-micro-mark`, used at ≤ 36dp). The native icon, splash and favicon PNGs in `assets/images/`
-  are generated from these SVGs.
-- Component: `src/components/auth/AuthLogoAnimation.tsx` (`react-native-svg` + Reanimated). It
-  replaced the Lottie logo, and `lottie-react-native` is uninstalled. Keep its props
-  (`size`, `speed`, `thinking`, and the deprecated `loop`, `variant` and `tone`) and its call sites working.
+- App, adaptive, splash, favicon and iOS icons (`assets/images/`) now come from the blue
+  crossed-tools icon, `assets/brand/fixit-tools-icon-source.png` (2026-12-21).
+- The visor source SVGs remain in `assets/brand/` (`fixit-app-icon`, `fixit-mark`,
+  `fixit-mark-on-dark` and `fixit-micro-mark`, used at ≤ 36dp).
+- Component: `src/components/auth/AuthLogoAnimation.tsx` (`react-native-svg` + Reanimated). It has
+  no caller at present. If you use or change it, keep its props (`size`, `speed`, `thinking`, and
+  the deprecated `loop`, `variant` and `tone`).
 - Any logo change goes through the Penpot Brand Assets board and needs `approved` before any
   code. Keep animatable parts as separately named layers (`mark/…`, `wordmark/…`).
 - Motion rules (logo and all UI motion):
@@ -176,8 +179,8 @@ error handling and navigation. When you apply an approved design to an existing 
 
 - **Never stage, commit, push, amend, reset, revert, stash or discard without explicit user
   approval.** Stage explicit paths only (never `git add .` / `-A`). Push only when asked.
-- Preserve unrelated local changes: `.claude/settings.json` has local changes that are deliberately
-  not committed. Never stage, overwrite or revert it.
+- Preserve unrelated local changes: `.claude/settings.json` may hold local changes that are
+  deliberately not committed. Never stage, overwrite or revert it.
 - The placeholder Android `package` (`com.anonymous.fixit`) and web `bundler` in `app.json`, and the
   `flow-docs/` line in `fixit-backend/.gitignore`, are committed. Do not change them without approval
   (the package ID must be decided before a QA build is distributed).
