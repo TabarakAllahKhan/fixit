@@ -34,11 +34,11 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
 - **Admin sign-in (Phase 1, 2026-12-21, committed):** `admin-dashboard/`, from mockup concept A. Backend CORS needs the
   dashboard origin (`http://localhost:5173` locally); `Retry-After` is unreadable (60 s used).
 - **Provider-independent AI tool calling: Phase 4 (config, docs) completed 2026-12-22 (D6 accepted).** Plan: vault
-  `Decisions/Provider-Independent AI Tool Calling Architecture.md`. Phases 0-2 committed (`96b7ab8`, `55a40e0`); Phase 3
-  and 4 completed, both uncommitted. New: `AI_PROVIDER` (only `gemini`), `AI_*` flow limits falling back to `GEMINI_*` (no
+  `Decisions/Provider-Independent AI Tool Calling Architecture.md`. Phases 0-4 committed (`96b7ab8`, `55a40e0`, `a867a3f`). New: `AI_PROVIDER` (only `gemini`), `AI_*` flow limits falling back to `GEMINI_*` (no
   Render change needed). Passed: backend Vitest 2916/2916, `tsc`, ESLint 0 errors. Not run: DB tests, live Gemini.
-  **Phase 5 (OpenAI) not started: wait for the user to ask.** **Required before it (plan §13):** tighten the Gemini
-  schema check (type list, object `additionalProperties`). **Separate follow-up:** tool results are cut at 4000 chars.
+  **Phase 5 (OpenAI) not started: wait for the user to ask.** Its prerequisite (plan §13,
+  Gemini schema check: `type` a single string, `additionalProperties` `false`, bare `null` branch) is done 2026-12-22,
+  **uncommitted, awaiting review**; full Vitest 2928/2928, `tsc` passed, ESLint 0 errors. **Separate follow-up:** tool results are cut at 4000 chars.
 - **Gemini 503 retry (pushed in `66c6805`, 2026-12-18; Render deploy not checked):** `services/ai/providers/gemini.ts` retries
   only 500/503/504, at most 2 times under one shared `GEMINI_TIMEOUT_MS` deadline; never 429; **no fallback model**
   (needs separate approval). Mocked tests only; no live recovery observed. `CONTEXT.md` §14.5.
@@ -59,9 +59,9 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
 
 ## 2. Git state
 
-- Branch `feat/backend-setup`, level with `origin/feat/backend-setup` (checked 2026-12-22); `HEAD` is `55a40e0`.
+- Branch `feat/backend-setup`, level with `origin/feat/backend-setup` (checked 2026-12-22); `HEAD` is `a867a3f`.
   Render auto-deploys pushes to this branch; push only when the user asks.
-- Uncommitted (2026-12-22): this file and the Phase 3 and 4 backend source, tests, `.env.example` and `CONTEXT.md`.
+- Uncommitted (2026-12-22): this file, `CONTEXT.md`, `providers/gemini.ts` and `ai-tool-schema.test.ts`.
 - `core.autocrlf=true` with no `.gitattributes`: see `CONTEXT.md` §14.6 before relying on a fresh checkout.
 - `fixit-backend/flow-docs/` is local only (git-ignored); after backend changes run
   `node flow-docs/shared/build-source.cjs` from `fixit-backend/`. Obsidian vault `D:\fixit-vault` mirrors this file in

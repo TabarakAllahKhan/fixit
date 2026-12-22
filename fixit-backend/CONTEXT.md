@@ -740,8 +740,9 @@ Mobile clients must reach the API at `http://<LAN-IP>:3000` (`EXPO_PUBLIC_API_UR
 - Provider-independent tools: each is defined once (`services/ai/tools/`), Fixit validates and
   runs it, and `services/ai/providers/` adapters only translate formats (they never run tools,
   read identity or drop schema keywords). Gemini is the default and only provider; no automatic
-  fallback; one call per round. Required before an OpenAI adapter: make the Gemini schema check
-  reject a type list and an object `additionalProperties`.
+  fallback; one call per round. An adapter's schema check also rejects a `type` that is not a single
+  string, an `additionalProperties` other than `false` and a nullable `null` branch holding more than
+  its `type`; the OpenAI adapter must do the same.
 - Sticker OCR (approved 2026-12-12): Groq Vision is the primary reader when enabled, Tesseract is the fallback
   (§7.2). No result merging, and a Vision model number is never `DETECTED`.
 - Open decisions: D6 (parts provider enablement in production; a separate deployment decision), D7

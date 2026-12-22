@@ -128,7 +128,8 @@ function toHttpError(error: unknown): HttpError {
 }
 
 // Every neutral schema keyword has a declared outcome: these are sent unchanged,
-// `anyOf [X, null]` is rewritten to X, and anything else is rejected. Nothing is
+// `anyOf [X, null]` is rewritten to X, and anything else is rejected. `type` must
+// be a single string and `additionalProperties` must be `false`. Nothing is
 // dropped silently.
 const PASSED_KEYWORDS = new Set([
   'type',
@@ -154,11 +155,23 @@ function toGeminiSchema(tool: string, schema: JsonSchema, path = ''): JsonSchema
   const at = (segment: string) => (path ? `${path}.${segment}` : segment);
   const unsupported = Object.keys(rest).find((keyword) => !PASSED_KEYWORDS.has(keyword));
   if (unsupported) throw new SchemaIncompatibleError(tool, path, unsupported);
+  // Both values are sent unchanged, so their shape is checked too: a type list or
+  // a nested schema would reach Gemini without passing through this function.
+  if ('type' in rest && typeof rest.type !== 'string') {
+    throw new SchemaIncompatibleError(tool, path, 'type');
+  }
+  if ('additionalProperties' in rest && rest.additionalProperties !== false) {
+    throw new SchemaIncompatibleError(tool, path, 'additionalProperties');
+  }
 
   if (anyOf) {
     const branches = anyOf as JsonSchema[];
     const values = branches.filter((branch) => branch.type !== 'null');
     if (branches.length !== 2 || values.length !== 1) throw new SchemaIncompatibleError(tool, path, 'anyOf');
+    // The null branch is discarded, so it may hold nothing but its type.
+    const nullIndex = branches.findIndex((branch) => branch.type === 'null');
+    const extra = Object.keys(branches[nullIndex]!).find((keyword) => keyword !== 'type');
+    if (extra) throw new SchemaIncompatibleError(tool, at(`anyOf.${nullIndex}`), extra);
     return { ...rest, ...toGeminiSchema(tool, values[0]!, path) };
   }
   return {

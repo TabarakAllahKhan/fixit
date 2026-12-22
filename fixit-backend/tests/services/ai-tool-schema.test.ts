@@ -367,4 +367,45 @@ describe('Gemini schema format', () => {
     );
     expect(() => declare({ anyOf: [{ type: 'string' }, { type: 'number' }] })).toThrow(SchemaIncompatibleError);
   });
+
+  it.each([
+    ['at the root', { type: ['object', 'null'] }, '(root)'],
+    ['on a property', { type: 'object', properties: { code: { type: ['string', 'null'] } } }, 'properties.code'],
+    ['on array items', { type: 'array', items: { type: ['string'] } }, 'items'],
+    ['beside a nullable union', { type: ['string', 'null'], anyOf: [{ type: 'string' }, { type: 'null' }] }, '(root)'],
+    ['inside a nullable union', { anyOf: [{ type: ['string', 'number'] }, { type: 'null' }] }, '(root)'],
+  ])('rejects a type that is not a single string %s', (_where, parameters, path) => {
+    expect(() => declare(parameters)).toThrow(SchemaIncompatibleError);
+    expect(() => declare(parameters)).toThrow(`unsupported schema keyword "type" at ${path}`);
+  });
+
+  it.each([
+    ['true', true],
+    ['an empty schema', {}],
+    ['a schema hiding an unsupported keyword', { type: 'string', pattern: 'x' }],
+  ])('rejects additionalProperties set to %s, at any depth', (_what, additionalProperties) => {
+    const nested = { type: 'object', properties: { part: { type: 'object', additionalProperties } } };
+
+    expect(() => declare(nested)).toThrow(SchemaIncompatibleError);
+    expect(() => declare(nested)).toThrow('unsupported schema keyword "additionalProperties" at properties.part');
+  });
+
+  it.each([
+    ['an unsupported keyword', { pattern: 'x' }, 'pattern'],
+    ['a description that would be lost', { description: 'Omit when unknown' }, 'description'],
+    ['a nested schema', { items: { type: 'string', pattern: 'x' } }, 'items'],
+  ])('rejects a null branch carrying %s instead of discarding it', (_what, extra, keyword) => {
+    // The null branch comes first here, so the reported index is not assumed.
+    const nullable = { anyOf: [{ type: 'null', ...extra }, { type: 'string' }] };
+    const nested = { type: 'object', properties: { code: nullable } };
+
+    expect(() => declare(nested)).toThrow(SchemaIncompatibleError);
+    expect(() => declare(nested)).toThrow(`unsupported schema keyword "${keyword}" at properties.code.anyOf.0`);
+  });
+
+  it('sends additionalProperties: false unchanged', () => {
+    const parameters = { type: 'object', additionalProperties: false };
+
+    expect(declare(parameters)).toEqual([{ type: 'function', name: 'probe', description: 'Probe', parameters }]);
+  });
 });
