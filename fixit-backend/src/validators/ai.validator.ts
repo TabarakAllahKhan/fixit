@@ -265,14 +265,16 @@ export const findReplacementPartsArgsSchema = z.object({
     .describe(
       'The part the user named; otherwise the suspected component best supported by the diagnosis so far.',
     ),
+  // Missing, null and empty all mean "unknown": providers send null or "" for an
+  // omitted optional value. lookupParts() drops them; max(64) still applies.
   partNumber: z
     .string()
     .trim()
-    .min(1)
     .max(64)
+    .nullable()
     .optional()
     .describe(
-      'Only a part number supplied by a backend tool result or knowledge record. Omit when unknown; never guess one.',
+      'Only a part number supplied by a backend tool result or knowledge record. Omit (or send null) when unknown; never guess one.',
     ),
 });
 
@@ -305,7 +307,9 @@ export const submitDiagnosisOutcomeSchema = z
       .describe(
         'Component for parts discovery, or null/omitted when no part is needed.',
       ),
-    partNumber: z.string().trim().min(1).max(64).nullable().optional()
+    // Missing, null, empty and blank all mean "unknown" (providers send null or "" for an
+    // omitted optional); the orchestrator treats an empty value as absent. max(64) still applies.
+    partNumber: z.string().trim().max(64).nullable().optional()
       .describe(
         'Part number only when a backend tool result or knowledge record supplied it, or null/omitted when unknown. Never guess one.',
       ),

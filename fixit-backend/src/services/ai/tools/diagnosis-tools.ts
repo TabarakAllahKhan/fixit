@@ -63,7 +63,7 @@ async function resolveErrorCodeId(
 }
 
 export async function lookupParts(
-  request: { component: string; partNumber?: string },
+  request: { component: string; partNumber?: string | null },
   input: OrchestratorInput,
   state: ToolState,
 ): Promise<PartsDto> {
@@ -103,7 +103,7 @@ export async function lookupParts(
       modelNumber: trustedIdentity.modelNumber,
       modelSource: trustedIdentity.modelSource,
       component: request.component,
-      ...(request.partNumber ? { partNumber: request.partNumber } : {}),
+      ...(request.partNumber?.trim() ? { partNumber: request.partNumber.trim() } : {}),
     });
     return done(parts.note === PARTS_DISABLED_NOTE ? 'DISABLED' : 'RAN', parts);
   } catch {

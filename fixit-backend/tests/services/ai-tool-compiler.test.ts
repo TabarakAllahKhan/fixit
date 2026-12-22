@@ -51,7 +51,10 @@ describe('compileToolSchema: the four diagnosis argument schemas', () => {
   it('compiles find_replacement_parts arguments', () => {
     expect(compile(findReplacementPartsArgsSchema)).toStrictEqual({
       type: 'object',
-      properties: { component: described(text(120)), partNumber: described(text(64)) },
+      properties: {
+        component: described(text(120)),
+        partNumber: described(nullable({ type: 'string', maxLength: 64 })),
+      },
       required: ['component'],
       additionalProperties: false,
     });

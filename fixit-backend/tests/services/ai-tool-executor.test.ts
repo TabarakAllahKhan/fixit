@@ -160,11 +160,67 @@ describe('executeToolCall', () => {
     expect(tool.state.partsStatus).toBe('RAN');
   });
 
+  it.each([['missing', undefined], ['null', null], ['empty', ''], ['blank', '  ']])(
+    'treats a %s part number as unknown',
+    async (_label, partNumber) => {
+      const tool = context();
+      vi.mocked(tool.input.partsSearch).mockResolvedValue({ note: 'n', candidates: [] });
+
+      await executeToolCall('find_replacement_parts', { component: 'drain pump', partNumber }, tool);
+
+      expect(tool.input.partsSearch).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(tool.input.partsSearch).mock.calls[0]![0]).not.toHaveProperty('partNumber');
+      expect(tool.state.partsStatus).toBe('RAN');
+    },
+  );
+
+  it('passes a real part number through trimmed and still rejects an oversized or non-string one', async () => {
+    const tool = context();
+    vi.mocked(tool.input.partsSearch).mockResolvedValue({ note: 'n', candidates: [] });
+    await executeToolCall('find_replacement_parts', { component: 'drain pump', partNumber: ' AP123456 ' }, tool);
+    expect(tool.input.partsSearch).toHaveBeenCalledWith(expect.objectContaining({ partNumber: 'AP123456' }));
+
+    for (const partNumber of ['x'.repeat(65), 12345, {}]) {
+      const error = await failureOf(() =>
+        executeToolCall('find_replacement_parts', { component: 'drain pump', partNumber }, context()),
+      );
+      expect(error.zodIssuePaths).toEqual([['partNumber']]);
+    }
+    expect(tool.input.partsSearch).toHaveBeenCalledTimes(1);
+  });
+
   it('never searches for a restricted part', async () => {
     const tool = context();
     await executeToolCall('find_replacement_parts', { component: 'thermal fuse' }, tool);
     expect(tool.input.partsSearch).not.toHaveBeenCalled();
     expect(tool.state.partsStatus).toBe('RESTRICTED');
+  });
+
+  it.each([['missing', undefined], ['null', null], ['empty', ''], ['blank', '  ']])(
+    'accepts a %s part number on the final outcome as unknown',
+    async (_label, partNumber) => {
+      const tool = context();
+      const output = await executeToolCall(
+        'submit_diagnosis_outcome',
+        { reply: 'Hi', outcome: 'UNRESOLVED', partNumber },
+        tool,
+      );
+      expect(output).toBe('{"accepted":true}');
+      expect(tool.state.final?.partNumber ?? '').toBe('');
+    },
+  );
+
+  it('keeps a real final part number trimmed and still rejects an oversized or non-string one', async () => {
+    const tool = context();
+    await executeToolCall('submit_diagnosis_outcome', { reply: 'Hi', outcome: 'UNRESOLVED', partNumber: ' AP123456 ' }, tool);
+    expect(tool.state.final?.partNumber).toBe('AP123456');
+
+    for (const partNumber of ['x'.repeat(65), 12345, {}]) {
+      const error = await failureOf(() =>
+        executeToolCall('submit_diagnosis_outcome', { reply: 'Hi', outcome: 'UNRESOLVED', partNumber }, context()),
+      );
+      expect(error.zodIssuePaths).toEqual([['partNumber']]);
+    }
   });
 
   it('records the final outcome', async () => {

@@ -482,3 +482,92 @@ describe('searchReplacementParts', () => {
     });
   });
 });
+
+describe('searchReplacementParts diagnostics', () => {
+  function loggedLines(spy: { mock: { calls: unknown[][] } }): Record<string, unknown>[] {
+    return spy.mock.calls
+      .map(([line]) => JSON.parse(String(line)) as Record<string, unknown>)
+      .filter((entry) => entry.event === 'parts.search');
+  }
+
+  it('logs counts and bare hostnames for each filtering stage, and nothing else', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    env.PARTS_PROVIDER = 'groq_browser';
+    createChatCompletionMock.mockResolvedValue({
+      choices: [
+        {
+          message: {
+            executed_tools: [
+              {
+                browser_results: [
+                  { title: 'Gree AC compressor', url: 'https://gree.example/p/1?session=SECRET-TOKEN#frag' },
+                  { title: 'Seller', url: 'https://user:hunter2@shop.example/WT-H7550/AP123456' },
+                  { title: 'Plain http', url: 'http://lg.com/insecure' },
+                  { title: 'Laundry guide', url: 'https://lg.com/guide', content: 'Care instructions' },
+                  { title: 'Valid pump listing', url: 'https://lg.com/pump', content: 'Replacement drain pump.' },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    });
+
+    const result = await searchReplacementParts(query);
+    expect(result.candidates).toHaveLength(1);
+
+    const [entry] = loggedLines(info);
+    expect(entry).toMatchObject({
+      level: 'info',
+      rawResults: 5,
+      allowlistSurvivors: 2,
+      relevanceSurvivors: 1,
+      capped: false,
+      allowlistRejected: { count: 3, hosts: ['gree.example', 'shop.example', 'lg.com'], unparsed: 0 },
+      relevanceRejected: { count: 1, hosts: ['lg.com'], unparsed: 0 },
+    });
+
+    const line = JSON.stringify(info.mock.calls);
+    for (const forbidden of [
+      'SECRET-TOKEN',
+      'hunter2',
+      'WT-H7550',
+      'AP123456',
+      'drain pump',
+      'Gree AC compressor',
+      'Care instructions',
+      '/p/1',
+      '/guide',
+    ]) {
+      expect(line).not.toContain(forbidden);
+    }
+    info.mockRestore();
+  });
+
+  it('reports a result set the provider left empty as zero everywhere', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    env.PARTS_PROVIDER = 'groq_browser';
+    createChatCompletionMock.mockResolvedValue({ choices: [{ message: { content: 'nothing' } }] });
+
+    const result = await searchReplacementParts(query);
+
+    expect(result.candidates).toEqual([]);
+    expect(loggedLines(info)[0]).toMatchObject({
+      rawResults: 0,
+      allowlistSurvivors: 0,
+      relevanceSurvivors: 0,
+      allowlistRejected: { count: 0, hosts: [] },
+    });
+    info.mockRestore();
+  });
+
+  it('logs nothing when the provider is disabled or the call fails', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    await searchReplacementParts(query);
+    env.PARTS_PROVIDER = 'groq_browser';
+    createChatCompletionMock.mockRejectedValueOnce(new HttpError(503, 'AI_RATE_LIMITED', 'limited'));
+    await expect(searchReplacementParts(query)).rejects.toBeDefined();
+    expect(loggedLines(info)).toEqual([]);
+    info.mockRestore();
+  });
+});

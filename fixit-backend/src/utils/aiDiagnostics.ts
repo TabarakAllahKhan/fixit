@@ -1,4 +1,5 @@
 import { env } from '../config/env.js';
+import { normalizeHostname } from './trustedSource.js';
 
 // Structured diagnostics for the AI layer. Only explicitly allowlisted fields
 // are emitted, and every string is redacted before it reaches stdout/stderr.
@@ -87,7 +88,7 @@ function headerValue(headers: unknown, name: string): string | undefined {
   return typeof direct === 'string' ? direct : undefined;
 }
 
-function emit(level: 'error' | 'warn', event: string, fields: Record<string, unknown>): void {
+function emit(level: 'error' | 'warn' | 'info', event: string, fields: Record<string, unknown>): void {
   const line = JSON.stringify({
     timestamp: new Date().toISOString(),
     level,
@@ -95,6 +96,7 @@ function emit(level: 'error' | 'warn', event: string, fields: Record<string, unk
     ...fields,
   });
   if (level === 'error') console.error(line);
+  else if (level === 'info') console.info(line);
   else console.warn(line);
 }
 
@@ -241,5 +243,53 @@ export function logAiToolFailure(details: ToolFailureDetails): void {
         ? details.totalToolCalls
         : undefined,
     zodIssuePaths: details.zodIssuePaths?.map((path) => path.map((segment) => String(segment))),
+  });
+}
+
+const MAX_LOGGED_HOSTS = 10;
+
+export type PartsSearchDiagnostics = {
+  // Provider results that parsed, before any filtering.
+  rawResults: number;
+  // Distinct pages on an allowlisted HTTPS host.
+  allowlistSurvivors: number;
+  // Pages that named the model, the part number or the component.
+  relevanceSurvivors: number;
+  // True when PARTS_MAX_RESULTS stopped the loop before every page was judged.
+  capped: boolean;
+  // Raw result URLs, host part only. Anything that is not a valid hostname is
+  // counted, never printed.
+  allowlistRejectedUrls: readonly string[];
+  relevanceRejectedHosts: readonly string[];
+};
+
+function hostOf(url: string): string | undefined {
+  try {
+    return normalizeHostname(new URL(url).hostname) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function hostSummary(hosts: readonly (string | undefined)[]): { count: number; hosts: string[]; unparsed: number } {
+  const valid = [...new Set(hosts.filter((host): host is string => host !== undefined))];
+  return {
+    count: hosts.length,
+    hosts: valid.slice(0, MAX_LOGGED_HOSTS).map((host) => safeToken(host, 'invalid') as string),
+    unparsed: hosts.filter((host) => host === undefined).length,
+  };
+}
+
+// One line per parts lookup. It carries counts and bare hostnames only: never
+// the query, brand, model, component, part number, URL path or query string,
+// page text, titles or any conversation content.
+export function logPartsSearch(details: PartsSearchDiagnostics): void {
+  emit('info', 'parts.search', {
+    rawResults: details.rawResults,
+    allowlistSurvivors: details.allowlistSurvivors,
+    relevanceSurvivors: details.relevanceSurvivors,
+    capped: details.capped,
+    allowlistRejected: hostSummary(details.allowlistRejectedUrls.map(hostOf)),
+    relevanceRejected: hostSummary(details.relevanceRejectedHosts.map((host) => normalizeHostname(host) ?? undefined)),
   });
 }

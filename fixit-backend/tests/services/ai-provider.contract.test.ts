@@ -186,6 +186,30 @@ describe('AI provider contract', () => {
     expect(seen.partsSearches).toHaveLength(1);
   });
 
+  it.each([['null', null], ['an empty string', ''], ['spaces', '   ']])(
+    'treats a part number sent as %s as unknown, on every provider',
+    async (_label, partNumber) => {
+      const seen = await onEveryProvider('Find me a replacement drain pump', [
+        { calls: [{ name: 'find_replacement_parts', args: { component: 'drain pump', partNumber } }] },
+        { calls: [submit] },
+      ]);
+      expect(seen).toMatchObject({ result: { parts: { candidates: [{ partName: 'Drain pump listing' }] } } });
+      expect(seen.partsSearches).toHaveLength(1);
+      expect(seen.partsSearches[0]).not.toHaveProperty('partNumber');
+    },
+  );
+
+  it.each([['null', null], ['an empty string', ''], ['spaces', '   ']])(
+    'accepts a final outcome whose part number is %s, on every provider',
+    async (_label, partNumber) => {
+      const seen = await onEveryProvider('The washer will not drain.', [
+        { calls: [{ name: 'search_error_codes', args: { codes: ['5E'] } }] },
+        { calls: [{ name: 'submit_diagnosis_outcome', args: { ...(submit.args as Record<string, unknown>), partNumber } }] },
+      ]);
+      expect(seen).toMatchObject({ result: { progress: { outcome: 'NEEDS_CLARIFICATION' } }, providerCalls: 2 });
+    },
+  );
+
   it('still searches for parts when the forced lookup is answered in text', async () => {
     const seen = await onEveryProvider('Find me a replacement drain pump', [
       { text: 'A plain text answer.' },

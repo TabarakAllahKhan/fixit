@@ -6,6 +6,7 @@ import {
   type PartCandidateDto,
   type PartsDto,
 } from '../validators/ai.validator.js';
+import { logPartsSearch } from '../utils/aiDiagnostics.js';
 import { extractBrowserResults } from '../utils/groqBrowserResponse.js';
 import { containsExactToken } from '../utils/textMatching.js';
 import {
@@ -162,10 +163,15 @@ export async function searchReplacementParts(query: PartsQuery): Promise<PartsDt
     string,
     { url: string; hostname: string; title: string; fromSearch: boolean; content: string }
   >();
-  for (const raw of extractBrowserResults(completion)) {
+  const rawResults = extractBrowserResults(completion);
+  const allowlistRejectedUrls: string[] = [];
+  for (const raw of rawResults) {
     // The URL hint is best-effort; backend allowlist validation is authoritative.
     const validated = parseAllowedHttpsUrl(raw.url, domains);
-    if (!validated) continue;
+    if (!validated) {
+      allowlistRejectedUrls.push(raw.url);
+      continue;
+    }
     const key = canonicalUrlKey(validated.url);
     const fromSearch = raw.kind === 'SEARCH_RESULT';
     const content = raw.content ?? '';
@@ -179,8 +185,13 @@ export async function searchReplacementParts(query: PartsQuery): Promise<PartsDt
   }
 
   const candidates: PartCandidateDto[] = [];
+  const relevanceRejectedHosts: string[] = [];
+  let capped = false;
   for (const page of pages.values()) {
-    if (candidates.length >= env.PARTS_MAX_RESULTS) break;
+    if (candidates.length >= env.PARTS_MAX_RESULTS) {
+      capped = true;
+      break;
+    }
 
     const title = truncate(page.title, 200);
     const { content } = page;
@@ -194,7 +205,10 @@ export async function searchReplacementParts(query: PartsQuery): Promise<PartsDt
 
     // Reject malformed and clearly irrelevant provider results. Relevant but
     // inconclusive results are retained with UNKNOWN compatibility.
-    if (!exactModel && !exactPartNumber && !componentRelevant) continue;
+    if (!exactModel && !exactPartNumber && !componentRelevant) {
+      relevanceRejectedHosts.push(page.hostname);
+      continue;
+    }
 
     const compatibility = compatibilitySchema.parse(
       classifyCompatibility({
@@ -214,6 +228,15 @@ export async function searchReplacementParts(query: PartsQuery): Promise<PartsDt
       ...(exactPartNumber && query.partNumber ? { partNumber: query.partNumber } : {}),
     });
   }
+
+  logPartsSearch({
+    rawResults: rawResults.length,
+    allowlistSurvivors: pages.size,
+    relevanceSurvivors: candidates.length,
+    capped,
+    allowlistRejectedUrls,
+    relevanceRejectedHosts,
+  });
 
   return {
     note:
