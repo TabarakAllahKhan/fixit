@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { modelResponse, toolCallResponse } from '../helpers/fake-ai-provider.js';
 import { env } from '../../src/config/env.js';
 import { resolveTrustedApplianceIdentity } from '../../src/services/ai/appliance-identity.js';
 import { ForcedToolNotCalledError } from '../../src/utils/aiErrors.js';
 import { HttpError } from '../../src/utils/httpError.js';
+import type { ModelRequest } from '../../src/services/ai/types.js';
 import { emptyDiagnosisContext, type KnowledgeDto, type PartsDto } from '../../src/validators/ai.validator.js';
 
 const { createInteractionMock, searchErrorCodesMock, getRepairStepsMock } = vi.hoisted(() => ({
@@ -13,9 +15,9 @@ const { createInteractionMock, searchErrorCodesMock, getRepairStepsMock } = vi.h
 let logSpy: ReturnType<typeof vi.spyOn>;
 const capturedLogs: string[] = [];
 
-vi.mock('../../src/services/ai/provider.js', () => ({
-  createAiInteraction: createInteractionMock,
-}));
+vi.mock('../../src/services/ai/providers/gemini.js', async () =>
+  (await import('../helpers/fake-ai-provider.js')).fakeGeminiModule(createInteractionMock),
+);
 
 vi.mock('../../src/services/knowledge.service.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/services/knowledge.service.js')>();
@@ -29,18 +31,11 @@ vi.mock('../../src/services/knowledge.service.js', async (importOriginal) => {
 import { runDiagnosisTurn, type OrchestratorInput } from '../../src/services/ai/orchestrator.js';
 
 function functionCall(name: string, args: unknown, id = 'call-1') {
-  const step = { type: 'function_call', id, name, arguments: args };
-  return { id, name, arguments: args, step };
+  return { id, name, arguments: args };
 }
 
 function completion(name: string, args: unknown, id = 'call-1', finishReason?: string) {
-  const call = functionCall(name, args, id);
-  return {
-    calls: [call],
-    steps: [call.step],
-    text: '',
-    ...(finishReason ? { finishReason } : {}),
-  };
+  return toolCallResponse(name, args, id, finishReason);
 }
 
 const emptyKnowledge: KnowledgeDto = { unverified: false, errorCodes: [], repairSteps: [] };
@@ -530,9 +525,9 @@ describe('runDiagnosisTurn policy', () => {
   });
 
   it('sends bounded stateless history and a forced tool choice', async () => {
-    const snapshots: Array<{ steps: unknown[]; [key: string]: unknown }> = [];
-    createInteractionMock.mockImplementation(async (params: { steps: unknown[] }) => {
-      snapshots.push({ ...params, steps: [...params.steps] });
+    const snapshots: ModelRequest[] = [];
+    createInteractionMock.mockImplementation(async (params: ModelRequest) => {
+      snapshots.push({ ...params, items: [...params.items] });
       return completion('submit_diagnosis_outcome', { reply: 'Understood.', outcome: 'NEEDS_CLARIFICATION' });
     });
     const history = Array.from({ length: 20 }, (_, index) => ({
@@ -550,22 +545,22 @@ describe('runDiagnosisTurn policy', () => {
     // fields the orchestrator can weaken or switch per turn.
     expect(params).not.toHaveProperty('model');
     expect(params.toolChoice).toEqual({ mode: 'any' });
-    expect(params.tools).toHaveLength(4);
-    expect(params.tools).toEqual(
-      expect.arrayContaining([expect.objectContaining({ type: 'function', name: 'get_repair_steps' })]),
+    expect(params.tools.data).toHaveLength(4);
+    expect(params.tools.data).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: 'get_repair_steps' })]),
     );
     // Bounded prior turns plus the current user turn. Knowledge and identity
     // are in the system instruction, which keeps the historic role mapping.
-    expect(params.steps.length).toBeLessThanOrEqual(1 + env.GEMINI_HISTORY_LIMIT);
-    expect(params.steps.every((step) => typeof (step as { type?: unknown }).type === 'string')).toBe(true);
-    expect(String(params.systemInstruction)).toMatch(/technician/i);
-    expect(String(params.systemInstruction)).toMatch(/Trusted appliance identity/i);
+    expect(params.items.length).toBeLessThanOrEqual(1 + env.AI_HISTORY_LIMIT);
+    expect(params.items.every((item) => item.kind === 'user_text' || item.kind === 'assistant_text')).toBe(true);
+    expect(params.system).toMatch(/technician/i);
+    expect(params.system).toMatch(/Trusted appliance identity/i);
   });
 
   it('keeps the persisted intake error code and symptom in the prompt after history is bounded', async () => {
-    const snapshots: Array<{ systemInstruction?: unknown }> = [];
-    createInteractionMock.mockImplementation(async (params: { systemInstruction?: unknown }) => {
-      snapshots.push({ systemInstruction: params.systemInstruction });
+    const snapshots: Array<{ system?: unknown }> = [];
+    createInteractionMock.mockImplementation(async (params: { system?: unknown }) => {
+      snapshots.push({ system: params.system });
       return completion('submit_diagnosis_outcome', { reply: 'Understood.', outcome: 'NEEDS_CLARIFICATION' });
     });
     // The original intake message is long gone from this bounded history.
@@ -586,7 +581,7 @@ describe('runDiagnosisTurn policy', () => {
       }),
     );
 
-    const system = String(snapshots[0]!.systemInstruction);
+    const system = String(snapshots[0]!.system);
     expect(system).toContain('User-entered intake (user-authored, unverified)');
     expect(system).toContain('"errorCode":"E2"');
     expect(system).toContain('Dyson V15 vacuum pulses on and off');
@@ -839,16 +834,15 @@ describe('runDiagnosisTurn tool-loop safety', () => {
   });
 
   it('rejects parallel tool calls and empty responses', async () => {
-    createInteractionMock.mockResolvedValueOnce({
-      calls: [
+    createInteractionMock.mockResolvedValueOnce(
+      modelResponse([
         functionCall('search_error_codes', { codes: ['FE'] }, 'a'),
         functionCall('search_error_codes', { codes: ['E1'] }, 'b'),
-      ],
-      text: '',
-    });
+      ]),
+    );
     await expectAiInvalidResponse(runDiagnosisTurn(input()), /parallel tool calls/i);
 
-    createInteractionMock.mockResolvedValueOnce({ calls: [], text: '' });
+    createInteractionMock.mockResolvedValueOnce(modelResponse([]));
     await expectAiInvalidResponse(runDiagnosisTurn(input()), /structured outcome/i);
   });
 
@@ -889,14 +883,14 @@ describe('runDiagnosisTurn tool-loop safety', () => {
     await runDiagnosisTurn(input());
 
     expect(createInteractionMock).toHaveBeenCalledTimes(2);
-    expect(createInteractionMock.mock.calls[0]?.[1]).toEqual({
-      round: 0,
-      toolChoice: { mode: 'any' },
+    // The adapter labels its logs from the request's tool choice and this round.
+    expect(createInteractionMock.mock.calls[0]?.[0].toolChoice).toEqual({ mode: 'any' });
+    expect(createInteractionMock.mock.calls[0]?.[1]).toEqual({ round: 0 });
+    expect(createInteractionMock.mock.calls[1]?.[0].toolChoice).toEqual({
+      mode: 'specific',
+      name: 'submit_diagnosis_outcome',
     });
-    expect(createInteractionMock.mock.calls[1]?.[1]).toEqual({
-      round: 1,
-      toolChoice: { mode: 'specific', name: 'submit_diagnosis_outcome' },
-    });
+    expect(createInteractionMock.mock.calls[1]?.[1]).toEqual({ round: 1 });
   });
 
   it('uses a neutral clarification turn when the forced final tool call is missing', async () => {
@@ -978,8 +972,8 @@ describe('runDiagnosisTurn tool-loop safety', () => {
   });
 });
 
-describe('Gemini multi-turn tool history', () => {
-  it('replays the function call and backend result before the forced final turn', async () => {
+describe('multi-turn tool history', () => {
+  it('appends the model turn and backend result before the forced final turn', async () => {
     createInteractionMock
       .mockResolvedValueOnce(completion('search_error_codes', { codes: ['FE'] }, 'call-search'))
       .mockResolvedValueOnce(
@@ -993,48 +987,32 @@ describe('Gemini multi-turn tool history', () => {
     await runDiagnosisTurn(input());
 
     expect(createInteractionMock).toHaveBeenCalledTimes(2);
-    const secondRequest = createInteractionMock.mock.calls[1]?.[0] as {
-      steps: Array<Record<string, unknown>>;
-      toolChoice: { mode: string };
-    };
+    const secondRequest = createInteractionMock.mock.calls[1]?.[0] as ModelRequest;
     expect(secondRequest.toolChoice).toEqual({ mode: 'specific', name: 'submit_diagnosis_outcome' });
-    const callStep = secondRequest.steps.find((step) => step.type === 'function_call');
-    const resultStep = secondRequest.steps.find((step) => step.type === 'function_result');
-    expect(callStep).toMatchObject({
-      type: 'function_call',
-      id: 'call-search',
-      name: 'search_error_codes',
-      arguments: { codes: ['FE'] },
+    // The array is the orchestrator's live history, so locate the first pair.
+    const at = secondRequest.items.findIndex((item) => item.kind === 'assistant_turn');
+    const [turn, result] = secondRequest.items.slice(at, at + 2);
+    expect(turn).toMatchObject({
+      kind: 'assistant_turn',
+      calls: [{ id: 'call-search', name: 'search_error_codes', arguments: { codes: ['FE'] } }],
     });
-    expect(resultStep).toMatchObject({
-      type: 'function_result',
-      call_id: 'call-search',
-      name: 'search_error_codes',
-    });
-    expect(JSON.stringify(resultStep?.result)).toContain('unverified');
+    expect(result).toMatchObject({ kind: 'tool_result', callId: 'call-search', name: 'search_error_codes' });
+    expect(result?.kind === 'tool_result' && result.output).toContain('unverified');
   });
 
-  it('replays all model-generated steps verbatim, including thought signatures', async () => {
-    const call = functionCall('search_error_codes', { codes: ['FE'] }, 'call-search');
-    const thought = { type: 'thought', signature: 'preserve-this-signature' };
+  it('hands the opaque continuation back to the provider unchanged', async () => {
+    const first = completion('search_error_codes', { codes: ['FE'] }, 'call-search');
     createInteractionMock
-      .mockResolvedValueOnce({ calls: [call], steps: [thought, call.step], text: '' })
+      .mockResolvedValueOnce(first)
       .mockResolvedValueOnce(
         completion('submit_diagnosis_outcome', { reply: 'Understood.', outcome: 'NEEDS_CLARIFICATION' }, 'call-final'),
       );
 
     await runDiagnosisTurn(input());
 
-    const secondRequest = createInteractionMock.mock.calls[1]?.[0] as {
-      steps: Array<Record<string, unknown>>;
-    };
-    const thoughtIndex = secondRequest.steps.findIndex((step) => step.type === 'thought');
-    const callIndex = secondRequest.steps.findIndex((step) => step.type === 'function_call');
-    const resultIndex = secondRequest.steps.findIndex((step) => step.type === 'function_result');
-    expect(thoughtIndex).toBeGreaterThanOrEqual(0);
-    expect(secondRequest.steps[thoughtIndex]).toEqual(thought);
-    expect(callIndex).toBe(thoughtIndex + 1);
-    expect(resultIndex).toBe(callIndex + 1);
+    const secondRequest = createInteractionMock.mock.calls[1]?.[0] as ModelRequest;
+    const turn = secondRequest.items.find((item) => item.kind === 'assistant_turn');
+    expect(turn?.kind === 'assistant_turn' && turn.continuation).toBe(first.continuation);
   });
 
   it('never sends identity-bearing or invented model fields as tool arguments', async () => {
@@ -1062,8 +1040,10 @@ describe('Gemini multi-turn tool history', () => {
       modelSource: 'APPLIANCE',
       component: 'pump',
     });
-    const forwardedCall = (createInteractionMock.mock.calls[1]?.[0] as { steps: Array<Record<string, unknown>> })
-      .steps.find((step) => step.type === 'function_call');
+    const turn = (createInteractionMock.mock.calls[1]?.[0] as ModelRequest).items.find(
+      (item) => item.kind === 'assistant_turn',
+    );
+    const forwardedCall = turn?.kind === 'assistant_turn' ? turn.calls[0] : undefined;
     // The raw call is replayed only to the model; no tool receives its
     // identity-bearing keys. The backend tool call is rebuilt from Zod output.
     expect(forwardedCall).toMatchObject({ name: 'find_replacement_parts' });

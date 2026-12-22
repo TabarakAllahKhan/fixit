@@ -15,7 +15,8 @@ const { createMock, constructorConfigs, GoogleGenAIMock } = vi.hoisted(() => {
 
 vi.mock('@google/genai', () => ({ GoogleGenAI: GoogleGenAIMock }));
 
-import { createAiInteraction, type AiProviderRequest } from '../../src/services/ai/provider.js';
+import { createGeminiProvider } from '../../src/services/ai/providers/gemini.js';
+import type { ModelRequest } from '../../src/services/ai/types.js';
 import { ForcedToolNotCalledError } from '../../src/utils/aiErrors.js';
 
 const originalApiKey = env.GOOGLE_API_KEY;
@@ -31,11 +32,15 @@ const interaction = {
   steps: [step],
 };
 
-function request(toolChoice: AiProviderRequest['toolChoice'] = { mode: 'any' }): AiProviderRequest {
+const provider = createGeminiProvider();
+
+function request(toolChoice: ModelRequest['toolChoice'] = { mode: 'any' }): ModelRequest {
   return {
-    systemInstruction: 'System instruction',
-    steps: [{ type: 'user_input', content: [{ type: 'text', text: 'What is wrong?' }] }],
-    tools: [{ type: 'function', name: 'search_error_codes', description: 'Lookup', parameters: { type: 'object' } }],
+    system: 'System instruction',
+    items: [{ kind: 'user_text', text: 'What is wrong?' }],
+    tools: provider.prepareTools([
+      { name: 'search_error_codes', description: 'Lookup', parameters: { type: 'object' } },
+    ]),
     toolChoice,
   };
 }
@@ -72,7 +77,7 @@ afterEach(() => {
 
 describe('Gemini Interactions adapter', () => {
   it('sends one stateless request with bounded transient retry and central model configuration', async () => {
-    const response = await createAiInteraction(request());
+    const response = await provider.generate(request());
 
     expect(createMock).toHaveBeenCalledTimes(1);
     const [params, options] = createMock.mock.calls[0] as [Record<string, unknown>, Record<string, unknown>];
@@ -81,8 +86,8 @@ describe('Gemini Interactions adapter', () => {
       store: false,
       automatic_continuation: false,
       system_instruction: 'System instruction',
-      input: request().steps,
-      tools: request().tools,
+      input: [{ type: 'user_input', content: [{ type: 'text', text: 'What is wrong?' }] }],
+      tools: [{ type: 'function', name: 'search_error_codes', description: 'Lookup', parameters: { type: 'object' } }],
     });
     expect(params).not.toHaveProperty('previous_interaction_id');
     expect((params.generation_config as Record<string, unknown>).tool_choice).toBe('any');
@@ -102,13 +107,45 @@ describe('Gemini Interactions adapter', () => {
       finishReason: 'completed',
       calls: [{ id: 'call-1', name: 'search_error_codes', arguments: { codes: ['FE'] } }],
     });
-    expect(response.calls[0]?.step).toBe(step);
-    expect(response.steps).toEqual([step]);
+    expect(response.continuation).toEqual({ provider: 'gemini', data: [step] });
     expect(constructorConfigs).toEqual([{ apiKey: originalApiKey }]);
   });
 
+  it('maps neutral items to steps, replaying model steps verbatim with their signatures', async () => {
+    const thought = { type: 'thought', signature: 'preserve-this-signature' };
+    createMock.mockResolvedValueOnce({ status: 'completed', steps: [thought, step] });
+    const first = await provider.generate(request());
+
+    await provider.generate({
+      ...request(),
+      items: [
+        { kind: 'user_text', text: 'My washer stopped.' },
+        { kind: 'assistant_text', text: 'Any error code?' },
+        { kind: 'user_text', text: 'FE' },
+        { kind: 'assistant_turn', calls: first.calls, text: first.text, continuation: first.continuation },
+        { kind: 'tool_result', callId: 'call-1', name: 'search_error_codes', output: '{"unverified":false}' },
+      ],
+    });
+
+    const [params] = createMock.mock.calls[1] as [{ input: unknown[] }];
+    expect(params.input).toEqual([
+      { type: 'user_input', content: [{ type: 'text', text: 'My washer stopped.' }] },
+      { type: 'model_output', content: [{ type: 'text', text: 'Any error code?' }] },
+      { type: 'user_input', content: [{ type: 'text', text: 'FE' }] },
+      thought,
+      step,
+      {
+        type: 'function_result',
+        name: 'search_error_codes',
+        call_id: 'call-1',
+        result: [{ type: 'text', text: '{"unverified":false}' }],
+      },
+    ]);
+    expect(params.input[3]).toBe(thought);
+  });
+
   it('forces a specific tool through generation_config.allowed_tools', async () => {
-    await createAiInteraction(request({ mode: 'specific', name: 'submit_diagnosis_outcome' }));
+    await provider.generate(request({ mode: 'specific', name: 'submit_diagnosis_outcome' }));
 
     const [params] = createMock.mock.calls[0] as [Record<string, unknown>];
     expect((params.generation_config as Record<string, unknown>).tool_choice).toEqual({
@@ -120,7 +157,7 @@ describe('Gemini Interactions adapter', () => {
     createMock.mockResolvedValueOnce({ steps: [], output_text: 'plain text answer' });
 
     await expect(
-      createAiInteraction(request({ mode: 'specific', name: 'submit_diagnosis_outcome' })),
+      provider.generate(request({ mode: 'specific', name: 'submit_diagnosis_outcome' })),
     ).rejects.toBeInstanceOf(ForcedToolNotCalledError);
     expect(providerFailureLogs()).toEqual([]);
   });
@@ -128,7 +165,7 @@ describe('Gemini Interactions adapter', () => {
   it('does not degrade a non-forced round with no tool calls', async () => {
     createMock.mockResolvedValueOnce({ steps: [], output_text: 'plain text answer' });
 
-    const response = await createAiInteraction(request());
+    const response = await provider.generate(request());
 
     expect(response.calls).toEqual([]);
     expect(response.text).toBe('plain text answer');
@@ -149,7 +186,7 @@ describe('Gemini Interactions adapter', () => {
 
     for (const [providerError, statusCode, code] of cases) {
       createMock.mockRejectedValueOnce(providerError);
-      await expect(createAiInteraction(request())).rejects.toMatchObject({ statusCode, code });
+      await expect(provider.generate(request())).rejects.toMatchObject({ statusCode, code });
     }
     expect(createMock).toHaveBeenCalledTimes(cases.length);
   });
@@ -157,7 +194,7 @@ describe('Gemini Interactions adapter', () => {
   it('fails closed before a request when the provider key is absent', async () => {
     env.GOOGLE_API_KEY = undefined;
 
-    await expect(createAiInteraction(request())).rejects.toMatchObject({
+    await expect(provider.generate(request())).rejects.toMatchObject({
       statusCode: 503,
       code: 'AI_NOT_CONFIGURED',
     });
@@ -177,7 +214,7 @@ describe('Gemini Interactions adapter', () => {
     }
     createMock.mockRejectedValueOnce(new FakeGeminiError(longMessage));
 
-    await expect(createAiInteraction(request(), { round: 1 })).rejects.toMatchObject({
+    await expect(provider.generate(request(), { round: 1 })).rejects.toMatchObject({
       statusCode: 503,
       code: 'AI_RATE_LIMITED',
       message: 'AI provider is rate limited',

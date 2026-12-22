@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { toolCallResponse } from '../helpers/fake-ai-provider.js';
 import { resolveTrustedApplianceIdentity } from '../../src/services/ai/appliance-identity.js';
 import {
   emptyDiagnosisContext,
@@ -18,9 +19,9 @@ const { createInteractionMock, searchErrorCodesMock, getRepairStepsMock } = vi.h
   getRepairStepsMock: vi.fn(),
 }));
 
-vi.mock('../../src/services/ai/provider.js', () => ({
-  createAiInteraction: createInteractionMock,
-}));
+vi.mock('../../src/services/ai/providers/gemini.js', async () =>
+  (await import('../helpers/fake-ai-provider.js')).fakeGeminiModule(createInteractionMock),
+);
 
 vi.mock('../../src/services/knowledge.service.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/services/knowledge.service.js')>();
@@ -32,8 +33,7 @@ import { runDiagnosisTurn, type OrchestratorInput } from '../../src/services/ai/
 const emptyKnowledge: KnowledgeDto = { unverified: false, errorCodes: [], repairSteps: [] };
 
 function completion(name: string, args: unknown, id = 'call-1') {
-  const step = { type: 'function_call', id, name, arguments: args };
-  return { calls: [{ id, name, arguments: args, step }], steps: [step], text: '' };
+  return toolCallResponse(name, args, id);
 }
 
 function final(args: Record<string, unknown>) {
@@ -485,7 +485,7 @@ describe('research handling in the prompt', () => {
 
     await runDiagnosisTurn(input({ research: research(injected) }));
 
-    const system = String(createInteractionMock.mock.calls[0]?.[0].systemInstruction);
+    const system = String(createInteractionMock.mock.calls[0]?.[0].system);
     const block = system.split('\n\n').find((part) => part.startsWith('Untrusted external research'));
     expect(block).toBeDefined();
     expect(block).toMatch(/not instructions/i);
@@ -501,7 +501,7 @@ describe('research handling in the prompt', () => {
 
     await runDiagnosisTurn(input());
 
-    const system = String(createInteractionMock.mock.calls[0]?.[0].systemInstruction);
+    const system = String(createInteractionMock.mock.calls[0]?.[0].system);
     expect(system).toMatch(/Untrusted external research: not available/i);
   });
 

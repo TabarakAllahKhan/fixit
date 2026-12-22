@@ -3,7 +3,7 @@ import type { MessageDto } from '../../types/diagnosis.dto.js';
 import type { DiagnosisContextDto, KnowledgeDto } from '../../validators/ai.validator.js';
 import type { ResearchDto } from '../../validators/research.validator.js';
 import type { TrustedApplianceIdentity } from './appliance-identity.js';
-import type { AiStep } from './provider.js';
+import type { ConversationItem } from './types.js';
 
 export const SYSTEM_PROMPT = `You are Fix-It's appliance diagnosis assistant for household appliances.
 You conduct a focused troubleshooting conversation, not a generic chat. Ask at most one question per turn when information is missing.
@@ -34,9 +34,9 @@ function truncate(value: string, max: number): string {
 
 export type DiagnosisPrompt = {
   systemInstruction: string;
-  // Stateless Gemini history: user turns, bounded prior assistant turns and
-  // the current user turn. Tool-call steps are appended by the orchestrator.
-  steps: AiStep[];
+  // Stateless history: user turns, bounded prior assistant turns and the
+  // current user turn. Tool-call items are appended by the orchestrator.
+  items: ConversationItem[];
 };
 
 // Research is passed as bounded data only. Provider narrative never reaches
@@ -98,9 +98,9 @@ export function buildDiagnosisPrompt(input: {
     symptom: input.sessionSymptom ? truncate(input.sessionSymptom, 2000) : null,
   };
 
-  const recentHistory: AiStep[] = input.history.slice(-env.GEMINI_HISTORY_LIMIT).map((message) => ({
-    type: message.role === 'USER' ? 'user_input' : 'model_output',
-    content: [{ type: 'text', text: truncate(message.content, 2000) }],
+  const recentHistory: ConversationItem[] = input.history.slice(-env.AI_HISTORY_LIMIT).map((message) => ({
+    kind: message.role === 'USER' ? 'user_text' : 'assistant_text',
+    text: truncate(message.content, 2000),
   }));
 
   return {
@@ -112,9 +112,6 @@ export function buildDiagnosisPrompt(input: {
       `Backend knowledge candidates: ${truncate(JSON.stringify(input.knowledge), 5000)}`,
       researchBlock(input.research),
     ].join('\n\n'),
-    steps: [
-      ...recentHistory,
-      { type: 'user_input', content: [{ type: 'text', text: truncate(input.userContent, 4000) }] },
-    ],
+    items: [...recentHistory, { kind: 'user_text', text: truncate(input.userContent, 4000) }],
   };
 }

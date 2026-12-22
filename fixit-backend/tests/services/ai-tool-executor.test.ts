@@ -7,10 +7,15 @@ vi.mock('../../src/services/knowledge.service.js', async (importOriginal) => {
   return { ...actual, searchErrorCodes: vi.fn(), getApprovedRepairSequence: vi.fn() };
 });
 
-vi.mock('../../src/services/ai/provider.js', () => ({ createAiInteraction: vi.fn() }));
+const { generateMock } = vi.hoisted(() => ({ generateMock: vi.fn() }));
+
+vi.mock('../../src/services/ai/providers/gemini.js', async () =>
+  (await import('../helpers/fake-ai-provider.js')).fakeGeminiModule(generateMock),
+);
 
 import { runDiagnosisTurn } from '../../src/services/ai/orchestrator.js';
-import { createAiInteraction, type AiStep } from '../../src/services/ai/provider.js';
+import type { ModelRequest } from '../../src/services/ai/types.js';
+import { toolCallResponse } from '../helpers/fake-ai-provider.js';
 import { diagnosisToolSpecs } from '../../src/services/ai/tool-definitions.js';
 import {
   executeToolCall,
@@ -182,25 +187,25 @@ describe('a tool result longer than 4000 characters', () => {
       compatibility: 'UNKNOWN' as const,
       reason: 'r'.repeat(300),
     }));
-    const respond = (id: string, name: string, args: unknown) => {
-      const step: AiStep = { type: 'function_call', id, name, arguments: args };
-      return { calls: [{ id, name, arguments: args, step }], steps: [step], text: '' };
-    };
-    vi.mocked(createAiInteraction)
-      .mockResolvedValueOnce(respond('call-parts', 'find_replacement_parts', { component: 'drain pump' }))
+    generateMock
+      .mockResolvedValueOnce(toolCallResponse('find_replacement_parts', { component: 'drain pump' }, 'call-parts'))
       .mockResolvedValueOnce(
-        respond('call-submit', 'submit_diagnosis_outcome', { reply: 'Here you go.', outcome: 'NEEDS_CLARIFICATION' }),
+        toolCallResponse(
+          'submit_diagnosis_outcome',
+          { reply: 'Here you go.', outcome: 'NEEDS_CLARIFICATION' },
+          'call-submit',
+        ),
       );
     const { input } = context('Find me a replacement drain pump');
     vi.mocked(input.partsSearch).mockResolvedValue({ note: 'n', candidates });
 
     const result = await runDiagnosisTurn(input);
 
-    const sent = vi.mocked(createAiInteraction).mock.calls[1]![0].steps.find((step) => step.type === 'function_result');
-    const [block] = sent!.result as { type: string; text: string }[];
-    expect(block!.type).toBe('text');
-    expect(block!.text).toHaveLength(4000);
-    expect(() => JSON.parse(block!.text)).toThrow(SyntaxError);
+    const request = generateMock.mock.calls[1]![0] as ModelRequest;
+    const sent = request.items.find((item) => item.kind === 'tool_result');
+    const output = sent?.kind === 'tool_result' ? sent.output : '';
+    expect(output).toHaveLength(4000);
+    expect(() => JSON.parse(output)).toThrow(SyntaxError);
     expect(result.parts?.candidates).toEqual(candidates);
   });
 });

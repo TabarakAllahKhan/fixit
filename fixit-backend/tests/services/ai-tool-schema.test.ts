@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { diagnosisTools } from '../../src/services/ai/tool-definitions.js';
+import { createGeminiProvider } from '../../src/services/ai/providers/gemini.js';
+import { diagnosisToolSpecs } from '../../src/services/ai/tool-definitions.js';
+import { SchemaIncompatibleError } from '../../src/services/ai/tools/schema.js';
 import {
   diagnosisOutcomeSchema,
   findReplacementPartsArgsSchema,
@@ -7,6 +9,14 @@ import {
   knowledgeDtoSchema,
   submitDiagnosisOutcomeSchema,
 } from '../../src/validators/ai.validator.js';
+
+const gemini = createGeminiProvider();
+const diagnosisTools = gemini.prepareTools(diagnosisToolSpecs).data as {
+  type: string;
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}[];
 
 // The provider declarations are flat Gemini function tools. This adapter keeps
 // the schema assertions below focused on the JSON Schema contract.
@@ -321,5 +331,40 @@ describe('get_repair_steps manufacturer-code contract', () => {
     expect(getRepairStepsArgsSchema.safeParse({ errorCode: 42 }).success).toBe(false);
     expect(getRepairStepsArgsSchema.safeParse({ errorCode: 'x'.repeat(37) }).success).toBe(false);
     expect(getRepairStepsArgsSchema.safeParse({}).success).toBe(false);
+  });
+});
+
+describe('Gemini schema format', () => {
+  const declare = (parameters: Record<string, unknown>) =>
+    gemini.prepareTools([{ name: 'probe', description: 'Probe', parameters }]).data;
+
+  it('rewrites a nullable field to its plain type, at any depth, keeping the description', () => {
+    const nullable = { description: 'Optional code', anyOf: [{ type: 'string', maxLength: 4 }, { type: 'null' }] };
+
+    expect(
+      declare({ type: 'object', properties: { codes: { type: 'array', items: nullable } } }),
+    ).toEqual([
+      {
+        type: 'function',
+        name: 'probe',
+        description: 'Probe',
+        parameters: {
+          type: 'object',
+          properties: {
+            codes: { type: 'array', items: { description: 'Optional code', type: 'string', maxLength: 4 } },
+          },
+        },
+      },
+    ]);
+  });
+
+  it('rejects a keyword or union without a declared outcome instead of dropping it', () => {
+    expect(() => declare({ type: 'object', properties: { code: { type: 'string', pattern: 'x' } } })).toThrow(
+      SchemaIncompatibleError,
+    );
+    expect(() => declare({ type: 'object', properties: { code: { type: 'string', pattern: 'x' } } })).toThrow(
+      /"probe".*"pattern" at properties\.code/,
+    );
+    expect(() => declare({ anyOf: [{ type: 'string' }, { type: 'number' }] })).toThrow(SchemaIncompatibleError);
   });
 });

@@ -26,13 +26,8 @@ import {
   toPersistedTrustedApplianceIdentity,
   type TrustedApplianceIdentity,
 } from './appliance-identity.js';
-import {
-  createAiInteraction,
-  type AiFunctionCall,
-  type AiProviderResponse,
-  type AiStep,
-  type AiToolChoice,
-} from './provider.js';
+import type { ConversationItem, ModelResponse, ToolCall, ToolChoice } from './types.js';
+import { getAiProvider, getDiagnosisTools } from './providers/index.js';
 import { buildDiagnosisPrompt } from './prompt.js';
 import {
   claimsCompatibility,
@@ -61,7 +56,6 @@ import {
   type SafetyCategory,
 } from './safety.js';
 import { brandSource, otherBrandSource } from '../../utils/manufacturerDomains.js';
-import { diagnosisTools } from './tool-definitions.js';
 import { lookupParts } from './tools/diagnosis-tools.js';
 import { executeToolCall, parseToolArguments, ToolCallError } from './tools/executor.js';
 import type { ToolState } from './tools/types.js';
@@ -94,7 +88,7 @@ export type OrchestratorInput = {
   research?: ResearchDto;
   // Prior USER turns for the restricted follow-up window (I3), oldest first.
   // Loaded separately from `history` so the window does not depend on
-  // GEMINI_HISTORY_LIMIT. When absent, the USER messages in `history` are used.
+  // AI_HISTORY_LIMIT. When absent, the USER messages in `history` are used.
   restrictionUserHistory?: readonly string[];
   // The session's persisted, user-entered error code (I4: trusted KB
   // error-code evidence must come from it or from the user's own messages).
@@ -139,7 +133,7 @@ type PartsIntent = {
   component?: string;
 };
 
-type ToolCallLike = Pick<AiFunctionCall, 'name'>;
+type ToolCallLike = Pick<ToolCall, 'name'>;
 
 function logToolFailure(
   reason: string,
@@ -1379,37 +1373,38 @@ export async function runDiagnosisTurn(input: OrchestratorInput): Promise<Orches
   const forcePartsLookup = intent.active && hasTrustedModel(input.identity);
 
   const prompt = buildDiagnosisPrompt(input);
-  // Gemini is used statelessly: the orchestrator owns the bounded history and
-  // replays provider steps verbatim, including function_call signatures.
-  const steps: AiStep[] = [...prompt.steps];
+  // Providers are used statelessly: the orchestrator owns the bounded history
+  // and hands each model turn's opaque continuation back to the adapter.
+  const provider = getAiProvider();
+  const items: ConversationItem[] = [...prompt.items];
   const state: ToolState = {};
   const seenToolCalls = new Set<string>();
   let toolCalls = 0;
 
-  for (let round = 0; round < env.GEMINI_MAX_TOOL_ROUNDS; round += 1) {
+  for (let round = 0; round < env.AI_MAX_TOOL_ROUNDS; round += 1) {
     // A lookup on round one must be followed by the structured outcome on
     // round two. Forcing the tool choice in the backend prevents the provider
     // from spending the whole loop on chained lookups and still caps work at
     // one lookup plus one final call per turn.
-    const toolChoice: AiToolChoice =
+    const toolChoice: ToolChoice =
       round === 0
         ? forcePartsLookup
           ? { mode: 'specific', name: 'find_replacement_parts' }
           : { mode: 'any' }
         : { mode: 'specific', name: 'submit_diagnosis_outcome' };
 
-    let response: AiProviderResponse;
+    let response: ModelResponse;
     try {
-      response = await createAiInteraction(
+      response = await provider.generate(
         {
-          systemInstruction: prompt.systemInstruction,
-          steps,
-          tools: diagnosisTools,
+          system: prompt.systemInstruction,
+          items,
+          tools: getDiagnosisTools(),
           toolChoice,
         },
-        // Diagnostics-only: labels provider rejections with the round and the
-        // effective tool choice without altering the request or retry policy.
-        { round, toolChoice },
+        // Diagnostics-only: labels provider rejections with the round without
+        // altering the request or retry policy.
+        { round },
       );
     } catch (error) {
       if (
@@ -1449,7 +1444,7 @@ export async function runDiagnosisTurn(input: OrchestratorInput): Promise<Orches
 
     const call = calls[0]!;
     toolCalls += 1;
-    if (toolCalls > env.GEMINI_MAX_TOOL_CALLS) {
+    if (toolCalls > env.AI_MAX_TOOL_CALLS) {
       failTool('AI tool-call limit exceeded', { round, finishReason, calls, totalToolCalls: toolCalls });
     }
 
@@ -1481,16 +1476,11 @@ export async function runDiagnosisTurn(input: OrchestratorInput): Promise<Orches
       });
     }
 
-    // Replay every model-generated step exactly as received (including thought
-    // signatures), then append the backend result. Neither is trusted as
-    // identity or as repair/parts authority.
-    steps.push(...(response.steps.length ? response.steps : [call.step]));
-    steps.push({
-      type: 'function_result',
-      name: call.name,
-      call_id: call.id,
-      result: [{ type: 'text', text: output }],
-    });
+    // Append the model's turn (replayed by the adapter exactly as received),
+    // then the backend result. Neither is trusted as identity or as
+    // repair/parts authority.
+    items.push({ kind: 'assistant_turn', calls, text: response.text, continuation: response.continuation });
+    items.push({ kind: 'tool_result', callId: call.id, name: call.name, output });
 
     if (state.final) {
       await ensureRequestedLookup(input, state.final, state, intent);
@@ -1499,7 +1489,7 @@ export async function runDiagnosisTurn(input: OrchestratorInput): Promise<Orches
   }
 
   failTool('AI tool-loop limit exceeded', {
-    round: env.GEMINI_MAX_TOOL_ROUNDS - 1,
+    round: env.AI_MAX_TOOL_ROUNDS - 1,
     totalToolCalls: toolCalls,
   });
 }

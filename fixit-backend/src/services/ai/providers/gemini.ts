@@ -1,57 +1,38 @@
 import { GoogleGenAI } from '@google/genai';
-import { env } from '../../config/env.js';
-import { logGeminiProviderFailure } from '../../utils/aiDiagnostics.js';
-import { ForcedToolNotCalledError } from '../../utils/aiErrors.js';
-import { HttpError } from '../../utils/httpError.js';
+import { env } from '../../../config/env.js';
+import { logAiProviderFailure } from '../../../utils/aiDiagnostics.js';
+import { ForcedToolNotCalledError } from '../../../utils/aiErrors.js';
+import { HttpError } from '../../../utils/httpError.js';
+import { SchemaIncompatibleError } from '../tools/schema.js';
+import type {
+  AiProvider,
+  ConversationItem,
+  JsonSchema,
+  ModelRequest,
+  ModelResponse,
+  PreparedTools,
+  ToolCall,
+  ToolSpec,
+} from '../types.js';
+import { providerError } from './errors.js';
 
-// Provider-neutral boundary for the diagnosis agent. The orchestrator works
-// only with these types; all Gemini-specific request/response shapes stay in
-// this module. One interaction is created per call. The SDK retries only
+// The Gemini adapter: every Gemini-specific request and response shape stays in
+// this module. It translates formats only; it never runs tools or reads
+// identity. One stateless interaction is created per call. The SDK retries only
 // transient 500/503/504 errors (at most 2 retries, one shared deadline); there
 // are no SDK continuation hops and no parallel model calls for a single turn.
 
-export type AiFunctionDeclaration = {
+type GeminiFunctionDeclaration = {
   type: 'function';
   name: string;
   description: string;
-  parameters: Record<string, unknown>;
+  parameters: JsonSchema;
 };
 
 // Steps are passed through verbatim when replaying stateless history. Gemini
 // may attach fields such as `signature` to model-generated steps; dropping them
 // would invalidate the next request.
-export type AiStep = { type: string; [key: string]: unknown };
-
-export type AiToolChoice = { mode: 'any' } | { mode: 'specific'; name: string };
-
-export type AiProviderRequest = {
-  systemInstruction: string;
-  steps: readonly AiStep[];
-  tools: readonly AiFunctionDeclaration[];
-  toolChoice: AiToolChoice;
-};
-
-export type AiFunctionCall = {
-  id: string;
-  name: string;
-  arguments: unknown;
-  // The unmodified provider step, replayed in the next stateless request.
-  step: AiStep;
-};
-
-export type AiProviderResponse = {
-  calls: AiFunctionCall[];
-  text: string;
-  // All model-generated steps exactly as received. Stateless Gemini history
-  // requires thoughts, signatures and function calls to be replayed verbatim.
-  steps: AiStep[];
-  finishReason?: string;
-};
-
-export type ProviderDiagnostics = {
-  round?: number;
-  toolChoice?: AiToolChoice;
-};
+type GeminiStep = { type: string; [key: string]: unknown };
 
 type GeminiInteractionLike = {
   id?: string;
@@ -65,10 +46,10 @@ let client: GoogleGenAI | null = null;
 
 function getClient(): GoogleGenAI {
   if (!env.GOOGLE_API_KEY) {
-    throw new HttpError(503, 'AI_NOT_CONFIGURED', 'AI provider is not configured');
+    throw providerError('NOT_CONFIGURED');
   }
   if (!client) {
-    // Retry policy is set explicitly per request in createAiInteraction, so a
+    // Retry policy is set explicitly per request in generate, so a
     // future SDK default cannot change it.
     client = new GoogleGenAI({ apiKey: env.GOOGLE_API_KEY });
   }
@@ -134,47 +115,120 @@ function isTimeout(error: unknown): boolean {
   );
 }
 
-// Stable, client-safe mapping. Provider text and request details are never
-// copied into the response; they go only to the sanitized diagnostic logger.
 function toHttpError(error: unknown): HttpError {
   if (error instanceof HttpError) return error;
 
   const status = statusOf(error);
-  if (isQuotaFailure(error)) {
-    return new HttpError(503, 'AI_RATE_LIMITED', 'AI provider is rate limited');
-  }
-  if (isPermissionFailure(error) || status === 401) {
-    return new HttpError(503, 'AI_NOT_CONFIGURED', 'AI provider credentials are invalid');
-  }
-  if (isTimeout(error)) {
-    return new HttpError(504, 'AI_TIMEOUT', 'AI provider timed out');
-  }
-  if (status === 400 || status === 422) {
-    return new HttpError(502, 'AI_PROVIDER_REJECTED', 'AI provider rejected the request');
-  }
-  if (status !== undefined && status >= 500) {
-    return new HttpError(503, 'AI_PROVIDER_UNAVAILABLE', 'AI provider is unavailable');
-  }
-  return new HttpError(502, 'AI_INVALID_RESPONSE', 'AI provider returned an invalid response');
+  if (isQuotaFailure(error)) return providerError('RATE_LIMITED');
+  if (isPermissionFailure(error) || status === 401) return providerError('AUTH');
+  if (isTimeout(error)) return providerError('TIMEOUT');
+  if (status === 400 || status === 422) return providerError('REJECTED');
+  if (status !== undefined && status >= 500) return providerError('UNAVAILABLE');
+  return providerError('INVALID_RESPONSE');
 }
 
-function stepRecord(value: unknown): AiStep | null {
+// Every neutral schema keyword has a declared outcome: these are sent unchanged,
+// `anyOf [X, null]` is rewritten to X, and anything else is rejected. Nothing is
+// dropped silently.
+const PASSED_KEYWORDS = new Set([
+  'type',
+  'properties',
+  'required',
+  'additionalProperties',
+  'items',
+  'enum',
+  'description',
+  'minLength',
+  'maxLength',
+  'minItems',
+  'maxItems',
+  'minimum',
+  'maximum',
+]);
+
+// Gemini's function schema subset gets the plain type for a nullable field.
+// Omission and null are equivalent at the Zod boundary, and the descriptions
+// tell the model how to omit them.
+function toGeminiSchema(tool: string, schema: JsonSchema, path = ''): JsonSchema {
+  const { anyOf, properties, items, ...rest } = schema;
+  const at = (segment: string) => (path ? `${path}.${segment}` : segment);
+  const unsupported = Object.keys(rest).find((keyword) => !PASSED_KEYWORDS.has(keyword));
+  if (unsupported) throw new SchemaIncompatibleError(tool, path, unsupported);
+
+  if (anyOf) {
+    const branches = anyOf as JsonSchema[];
+    const values = branches.filter((branch) => branch.type !== 'null');
+    if (branches.length !== 2 || values.length !== 1) throw new SchemaIncompatibleError(tool, path, 'anyOf');
+    return { ...rest, ...toGeminiSchema(tool, values[0]!, path) };
+  }
+  return {
+    ...rest,
+    ...(properties
+      ? {
+          properties: Object.fromEntries(
+            Object.entries(properties as Record<string, JsonSchema>).map(([name, child]) => [
+              name,
+              toGeminiSchema(tool, child, at(`properties.${name}`)),
+            ]),
+          ),
+        }
+      : {}),
+    ...(items ? { items: toGeminiSchema(tool, items as JsonSchema, at('items')) } : {}),
+  };
+}
+
+// Native Gemini Interactions API function declarations.
+function prepareTools(specs: readonly ToolSpec[]): PreparedTools {
+  const declarations: GeminiFunctionDeclaration[] = specs.map((spec) => ({
+    type: 'function',
+    name: spec.name,
+    description: spec.description,
+    parameters: toGeminiSchema(spec.name, spec.parameters),
+  }));
+  return { provider: 'gemini', data: declarations };
+}
+
+// Prepared tools and continuations are readable only by the adapter that made them.
+function ownData(value: PreparedTools): unknown {
+  if (value.provider !== 'gemini') throw new Error(`Gemini cannot read ${value.provider} data`);
+  return value.data;
+}
+
+function toSteps(item: ConversationItem): GeminiStep[] {
+  switch (item.kind) {
+    case 'user_text':
+      return [{ type: 'user_input', content: [{ type: 'text', text: item.text }] }];
+    case 'assistant_text':
+      return [{ type: 'model_output', content: [{ type: 'text', text: item.text }] }];
+    case 'assistant_turn':
+      // All model-generated steps exactly as received, including thoughts and
+      // signatures.
+      return ownData(item.continuation) as GeminiStep[];
+    case 'tool_result':
+      return [
+        {
+          type: 'function_result',
+          name: item.name,
+          call_id: item.callId,
+          result: [{ type: 'text', text: item.output }],
+        },
+      ];
+  }
+}
+
+function stepRecord(value: unknown): GeminiStep | null {
   const record = asRecord(value);
-  return typeof record?.type === 'string' ? (record as AiStep) : null;
+  return typeof record?.type === 'string' ? (record as GeminiStep) : null;
 }
 
-function functionCalls(steps: readonly AiStep[]): AiFunctionCall[] {
-  const calls: AiFunctionCall[] = [];
-  for (const step of steps) {
-    if (step.type !== 'function_call') continue;
-    calls.push({
+function functionCalls(steps: readonly GeminiStep[]): ToolCall[] {
+  return steps
+    .filter((step) => step.type === 'function_call')
+    .map((step) => ({
       id: typeof step.id === 'string' ? step.id : '',
       name: typeof step.name === 'string' ? step.name : '',
       arguments: step.arguments,
-      step,
-    });
-  }
-  return calls;
+    }));
 }
 
 function outputText(interaction: GeminiInteractionLike): string {
@@ -183,7 +237,7 @@ function outputText(interaction: GeminiInteractionLike): string {
   return '';
 }
 
-function generationConfig(request: AiProviderRequest): Record<string, unknown> {
+function generationConfig(request: ModelRequest): Record<string, unknown> {
   return {
     thinking_level: env.GEMINI_THINKING_LEVEL,
     max_output_tokens: env.GEMINI_MAX_OUTPUT_TOKENS,
@@ -194,19 +248,16 @@ function generationConfig(request: AiProviderRequest): Record<string, unknown> {
   };
 }
 
-export async function createAiInteraction(
-  request: AiProviderRequest,
-  diagnostics?: ProviderDiagnostics,
-): Promise<AiProviderResponse> {
+async function generate(request: ModelRequest, diagnostics?: { round: number }): Promise<ModelResponse> {
   try {
     const params = {
       // The validated env value is the single approved free-tier model. It is
       // never overridden per request and there is no fallback model.
       model: env.GEMINI_MODEL,
       generation_config: generationConfig(request),
-      system_instruction: request.systemInstruction,
-      input: request.steps,
-      tools: request.tools,
+      system_instruction: request.system,
+      input: request.items.flatMap(toSteps),
+      tools: ownData(request.tools),
       // Stateless: the orchestrator owns the bounded history and replays it.
       store: false,
     };
@@ -231,7 +282,7 @@ export async function createAiInteraction(
     const rawSteps = Array.isArray(interaction.steps) ? interaction.steps : [];
     const steps = rawSteps
       .map(stepRecord)
-      .filter((step): step is AiStep => step !== null);
+      .filter((step): step is GeminiStep => step !== null);
     const calls = functionCalls(steps);
 
     // Mirrors the previous provider rejection for a forced final tool that the
@@ -244,18 +295,29 @@ export async function createAiInteraction(
     return {
       calls,
       text: outputText(interaction),
-      steps,
+      continuation: { provider: 'gemini', data: steps },
       ...(typeof interaction.status === 'string' ? { finishReason: interaction.status } : {}),
     };
   } catch (error) {
     if (!(error instanceof HttpError)) {
-      logGeminiProviderFailure({
+      logAiProviderFailure('gemini', {
         model: env.GEMINI_MODEL,
         error,
         round: diagnostics?.round,
-        toolChoice: diagnostics?.toolChoice ?? request.toolChoice,
+        toolChoice: request.toolChoice,
       });
     }
     throw toHttpError(error);
   }
+}
+
+export function createGeminiProvider(): AiProvider {
+  return {
+    name: 'gemini',
+    get model() {
+      return env.GEMINI_MODEL;
+    },
+    prepareTools,
+    generate,
+  };
 }

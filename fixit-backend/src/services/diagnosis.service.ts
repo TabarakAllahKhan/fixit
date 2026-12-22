@@ -407,12 +407,12 @@ async function runTurn(
     where: { sessionId: session.id, ...excludeAnswered },
     select: messageDtoSelect,
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    take: env.GEMINI_HISTORY_LIMIT,
+    take: env.AI_HISTORY_LIMIT,
   });
   const history = historyRows.reverse().map(toMessageDto);
   // I3: the restricted follow-up window after a refused dangerous request is
   // counted in USER turns and loaded separately, so it does not depend on
-  // GEMINI_HISTORY_LIMIT or on how many assistant messages sit in between.
+  // AI_HISTORY_LIMIT or on how many assistant messages sit in between.
   const restrictionWindow = restrictedFollowUpWindow(env.SAFETY_FOLLOW_UP_USER_TURNS);
   const restrictionRows = await prisma.message.findMany({
     where: { sessionId: session.id, role: MessageRole.USER, ...excludeAnswered },

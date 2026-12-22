@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { toolCallResponse } from '../helpers/fake-ai-provider.js';
 import { ReviewStatus, SourceKind } from '../../src/generated/prisma/client.js';
 import { resolveTrustedApplianceIdentity } from '../../src/services/ai/appliance-identity.js';
 import { emptyDiagnosisContext, type DiagnosisContextDto } from '../../src/validators/ai.validator.js';
@@ -13,9 +14,9 @@ vi.mock('../../src/config/prisma.js', () => ({
   prisma: { errorCode: { findMany: findManyMock } },
 }));
 
-vi.mock('../../src/services/ai/provider.js', () => ({
-  createAiInteraction: createInteractionMock,
-}));
+vi.mock('../../src/services/ai/providers/gemini.js', async () =>
+  (await import('../helpers/fake-ai-provider.js')).fakeGeminiModule(createInteractionMock),
+);
 
 // Keep the real searchErrorCodes() so resolution is exercised against actual
 // backend candidates. Only the sequence lookup is stubbed with deterministic
@@ -69,13 +70,7 @@ const approvedSequence = {
 };
 
 function completion(name: string, args: unknown, id: string) {
-  const step = { type: 'function_call', id, name, arguments: args };
-  return {
-    calls: [{ id, name, arguments: args, step }],
-    steps: [step],
-    text: '',
-    finishReason: 'completed',
-  };
+  return toolCallResponse(name, args, id);
 }
 
 function input(context: DiagnosisContextDto = emptyDiagnosisContext()): OrchestratorInput {

@@ -176,28 +176,28 @@ export function logGroqProviderStatus(error: unknown): void {
   });
 }
 
-// Gemini provider failures use the same allowlist/redaction rules as the legacy
-// Groq logger. No conversation content, tool arguments, response bodies or
-// credentials are emitted.
-export function logGeminiProviderFailure({
-  model,
-  error,
-  round,
-  toolChoice,
-}: ProviderFailureDetails): void {
+// Response headers that carry each diagnosis provider's request id.
+const REQUEST_ID_HEADERS = { gemini: ['x-request-id', 'x-goog-request-id'] } as const;
+
+// Diagnosis provider failures, logged as `<provider>.provider_failure` with the
+// same allowlist/redaction rules as the legacy Groq logger. No conversation
+// content, tool arguments, response bodies or credentials are emitted.
+export function logAiProviderFailure(
+  provider: keyof typeof REQUEST_ID_HEADERS,
+  { model, error, round, toolChoice }: ProviderFailureDetails,
+): void {
   const record = asRecord(error);
   const body = asRecord(record?.error);
   const status = record?.status ?? (typeof record?.code === 'number' ? record.code : undefined);
   const rawMessage = error instanceof Error ? error.message : record?.message;
   const rawRequestId =
-    headerValue(record?.headers, 'x-request-id') ??
-    headerValue(record?.headers, 'x-goog-request-id') ??
+    REQUEST_ID_HEADERS[provider].map((name) => headerValue(record?.headers, name)).find((id) => id !== undefined) ??
     body?.request_id ??
     body?.requestId ??
     record?.request_id ??
     record?.requestId;
 
-  emit('error', 'gemini.provider_failure', {
+  emit('error', `${provider}.provider_failure`, {
     model: safeToken(model, 'unknown'),
     errorClass: safeToken(classNameOf(error), 'unknown'),
     errorName: safeToken(record?.name),

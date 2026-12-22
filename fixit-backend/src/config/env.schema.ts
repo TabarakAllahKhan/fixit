@@ -19,6 +19,17 @@ const optionalTrimmedString = z.preprocess(
   z.string().trim().min(1).optional(),
 );
 
+// The credential each diagnosis provider needs. Only the selected provider's
+// is required in production.
+const AI_PROVIDER_CREDENTIALS = { gemini: 'GOOGLE_API_KEY' } as const;
+
+// Limits of the diagnosis flow itself, whichever provider runs it. Each AI_*
+// name falls back to the GEMINI_* name it replaces, then to the default.
+const flowLimit = (max: number) => z.coerce.number().int().min(1).max(max).optional();
+// An empty AI_* placeholder counts as absent, so it never hides a GEMINI_* value.
+const aiFlowLimit = (max: number) =>
+  z.preprocess((value) => (typeof value === 'string' && value.trim() === '' ? undefined : value), flowLimit(max));
+
 // Pure schema with no dotenv loading, logging, or process exit. Keeping it pure
 // lets tests exercise the production guards directly.
 export const envSchema = z
@@ -96,6 +107,17 @@ export const envSchema = z
     GROQ_MAX_COMPLETION_TOKENS: z.coerce.number().int().min(256).max(8_192).default(1_200),
     GROQ_REASONING_EFFORT: z.enum(['none', 'default', 'low', 'medium', 'high']).default('low'),
 
+    // The diagnosis provider. Gemini is the only one, and there is no fallback
+    // to another provider.
+    AI_PROVIDER: z.preprocess(
+      (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+      z.enum(['gemini']).default('gemini'),
+    ),
+    // Bounds on one diagnosis turn and on the history sent with it.
+    AI_MAX_TOOL_ROUNDS: aiFlowLimit(5),
+    AI_MAX_TOOL_CALLS: aiFlowLimit(10),
+    AI_HISTORY_LIMIT: aiFlowLimit(50),
+
     // Google Gemini is the production AI provider for the diagnosis flow. The
     // credential is backend-only and must never reach the mobile client or logs.
     GOOGLE_API_KEY: optionalTrimmedString,
@@ -105,11 +127,12 @@ export const envSchema = z
     GEMINI_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(30_000),
     GEMINI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(256).max(8_192).default(3_000),
     GEMINI_THINKING_LEVEL: z.enum(['minimal', 'low', 'medium', 'high']).default('minimal'),
-    GEMINI_MAX_TOOL_ROUNDS: z.coerce.number().int().min(1).max(5).default(2),
-    GEMINI_MAX_TOOL_CALLS: z.coerce.number().int().min(1).max(10).default(3),
-    GEMINI_HISTORY_LIMIT: z.coerce.number().int().min(1).max(50).default(12),
+    // Older names of the AI_* limits above, still accepted.
+    GEMINI_MAX_TOOL_ROUNDS: flowLimit(5),
+    GEMINI_MAX_TOOL_CALLS: flowLimit(10),
+    GEMINI_HISTORY_LIMIT: flowLimit(50),
     // Restricted follow-up window after a refused dangerous request, counted
-    // in prior USER turns and independent of GEMINI_HISTORY_LIMIT. The safety
+    // in prior USER turns and independent of AI_HISTORY_LIMIT. The safety
     // module never uses fewer than 6 turns, whatever is configured here.
     SAFETY_FOLLOW_UP_USER_TURNS: z.coerce.number().int().min(1).max(50).default(6),
 
@@ -229,11 +252,12 @@ export const envSchema = z
       });
     }
 
-    if (!value.GOOGLE_API_KEY) {
+    const aiCredential = AI_PROVIDER_CREDENTIALS[value.AI_PROVIDER];
+    if (!value[aiCredential]) {
       ctx.addIssue({
         code: 'custom',
-        path: ['GOOGLE_API_KEY'],
-        message: 'GOOGLE_API_KEY is required in production',
+        path: [aiCredential],
+        message: `${aiCredential} is required in production when AI_PROVIDER=${value.AI_PROVIDER}`,
       });
     }
 
@@ -271,7 +295,14 @@ export const envSchema = z
         message: 'RATE_LIMIT_ENABLED cannot be disabled in production',
       });
     }
-  });
+  })
+  // The GEMINI_* limit names end here; the app reads only the AI_* values.
+  .transform(({ GEMINI_MAX_TOOL_ROUNDS, GEMINI_MAX_TOOL_CALLS, GEMINI_HISTORY_LIMIT, ...value }) => ({
+    ...value,
+    AI_MAX_TOOL_ROUNDS: value.AI_MAX_TOOL_ROUNDS ?? GEMINI_MAX_TOOL_ROUNDS ?? 2,
+    AI_MAX_TOOL_CALLS: value.AI_MAX_TOOL_CALLS ?? GEMINI_MAX_TOOL_CALLS ?? 3,
+    AI_HISTORY_LIMIT: value.AI_HISTORY_LIMIT ?? GEMINI_HISTORY_LIMIT ?? 12,
+  }));
 
 export type Env = z.infer<typeof envSchema>;
 

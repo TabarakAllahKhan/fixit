@@ -101,9 +101,9 @@ describe('environment schema', () => {
     expect(result.data.GEMINI_TIMEOUT_MS).toBe(30_000);
     expect(result.data.GEMINI_MAX_OUTPUT_TOKENS).toBe(3_000);
     expect(result.data.GEMINI_THINKING_LEVEL).toBe('minimal');
-    expect(result.data.GEMINI_MAX_TOOL_ROUNDS).toBe(2);
-    expect(result.data.GEMINI_MAX_TOOL_CALLS).toBe(3);
-    expect(result.data.GEMINI_HISTORY_LIMIT).toBe(12);
+    expect(result.data.AI_MAX_TOOL_ROUNDS).toBe(2);
+    expect(result.data.AI_MAX_TOOL_CALLS).toBe(3);
+    expect(result.data.AI_HISTORY_LIMIT).toBe(12);
     expect(result.data.SAFETY_FOLLOW_UP_USER_TURNS).toBe(6);
     expect(result.data.GOOGLE_API_KEY).toBeUndefined();
     expect(result.data.FIX_CONFIRMATION_TTL_SECONDS).toBe(600);
@@ -163,9 +163,9 @@ describe('environment schema', () => {
       expect(valid.data.GEMINI_TIMEOUT_MS).toBe(45_000);
       expect(valid.data.GEMINI_MAX_OUTPUT_TOKENS).toBe(2_000);
       expect(valid.data.GEMINI_THINKING_LEVEL).toBe('low');
-      expect(valid.data.GEMINI_MAX_TOOL_ROUNDS).toBe(3);
-      expect(valid.data.GEMINI_MAX_TOOL_CALLS).toBe(4);
-      expect(valid.data.GEMINI_HISTORY_LIMIT).toBe(8);
+      expect(valid.data.AI_MAX_TOOL_ROUNDS).toBe(3);
+      expect(valid.data.AI_MAX_TOOL_CALLS).toBe(4);
+      expect(valid.data.AI_HISTORY_LIMIT).toBe(8);
     }
 
     expect(failingPaths({ ...baseEnv, GEMINI_MODEL: 'gemini-3.1-pro-preview' })).toContain(
@@ -194,7 +194,7 @@ describe('environment schema', () => {
     expect(wider.success).toBe(true);
     if (wider.success) {
       expect(wider.data.SAFETY_FOLLOW_UP_USER_TURNS).toBe(10);
-      expect(wider.data.GEMINI_HISTORY_LIMIT).toBe(4);
+      expect(wider.data.AI_HISTORY_LIMIT).toBe(4);
     }
     // A smaller value parses, but the safety module clamps it to its
     // six-turn minimum (see restrictedFollowUpWindow in safety.test.ts).
@@ -453,5 +453,45 @@ describe('admin API settings', () => {
   it('rejects a short secret or one equal to JWT_ACCESS_SECRET', () => {
     expect(failingPaths({ ...baseEnv, ADMIN_JWT_SECRET: 'short' })).toContain('ADMIN_JWT_SECRET');
     expect(failingPaths({ ...baseEnv, ADMIN_JWT_SECRET: baseEnv.JWT_ACCESS_SECRET })).toContain('ADMIN_JWT_SECRET');
+  });
+});
+
+describe('AI provider configuration', () => {
+  const limits = (extra: Record<string, string>) => {
+    const result = parseEnv({ ...baseEnv, ...extra });
+    expect(result.success).toBe(true);
+    const data = result.data!;
+    return [data.AI_MAX_TOOL_ROUNDS, data.AI_MAX_TOOL_CALLS, data.AI_HISTORY_LIMIT];
+  };
+  const legacy = { GEMINI_MAX_TOOL_ROUNDS: '3', GEMINI_MAX_TOOL_CALLS: '4', GEMINI_HISTORY_LIMIT: '8' };
+
+  it('uses Gemini by default and when AI_PROVIDER is empty', () => {
+    expect(parseEnv(baseEnv).data?.AI_PROVIDER).toBe('gemini');
+    expect(parseEnv({ ...baseEnv, AI_PROVIDER: ' ' }).data?.AI_PROVIDER).toBe('gemini');
+    expect(parseEnv({ ...baseEnv, AI_PROVIDER: 'gemini' }).data?.AI_PROVIDER).toBe('gemini');
+  });
+
+  it('rejects a provider that does not exist yet', () => {
+    expect(failingPaths({ ...baseEnv, AI_PROVIDER: 'openai' })).toContain('AI_PROVIDER');
+  });
+
+  it('keeps the GEMINI_* limit names working', () => {
+    expect(limits({})).toEqual([2, 3, 12]);
+    expect(limits(legacy)).toEqual([3, 4, 8]);
+  });
+
+  it('prefers the AI_* names, and ignores them when empty', () => {
+    expect(limits({ ...legacy, AI_MAX_TOOL_ROUNDS: '4', AI_MAX_TOOL_CALLS: '5', AI_HISTORY_LIMIT: '20' })).toEqual([
+      4, 5, 20,
+    ]);
+    expect(limits({ ...legacy, AI_MAX_TOOL_ROUNDS: '', AI_MAX_TOOL_CALLS: ' ', AI_HISTORY_LIMIT: '' })).toEqual([
+      3, 4, 8,
+    ]);
+  });
+
+  it('bounds the AI_* names like the names they replace', () => {
+    expect(failingPaths({ ...baseEnv, AI_MAX_TOOL_ROUNDS: '6' })).toContain('AI_MAX_TOOL_ROUNDS');
+    expect(failingPaths({ ...baseEnv, AI_MAX_TOOL_CALLS: '0' })).toContain('AI_MAX_TOOL_CALLS');
+    expect(failingPaths({ ...baseEnv, AI_HISTORY_LIMIT: '51' })).toContain('AI_HISTORY_LIMIT');
   });
 });

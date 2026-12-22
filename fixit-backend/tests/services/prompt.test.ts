@@ -116,7 +116,7 @@ describe('buildDiagnosisPrompt identity separation', () => {
     expect(research!.length).toBeLessThanOrEqual(4200);
     // Research never enters the trusted identity block or the user turns.
     expect(blocks.find((block) => block.includes('Trusted appliance identity'))).not.toContain('partselect');
-    expect(JSON.stringify(prompt.steps)).not.toContain('yyyy');
+    expect(JSON.stringify(prompt.items)).not.toContain('yyyy');
   });
 
   it('distinguishes immediate hazards from technician-only hypotheses', () => {
@@ -175,11 +175,11 @@ describe('buildDiagnosisPrompt identity separation', () => {
 
     // Full conversation history remains available for normal diagnosis and
     // safety checks, but its model claim is not part of trusted identity.
-    expect(JSON.stringify(prompt.steps)).toContain('ASSISTANT-ONLY');
-    expect(prompt.steps).toEqual(
+    expect(JSON.stringify(prompt.items)).toContain('ASSISTANT-ONLY');
+    expect(prompt.items).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ type: 'model_output' }),
-        expect.objectContaining({ type: 'user_input' }),
+        expect.objectContaining({ kind: 'assistant_text' }),
+        expect.objectContaining({ kind: 'user_text' }),
       ]),
     );
   });
@@ -237,10 +237,7 @@ describe('buildDiagnosisPrompt identity separation', () => {
       knowledge: { unverified: false, errorCodes: [], repairSteps: [] },
     });
 
-    expect(prompt.steps.length).toBeLessThanOrEqual(1 + 12);
-    expect(prompt.steps.at(-1)).toMatchObject({
-      type: 'user_input',
-      content: [{ type: 'text', text: 'current question' }],
-    });
+    expect(prompt.items.length).toBeLessThanOrEqual(1 + 12);
+    expect(prompt.items.at(-1)).toEqual({ kind: 'user_text', text: 'current question' });
   });
 });

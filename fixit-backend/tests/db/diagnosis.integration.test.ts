@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { toolCallResponse } from '../helpers/fake-ai-provider.js';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../src/app.js';
@@ -22,17 +23,12 @@ const { createInteractionMock } = vi.hoisted(() => ({
   createInteractionMock: vi.fn(),
 }));
 
-vi.mock('../../src/services/ai/provider.js', () => ({
-  createAiInteraction: createInteractionMock,
-}));
+vi.mock('../../src/services/ai/providers/gemini.js', async () =>
+  (await import('../helpers/fake-ai-provider.js')).fakeGeminiModule(createInteractionMock),
+);
 
 function toolCompletion(name: string, args: unknown, id = 'call-1') {
-  const step = { type: 'function_call', id, name, arguments: args };
-  return {
-    calls: [{ id, name, arguments: args, step }],
-    steps: [step],
-    text: '',
-  };
+  return toolCallResponse(name, args, id);
 }
 
 function mockFinalOutcome(

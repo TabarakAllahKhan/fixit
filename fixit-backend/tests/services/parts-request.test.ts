@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { toolCallResponse } from '../helpers/fake-ai-provider.js';
 import { resolveTrustedApplianceIdentity } from '../../src/services/ai/appliance-identity.js';
 import { ForcedToolNotCalledError } from '../../src/utils/aiErrors.js';
 import {
@@ -11,7 +12,9 @@ import {
 
 const { createInteractionMock } = vi.hoisted(() => ({ createInteractionMock: vi.fn() }));
 
-vi.mock('../../src/services/ai/provider.js', () => ({ createAiInteraction: createInteractionMock }));
+vi.mock('../../src/services/ai/providers/gemini.js', async () =>
+  (await import('../helpers/fake-ai-provider.js')).fakeGeminiModule(createInteractionMock),
+);
 vi.mock('../../src/services/knowledge.service.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/services/knowledge.service.js')>();
   return { ...actual, searchErrorCodes: vi.fn(), getApprovedRepairSequence: vi.fn() };
@@ -65,8 +68,7 @@ function input(userContent: string, overrides: Partial<OrchestratorInput> = {}):
 }
 
 function completion(name: string, args: unknown, id = name) {
-  const step = { type: 'function_call', id, name, arguments: args };
-  return { calls: [{ id, name, arguments: args, step }], steps: [step], text: '' };
+  return toolCallResponse(name, args, id);
 }
 
 const lookup = (component = 'defrost heater') => completion('find_replacement_parts', { component });

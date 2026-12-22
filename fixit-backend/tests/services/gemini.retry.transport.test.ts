@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { env } from '../../src/config/env.js';
-import { createAiInteraction, type AiProviderRequest } from '../../src/services/ai/provider.js';
+import { createGeminiProvider } from '../../src/services/ai/providers/gemini.js';
+import type { ModelRequest } from '../../src/services/ai/types.js';
 
 // Exercises the REAL installed @google/genai retry engine against a stubbed
 // HTTP transport (globalThis.fetch). No network, no API key, no live calls.
@@ -8,10 +9,11 @@ import { createAiInteraction, type AiProviderRequest } from '../../src/services/
 const originalApiKey = env.GOOGLE_API_KEY;
 const originalFetch = globalThis.fetch;
 
-const request: AiProviderRequest = {
-  systemInstruction: 'System instruction',
-  steps: [{ type: 'user_input', content: [{ type: 'text', text: 'What is wrong?' }] }],
-  tools: [{ type: 'function', name: 'search_error_codes', description: 'Lookup', parameters: { type: 'object' } }],
+const provider = createGeminiProvider();
+const request: ModelRequest = {
+  system: 'System instruction',
+  items: [{ kind: 'user_text', text: 'What is wrong?' }],
+  tools: provider.prepareTools([{ name: 'search_error_codes', description: 'Lookup', parameters: { type: 'object' } }]),
   toolChoice: { mode: 'any' },
 };
 
@@ -44,7 +46,7 @@ describe('SDK retry policy over a stubbed transport', () => {
   it('retries a 503 and then succeeds', async () => {
     fetchMock.mockResolvedValueOnce(json(503, unavailable)).mockResolvedValueOnce(json(200, okBody));
 
-    const response = await createAiInteraction(request);
+    const response = await provider.generate(request);
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(response.calls[0]?.name).toBe('search_error_codes');
@@ -53,7 +55,7 @@ describe('SDK retry policy over a stubbed transport', () => {
   it('gives up after 3 attempts and maps to AI_PROVIDER_UNAVAILABLE', async () => {
     fetchMock.mockImplementation(() => Promise.resolve(json(503, unavailable)));
 
-    await expect(createAiInteraction(request)).rejects.toMatchObject({ code: 'AI_PROVIDER_UNAVAILABLE' });
+    await expect(provider.generate(request)).rejects.toMatchObject({ code: 'AI_PROVIDER_UNAVAILABLE' });
     expect(fetchMock).toHaveBeenCalledTimes(3);
   }, 15_000);
 
@@ -69,7 +71,7 @@ describe('SDK retry policy over a stubbed transport', () => {
       });
 
       const started = Date.now();
-      await expect(createAiInteraction(request)).rejects.toMatchObject({ code: 'AI_TIMEOUT' });
+      await expect(provider.generate(request)).rejects.toMatchObject({ code: 'AI_TIMEOUT' });
 
       // Never reaches the 3rd attempt, and finishes well before the full 1 s + 2 s backoff.
       expect(fetchMock.mock.calls.length).toBeLessThan(3);
@@ -82,7 +84,7 @@ describe('SDK retry policy over a stubbed transport', () => {
   it('does not retry a 429', async () => {
     fetchMock.mockResolvedValue(json(429, { error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'quota' } }));
 
-    await expect(createAiInteraction(request)).rejects.toMatchObject({ code: 'AI_RATE_LIMITED' });
+    await expect(provider.generate(request)).rejects.toMatchObject({ code: 'AI_RATE_LIMITED' });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
