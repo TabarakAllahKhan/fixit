@@ -5,19 +5,20 @@ at the start of every session. Contracts, technical history and lessons are in `
 §14; the long per-feature log of 2026-12-11 to 12-17 is §14.8). Replace stale content rather than appending, and keep
 this file under 200 lines. Do not trust this file blindly: check `git status`.
 
-**Last updated:** 2026-12-21.
+**Last updated:** 2026-12-22.
 
 ## 1. Now
 
-- **Admin backend and reports dashboard (2026-12-21): working together, no issues so far (user-reported 2026-12-21).**
-  Committed and pushed (`2a097fb`, `109afb1`). The user tested it locally; the deployed services are not yet checked.
+- **Admin backend and reports dashboard (2026-12-21): deployed (dashboard on Vercel, backend on Render) and working;
+  reports show up in the dashboard, also tested on the user's mobile phone (user-reported 2026-12-21).**
+  Committed and pushed (`2a097fb`, `109afb1`).
   Backend: `/admin/auth/{login,logout,me}`, `/admin/reports` (list, detail, `PATCH …/status`), `npm run admin:create`;
   contracts in `CONTEXT.md` §9a. Migration `20261221090000_add_admin` is applied to both Neon DBs; the first admin is on
   **development only** (do not rerun `admin:create`). `ADMIN_JWT_SECRET` is set locally and on the Render service `fixit`.
   Dashboard: `admin-dashboard/` (no TypeScript). It differs from the mockup where the API lacks data: Conversation ID
   column instead of the AI answer; no date filter, "unsafe first" sort, message-ID search or whole conversation.
-  Agent-run checks: backend tsc, ESLint, Vitest (2855 pass), Vite build, mock-API browser run. Not confirmed here: the
-  Render deploy, or a deployed dashboard with its origin in `CORS_ALLOWED_ORIGINS`.
+  Agent-run checks: backend tsc, ESLint, Vitest (2855 pass), Vite build, mock-API browser run. The deployment was not
+  checked by an agent.
 - **Chat keyboard fix (2026-12-21, committed and pushed `b7130de`):** on Android, scrolling the chat no longer closes
   the keyboard (`keyboardDismissMode` `none`). tsc and lint passed; not device-tested.
 - **Chat screen rebuilt from `chat-combined.html` (2026-12-18, committed, not device-tested).** Photo of the model
@@ -32,13 +33,13 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
 - **Admin dashboard mockup approved 2026-12-18:** `mockups/home-blue/admin-reports.html` (git-ignored, local only).
 - **Admin sign-in (Phase 1, 2026-12-21, committed):** `admin-dashboard/`, from mockup concept A. Backend CORS needs the
   dashboard origin (`http://localhost:5173` locally); `Retry-After` is unreadable (60 s used).
-- **Provider-independent AI tool calling: Phase 0 done, Phase 1 approved by the user (both 2026-12-21, uncommitted).**
-  Plan: vault `Decisions/Provider-Independent AI Tool Calling Architecture.md`. Phase 0: `gemini.request-golden.test.ts`
-  + snapshot (today's `interactions.create` calls; update only for an approved change; `get_repair_steps` execution and
-  the 4000-character result cut are not covered). Phase 1: `services/ai/types.ts`, `services/ai/tools/schema.ts`
-  (`compileToolSchema`) and `ai-tool-compiler.test.ts`; **not wired in**, Gemini unchanged. D1 (Zod as the single schema
-  source) accepted with it. Passed: full backend Vitest 2884/2884, `tsc` (both configs), ESLint on new files.
-  **Phase 2 not started: wait for the user to ask.** Open before it: D2a (needs compiler support) and D10.
+- **Provider-independent AI tool calling: Phase 2 completed and accepted 2026-12-22 (uncommitted).**
+  Plan: vault `Decisions/Provider-Independent AI Tool Calling Architecture.md`. Phases 0 and 1 are committed (`96b7ab8`).
+  Each tool is defined once in `services/ai/tools/diagnosis-tools.ts` and run by `tools/executor.ts`; D2a and D10
+  applied. Only Gemini request change: `codes.items` gains `minLength: 1`. Passed: backend Vitest 2908/2908, `tsc`,
+  ESLint 0 errors. Not run: DB tests, live Gemini. **Phase 3 not started: wait for the user to ask.**
+  **Known limitation, separate follow-up (plan §13):** tool results are cut at 4000 characters (incomplete JSON;
+  safety / trust notes or entries can be lost).
 - **Gemini 503 retry (pushed in `66c6805`, 2026-12-18; Render deploy not checked):** `services/ai/provider.ts` retries
   only 500/503/504, at most 2 times under one shared `GEMINI_TIMEOUT_MS` deadline; never 429; **no fallback model**
   (needs separate approval). Mocked tests only; no live recovery observed. `CONTEXT.md` §14.5.
@@ -59,9 +60,9 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
 
 ## 2. Git state
 
-- Branch `feat/backend-setup`, level with `origin/feat/backend-setup` (checked 2026-12-21); `HEAD` is `3f62ee4`.
+- Branch `feat/backend-setup`, level with `origin/feat/backend-setup` (checked 2026-12-22); `HEAD` is `96b7ab8`.
   Render auto-deploys pushes to this branch; push only when the user asks.
-- Uncommitted (2026-12-21): this file and the Phase 0 and 1 files (all untracked): `services/ai/types.ts`, `services/ai/tools/`, the golden test, its `__snapshots__/` and `ai-tool-compiler.test.ts`.
+- Uncommitted (2026-12-22): this file and the Phase 2 backend source and tests.
 - `core.autocrlf=true` with no `.gitattributes`: see `CONTEXT.md` §14.6 before relying on a fresh checkout.
 - `fixit-backend/flow-docs/` is local only (git-ignored); after backend changes run
   `node flow-docs/shared/build-source.cjs` from `fixit-backend/`. Obsidian vault `D:\fixit-vault` mirrors this file in
@@ -137,7 +138,7 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 ## 9. Open issues and decisions
 
 - **AI response reports:** open decisions are whether a report keeps copies of the two messages when the user deletes
-  the chat (they cascade today), recording who changed a status, and where the dashboard is hosted.
+  the chat (they cascade today) and recording who changed a status. The dashboard is hosted on Vercel.
 - **Add appliance:** with `+ Add` removed there is no clear way to add one from Saved Appliances. Decision needed.
 - **Session deletion** (review: "Approved with concerns"): delete-versus-appliance-delete deadlock risk and related
   items, unfixed and unproven (`CONTEXT.md` §14.2). Do not fix without approval.
@@ -175,8 +176,7 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 4. Package ID decision (`com.anonymous.fixit`) before wider distribution of the APK.
 5. Device-test the items in §8; add database tests for the gaps in §5 (running them needs approval).
 6. Pending design: the add-appliance decision and Appliances list follow-ups.
-7. AI response reports: backend + dashboard check passed (user-reported). If not yet done, (on request) deploy the
-   dashboard with `VITE_API_BASE_URL` set and its origin in `CORS_ALLOWED_ORIGINS`.
+7. AI response reports: deployed and working (user-reported 2026-12-21); no action pending.
 
 ## 11. Approval records
 

@@ -27,11 +27,14 @@ const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type:
 const text = (maxLength: number) => ({ type: 'string', minLength: 1, maxLength });
 const list = (maxItems: number, maxLength: number) => ({ type: 'array', maxItems, items: text(maxLength) });
 
+// Descriptions are asserted word for word by the Gemini request snapshot.
+const described = (schema: Record<string, unknown>) => ({ ...schema, description: expect.any(String) });
+
 describe('compileToolSchema: the four diagnosis argument schemas', () => {
   it('compiles search_error_codes arguments', () => {
     expect(compile(searchErrorCodeArgsSchema)).toStrictEqual({
       type: 'object',
-      properties: { codes: list(8, 16) },
+      properties: { codes: described(list(8, 16)) },
       additionalProperties: false,
     });
   });
@@ -39,7 +42,7 @@ describe('compileToolSchema: the four diagnosis argument schemas', () => {
   it('compiles get_repair_steps arguments from the input side of its transform', () => {
     expect(compile(getRepairStepsArgsSchema)).toStrictEqual({
       type: 'object',
-      properties: { errorCode: text(36) },
+      properties: { errorCode: described(text(36)) },
       required: ['errorCode'],
       additionalProperties: false,
     });
@@ -48,27 +51,64 @@ describe('compileToolSchema: the four diagnosis argument schemas', () => {
   it('compiles find_replacement_parts arguments', () => {
     expect(compile(findReplacementPartsArgsSchema)).toStrictEqual({
       type: 'object',
-      properties: { component: text(120), partNumber: text(64) },
+      properties: { component: described(text(120)), partNumber: described(text(64)) },
       required: ['component'],
       additionalProperties: false,
     });
   });
 
-  it('compiles submit_diagnosis_outcome arguments with every bound kept', () => {
+  it('compiles submit_diagnosis_outcome arguments without its hidden bounds', () => {
+    const string = { type: 'string' };
+    const strings = { type: 'array', items: string };
     expect(compile(submitDiagnosisOutcomeSchema)).toStrictEqual({
       type: 'object',
       properties: {
-        reply: text(4000),
+        reply: described(string),
         outcome: { type: 'string', enum: diagnosisOutcomeSchema.options },
-        followUpQuestion: nullable(text(1000)),
-        suspectedComponents: nullable(list(5, 200)),
-        diagnosticFacts: nullable(list(8, 4000)),
-        component: nullable(text(200)),
-        partNumber: nullable(text(64)),
-        troubleshootingSteps: nullable(list(8, 500)),
+        followUpQuestion: described(nullable(string)),
+        suspectedComponents: described(nullable(strings)),
+        diagnosticFacts: described(nullable(strings)),
+        component: described(nullable(string)),
+        partNumber: described(nullable(string)),
+        troubleshootingSteps: described(nullable(strings)),
       },
       required: ['reply', 'outcome'],
       additionalProperties: false,
+    });
+  });
+});
+
+describe("compileToolSchema: modelBounds: 'hidden'", () => {
+  const bounded = z.object({
+    text: z.string().min(1).max(5),
+    list: z.array(z.number().min(1).max(2)).min(1).max(3).nullable(),
+  });
+
+  it('hides every bound of the flagged schema and everything inside it', () => {
+    expect(compile(bounded.meta({ modelBounds: 'hidden' }))).toStrictEqual({
+      type: 'object',
+      properties: { text: { type: 'string' }, list: nullable({ type: 'array', items: { type: 'number' } }) },
+      required: ['text', 'list'],
+      additionalProperties: false,
+    });
+  });
+
+  it('leaves siblings of a flagged field bounded', () => {
+    expect(
+      properties(z.object({ a: z.string().max(5).meta({ modelBounds: 'hidden' }), b: z.string().max(5) })),
+    ).toStrictEqual({ a: { type: 'string' }, b: { type: 'string', maxLength: 5 } });
+  });
+
+  it('keeps the bounds without the flag, and Zod enforces them either way', () => {
+    expect(properties(bounded).text).toStrictEqual(text(5));
+    expect(submitDiagnosisOutcomeSchema.safeParse({ reply: 'x'.repeat(4001), outcome: 'UNRESOLVED' }).success).toBe(
+      false,
+    );
+  });
+
+  it('does not let the flag admit an unsupported keyword', () => {
+    expect(failureOf(z.object({ a: z.string().regex(/a/).meta({ modelBounds: 'hidden' }) }))).toMatchObject({
+      keyword: 'pattern',
     });
   });
 });
@@ -126,7 +166,8 @@ describe('compileToolSchema: allowlist', () => {
     ['literal', z.literal('a'), 'const'],
     ['exclusive bound', z.number().positive(), 'exclusiveMinimum'],
     ['default', z.string().default('a'), 'default'],
-    ['custom metadata', z.string().meta({ modelBounds: 'hidden' }), 'modelBounds'],
+    ['custom metadata', z.string().meta({ secret: true }), 'secret'],
+    ['unknown modelBounds value', z.string().meta({ modelBounds: 'shown' }), 'modelBounds'],
     ['general union', z.union([z.string().min(1), z.number()]), 'anyOf'],
     ['primitive union', z.union([z.string(), z.number()]), 'type'],
     ['tuple', z.tuple([z.string()]), 'prefixItems'],

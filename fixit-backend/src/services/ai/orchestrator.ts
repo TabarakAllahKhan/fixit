@@ -1,4 +1,3 @@
-import { ZodError } from 'zod';
 import { env } from '../../config/env.js';
 import { logAiToolFailure } from '../../utils/aiDiagnostics.js';
 import { ForcedToolNotCalledError } from '../../utils/aiErrors.js';
@@ -6,10 +5,6 @@ import { HttpError } from '../../utils/httpError.js';
 import { containsExactToken } from '../../utils/textMatching.js';
 import type { MessageDto } from '../../types/diagnosis.dto.js';
 import {
-  findReplacementPartsArgsSchema,
-  getRepairStepsArgsSchema,
-  searchErrorCodeArgsSchema,
-  submitDiagnosisOutcomeSchema,
   type CitationDto,
   type DiagnosisContextDto,
   type DiagnosisOutcome,
@@ -24,10 +19,6 @@ import type { ResearchDto } from '../../validators/research.validator.js';
 import {
   collectKnowledgeCitations,
   extractCandidateCodes,
-  getApprovedRepairSequence,
-  searchErrorCodes,
-  type ApprovedRepairSequence,
-  type KnowledgeApplianceContext,
 } from '../knowledge.service.js';
 import { hasManufacturerEvidence } from '../research.service.js';
 import {
@@ -53,7 +44,6 @@ import {
   mentionsRepairWork,
   namedPartReply,
   PARTS_COMPONENT_UNVERIFIED_REASON,
-  PARTS_DISABLED_NOTE,
   partsClauses,
 } from './parts-intent.js';
 import {
@@ -63,7 +53,6 @@ import {
   detectModelSafetyCategories,
   isAmbiguousFollowUp,
   isRestrictedComponent,
-  mentionsMicrowave,
   mentionsRestrictedFamily,
   mergeSafetyCategories,
   reportsWetConditions,
@@ -72,7 +61,18 @@ import {
   type SafetyCategory,
 } from './safety.js';
 import { brandSource, otherBrandSource } from '../../utils/manufacturerDomains.js';
-import { diagnosisToolNames, diagnosisTools } from './tool-definitions.js';
+import { diagnosisTools } from './tool-definitions.js';
+import { lookupParts } from './tools/diagnosis-tools.js';
+import { executeToolCall, parseToolArguments, ToolCallError } from './tools/executor.js';
+import type { ToolState } from './tools/types.js';
+import {
+  allConversationText,
+  isMicrowaveContext,
+  isRestrictedForPurchase,
+  restrictionWindowInput,
+  truncate,
+  userTexts,
+} from './turn-context.js';
 
 export type PartsSearchFn = (query: {
   brand: string;
@@ -107,30 +107,10 @@ export type OrchestratorInput = {
   sessionVerdict?: 'FIXED' | 'NEEDS_PART' | 'TECHNICIAN_REQUIRED' | 'UNRESOLVED' | null;
 };
 
-// The restricted follow-up window for this turn (see safety.ts).
-function restrictionWindowInput(input: OrchestratorInput) {
-  return {
-    history: input.history,
-    restrictionUserHistory: input.restrictionUserHistory,
-    restrictionWindow: env.SAFETY_FOLLOW_UP_USER_TURNS,
-  };
-}
-
 // `categories` decide this turn; `sticky` is what may be persisted (never a
 // hazard named only in a general question).
 function assessTurnSafety(input: OrchestratorInput): { categories: SafetyCategory[]; sticky: SafetyCategory[] } {
   return assessUserSafetyState({ ...restrictionWindowInput(input), userContent: input.userContent, context: input.context });
-}
-
-// CR-C: the appliance is known to be a microwave when the user says so (in
-// this turn, the bounded history or the restriction window) or a proposed
-// component names one. Its internal parts are then restricted.
-function isMicrowaveContext(input: OrchestratorInput, extra: ReadonlyArray<string | null | undefined> = []): boolean {
-  return mentionsMicrowave([
-    ...userTexts(input),
-    ...(input.restrictionUserHistory ?? []),
-    ...extra,
-  ]);
 }
 
 export type OrchestratorResult = {
@@ -146,15 +126,6 @@ export type OrchestratorResult = {
   issueFixChallenge: boolean;
 };
 
-type ToolState = {
-  final?: SubmitDiagnosisOutcome;
-  parts?: PartsDto;
-  partsComponent?: string;
-  // What happened to the lookup. Only RAN means a search actually completed.
-  partsStatus?: 'RAN' | 'DISABLED' | 'FAILED' | 'RESTRICTED' | 'NO_MODEL';
-  repairSequence?: ApprovedRepairSequence;
-};
-
 // The parts request this turn. `active`: a lookup is due now, because the user
 // asked (`current`) or just supplied what a pending request was waiting for.
 // `awaiting` without `active`: a pending request that is only carried forward.
@@ -167,10 +138,6 @@ type PartsIntent = {
   clause?: string;
   component?: string;
 };
-
-function truncate(value: string, max: number): string {
-  return value.length <= max ? value : `${value.slice(0, max - 3)}...`;
-}
 
 type ToolCallLike = Pick<AiFunctionCall, 'name'>;
 
@@ -198,65 +165,6 @@ function logToolFailure(
 function failTool(reason: string, details: Parameters<typeof logToolFailure>[1]): never {
   logToolFailure(reason, details);
   throw new HttpError(502, 'AI_INVALID_RESPONSE', reason);
-}
-
-function allConversationText(input: OrchestratorInput): string[] {
-  return [
-    input.userContent,
-    ...input.history.map((message) => message.content),
-    ...input.context.diagnosticFacts,
-  ];
-}
-
-function userTexts(input: Pick<OrchestratorInput, 'userContent' | 'history'>): string[] {
-  // Only the current and prior USER turns are reports of real conditions.
-  // Assistant history and diagnosticFacts are advisory model hypotheses.
-  return [
-    input.userContent,
-    ...input.history.filter((message) => message.role === 'USER').map((message) => message.content),
-  ];
-}
-
-type ErrorCodeResolution =
-  | { status: 'matched'; id: string }
-  | { status: 'ineligible'; reason: string };
-
-// errorCodeId is an internal database identifier and is never accepted from the
-// model. The model supplies a manufacturer code; the backend performs a fresh
-// knowledge search with the appliance's own brand and model scope, so
-// a code returned by search_error_codes is resolvable even when it was not
-// present in the precomputed prompt knowledge. `trusted` means approved with
-// an exact scope match. Only a single unambiguous trusted match may be used.
-async function resolveErrorCodeId(
-  input: OrchestratorInput,
-  errorCode: string,
-): Promise<ErrorCodeResolution> {
-  const normalized = errorCode.trim().toUpperCase();
-  const knowledge = await searchErrorCodes(
-    {
-      brand: input.identity.brand,
-      modelScope: input.identity.modelScope ?? undefined,
-    },
-    [normalized],
-    input.includeUnreviewed,
-  );
-  const matches = knowledge.errorCodes.filter(
-    (candidate) => candidate.code.trim().toUpperCase() === normalized && candidate.trusted,
-  );
-
-  if (matches.length === 0) {
-    return {
-      status: 'ineligible',
-      reason: 'The error code is unknown, not approved, or not applicable to this appliance.',
-    };
-  }
-  if (matches.length > 1) {
-    return {
-      status: 'ineligible',
-      reason: 'The error code matches more than one approved record; no repair sequence can be selected.',
-    };
-  }
-  return { status: 'matched', id: matches[0]!.id };
 }
 
 function mergeUnique(current: readonly string[], additions: readonly string[], max: number): string[] {
@@ -391,13 +299,6 @@ function withPendingParts(
     ...rest,
     pendingPartsRequest: { ...(intent.component ? { component: intent.component } : {}), awaiting },
   };
-}
-
-function isRestrictedForPurchase(input: OrchestratorInput, component: string): boolean {
-  return (
-    isRestrictedComponent(component, { microwave: isMicrowaveContext(input, [component]) }) ||
-    mentionsRestrictedFamily(component, restrictedFollowUpFamiliesFromHistory(restrictionWindowInput(input)))
-  );
 }
 
 function requestsRestrictedPart(input: OrchestratorInput, intent: PartsIntent): boolean {
@@ -1449,58 +1350,6 @@ function forcedToolFallback(
   };
 }
 
-async function lookupParts(
-  request: { component: string; partNumber?: string },
-  input: OrchestratorInput,
-  state: ToolState,
-): Promise<PartsDto> {
-  const trustedIdentity = input.identity;
-  state.partsComponent = request.component;
-  const done = (status: NonNullable<ToolState['partsStatus']>, parts: PartsDto): PartsDto => {
-    state.partsStatus = status;
-    state.parts = parts;
-    return parts;
-  };
-  // A restricted component (or the subject of a refused request still in
-  // the history window) is never looked up for user purchase. No provider
-  // call is made; decideOutcome() turns the turn into a professional-repair
-  // response.
-  if (isRestrictedForPurchase(input, request.component)) {
-    return done('RESTRICTED', {
-      note: 'This component is not safe for a user to replace. A qualified technician must diagnose and replace it.',
-      candidates: [],
-    });
-  }
-  // No model argument exists in the tool schema. The provider is called only
-  // with the resolved, provenance-bearing identity from this turn's fresh
-  // appliance row (or a valid versioned USER_MESSAGE model).
-  if (!hasTrustedModel(trustedIdentity)) {
-    return done('NO_MODEL', {
-      note: input.identity.modelConflict
-        ? 'Conflicting model numbers were reported. Confirm the exact model from the sticker before parts discovery.'
-        : 'Ask the user for the exact appliance model number before parts discovery.',
-      candidates: [],
-    });
-  }
-  // Parts discovery is optional. A provider failure must degrade to zero
-  // candidates instead of failing an otherwise valid diagnosis turn.
-  try {
-    const parts = await input.partsSearch({
-      brand: trustedIdentity.brand,
-      modelNumber: trustedIdentity.modelNumber,
-      modelSource: trustedIdentity.modelSource,
-      component: request.component,
-      ...(request.partNumber ? { partNumber: request.partNumber } : {}),
-    });
-    return done(parts.note === PARTS_DISABLED_NOTE ? 'DISABLED' : 'RAN', parts);
-  } catch {
-    return done('FAILED', {
-      note: 'Parts search is currently unavailable. No part listings could be verified.',
-      candidates: [],
-    });
-  }
-}
-
 // The lookup the user asked for runs even when the model skipped the forced
 // tool or picked a restricted part (see eligibleComponent for the order). With
 // no eligible component, the user is asked which part.
@@ -1514,67 +1363,6 @@ async function ensureRequestedLookup(
   if (state.partsStatus && state.partsStatus !== 'RESTRICTED') return;
   const component = eligibleComponent(input, final, intent);
   if (component) await lookupParts({ component: truncate(component, 120) }, input, state);
-}
-
-async function executeTool(
-  name: string,
-  args: unknown,
-  input: OrchestratorInput,
-  state: ToolState,
-): Promise<unknown> {
-  if (!diagnosisToolNames.has(name)) {
-    throw new HttpError(502, 'AI_INVALID_RESPONSE', 'AI provider requested an unknown tool');
-  }
-
-  if (name === 'search_error_codes') {
-    const parsed = searchErrorCodeArgsSchema.parse(args);
-    const codes = parsed.codes?.length ? parsed.codes : extractCandidateCodes(allConversationText(input));
-    const knowledge = await searchErrorCodes(
-      {
-        brand: input.identity.brand,
-        modelScope: input.identity.modelScope ?? undefined,
-      },
-      codes,
-      input.includeUnreviewed,
-    );
-    return knowledge;
-  }
-
-  if (name === 'get_repair_steps') {
-    const parsed = getRepairStepsArgsSchema.parse(args);
-    const resolved = await resolveErrorCodeId(input, parsed.errorCode);
-    let sequence: ApprovedRepairSequence;
-    if (resolved.status === 'ineligible') {
-      // An unknown, untrusted or ambiguous code is a normal ineligible result,
-      // never a provider rejection and never a model-supplied database ID.
-      sequence = { eligible: false, reason: resolved.reason, steps: [] };
-    } else {
-      sequence = await getApprovedRepairSequence(
-        resolved.id,
-        {
-          brand: input.identity.brand,
-          modelScope: input.identity.modelScope ?? undefined,
-        } satisfies KnowledgeApplianceContext,
-        input.includeUnreviewed,
-      );
-    }
-    state.repairSequence = sequence;
-    return {
-      eligible: sequence.eligible,
-      reason: sequence.reason,
-      stepCount: sequence.steps.length,
-      steps: sequence.steps,
-    };
-  }
-
-  if (name === 'find_replacement_parts') {
-    const parsed = findReplacementPartsArgsSchema.parse(args);
-    return lookupParts(parsed, input, state);
-  }
-
-  const parsed = submitDiagnosisOutcomeSchema.parse(args);
-  state.final = parsed;
-  return { accepted: true };
 }
 
 export async function runDiagnosisTurn(input: OrchestratorInput): Promise<OrchestratorResult> {
@@ -1666,26 +1454,11 @@ export async function runDiagnosisTurn(input: OrchestratorInput): Promise<Orches
     }
 
     let args: unknown;
-    if (typeof call.arguments === 'string') {
-      try {
-        args = JSON.parse(call.arguments);
-      } catch {
-        failTool('AI provider returned invalid tool arguments', {
-          round,
-          finishReason,
-          calls,
-          totalToolCalls: toolCalls,
-        });
-      }
-    } else if (call.arguments && typeof call.arguments === 'object' && !Array.isArray(call.arguments)) {
-      args = call.arguments;
-    } else {
-      failTool('AI provider returned invalid tool arguments', {
-        round,
-        finishReason,
-        calls,
-        totalToolCalls: toolCalls,
-      });
+    try {
+      args = parseToolArguments(call.arguments);
+    } catch (error) {
+      if (!(error instanceof ToolCallError)) throw error;
+      failTool(error.message, { round, finishReason, calls, totalToolCalls: toolCalls });
     }
 
     const signature = `${call.name}:${JSON.stringify(args)}`;
@@ -1694,18 +1467,17 @@ export async function runDiagnosisTurn(input: OrchestratorInput): Promise<Orches
     }
     seenToolCalls.add(signature);
 
-    let result: unknown;
+    let output: string;
     try {
-      result = await executeTool(call.name, args, input, state);
+      output = await executeToolCall(call.name, args, { input, state });
     } catch (error) {
-      const issuePaths =
-        error instanceof ZodError ? error.issues.map((issue) => issue.path.map(String)) : undefined;
-      failTool(error instanceof HttpError ? error.message : 'AI tool arguments failed validation', {
+      if (!(error instanceof ToolCallError)) throw error;
+      failTool(error.message, {
         round,
         finishReason,
         calls,
         totalToolCalls: toolCalls,
-        zodIssuePaths: issuePaths,
+        zodIssuePaths: error.zodIssuePaths,
       });
     }
 
@@ -1717,7 +1489,7 @@ export async function runDiagnosisTurn(input: OrchestratorInput): Promise<Orches
       type: 'function_result',
       name: call.name,
       call_id: call.id,
-      result: [{ type: 'text', text: truncate(JSON.stringify(result), 4000) }],
+      result: [{ type: 'text', text: output }],
     });
 
     if (state.final) {

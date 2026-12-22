@@ -232,7 +232,13 @@ export const diagnosisContextSchema = z.object({
 });
 
 export const searchErrorCodeArgsSchema = z.object({
-  codes: z.array(z.string().trim().min(1).max(16)).max(8).optional(),
+  codes: z
+    .array(z.string().trim().min(1).max(16))
+    .max(8)
+    .optional()
+    .describe(
+      'Exact code-like tokens to look up. Omit to use clues already in the conversation.',
+    ),
 });
 
 // The model supplies a human-readable manufacturer code, never an internal
@@ -244,28 +250,71 @@ export const getRepairStepsArgsSchema = z.object({
     .trim()
     .min(1)
     .max(36)
+    .describe(
+      'The manufacturer error code from Backend knowledge candidates (errorCodes[].code), e.g. FE. This is NOT the appliance model number and NOT an internal database UUID; the backend resolves it to the approved record.',
+    )
     .transform((value) => value.toUpperCase()),
 });
 
 export const findReplacementPartsArgsSchema = z.object({
-  component: z.string().trim().min(1).max(120),
-  partNumber: z.string().trim().min(1).max(64).optional(),
+  component: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .describe(
+      'The part the user named; otherwise the suspected component best supported by the diagnosis so far.',
+    ),
+  partNumber: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .optional()
+    .describe(
+      'Only a part number supplied by a backend tool result or knowledge record. Omit when unknown; never guess one.',
+    ),
 });
 
 // The model's final structured answer. It is advisory only: backend policy
 // decides the persisted verdict, compatibility and safe instruction content.
 // Optional values may be omitted or sent as null by the provider. Both forms
 // are equivalent here; every bound and enum still applies.
-export const submitDiagnosisOutcomeSchema = z.object({
-  reply: boundedText,
-  outcome: diagnosisOutcomeSchema,
-  followUpQuestion: z.string().trim().min(1).max(1000).nullable().optional(),
-  suspectedComponents: z.array(shortText).max(5).nullable().optional(),
-  diagnosticFacts: z.array(boundedText).max(8).nullable().optional(),
-  component: shortText.nullable().optional(),
-  partNumber: z.string().trim().min(1).max(64).nullable().optional(),
-  troubleshootingSteps: z.array(troubleshootingStepText).max(8).nullable().optional(),
-});
+// `modelBounds: 'hidden'`: the length and size limits below are enforced here
+// on every call but are not shown to the model (decision D2a).
+export const submitDiagnosisOutcomeSchema = z
+  .object({
+    reply: boundedText
+      .describe(
+        'The complete user-facing answer for this turn. Required in every call.',
+      ),
+    outcome: diagnosisOutcomeSchema,
+    followUpQuestion: z.string().trim().min(1).max(1000).nullable().optional()
+      .describe(
+        'One short diagnostic question, or null/omitted when none is needed. Omit for terminal outcomes such as TECHNICIAN_REQUIRED or UNRESOLVED.',
+      ),
+    suspectedComponents: z.array(shortText).max(5).nullable().optional()
+      .describe(
+        'Suspected component names, or null/omitted when there are none.',
+      ),
+    diagnosticFacts: z.array(boundedText).max(8).nullable().optional()
+      .describe(
+        'Observed diagnostic facts, or null/omitted when there are none.',
+      ),
+    component: shortText.nullable().optional()
+      .describe(
+        'Component for parts discovery, or null/omitted when no part is needed.',
+      ),
+    partNumber: z.string().trim().min(1).max(64).nullable().optional()
+      .describe(
+        'Part number only when a backend tool result or knowledge record supplied it, or null/omitted when unknown. Never guess one.',
+      ),
+    troubleshootingSteps: z.array(troubleshootingStepText).max(8).nullable().optional()
+      .describe(
+        'Up to 8 concrete, safe, non-invasive steps the user can do now (settings, cleaning accessible filters, checking the door is latched, resetting a tripped breaker), or null/omitted when none. Required for READY_FOR_CONFIRMATION unless approved repair steps were returned or the user reports the problem is solved. Never include opening panels, live electrical, gas, refrigerant or safety-device work.',
+      ),
+  })
+  .meta({ modelBounds: 'hidden' });
 
 export type TroubleshootingDto = z.infer<typeof troubleshootingDtoSchema>;
 export type SafetyDto = z.infer<typeof safetyDtoSchema>;
