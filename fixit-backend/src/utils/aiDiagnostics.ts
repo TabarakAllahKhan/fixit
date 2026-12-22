@@ -17,12 +17,15 @@ function redactKnownSecrets(value: string): string {
 
   // Exact configured values first. Empty/short placeholders are ignored so a
   // generic word like "test" cannot redact unrelated diagnostic text.
-  const secrets = [env.GOOGLE_API_KEY, env.GROQ_API_KEY, env.DATABASE_URL].filter(
+  const secrets = [env.GOOGLE_API_KEY, env.GROQ_API_KEY, env.OPENAI_API_KEY, env.DATABASE_URL].filter(
     (secret): secret is string => typeof secret === 'string' && secret.length >= 8,
   );
   for (const secret of secrets) {
     result = result.split(secret).join('[REDACTED]');
   }
+
+  // OpenAI-style keys, including the partly masked form its errors quote.
+  result = result.replace(/\bsk-[A-Za-z0-9_*-]{8,}/g, '[REDACTED]');
 
   // Credentials embedded in URLs, e.g. postgresql://user:password@host/db.
   result = result.replace(/([a-z][a-z\d+.-]*:\/\/)([^\s/@]+):([^\s/@]+)@/gi, '$1[REDACTED]@');
@@ -177,7 +180,10 @@ export function logGroqProviderStatus(error: unknown): void {
 }
 
 // Response headers that carry each diagnosis provider's request id.
-const REQUEST_ID_HEADERS = { gemini: ['x-request-id', 'x-goog-request-id'] } as const;
+const REQUEST_ID_HEADERS = {
+  gemini: ['x-request-id', 'x-goog-request-id'],
+  openai: ['x-request-id'],
+} as const;
 
 // Diagnosis provider failures, logged as `<provider>.provider_failure` with the
 // same allowlist/redaction rules as the legacy Groq logger. No conversation

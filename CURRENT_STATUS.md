@@ -33,13 +33,15 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
 - **Admin dashboard mockup approved 2026-12-18:** `mockups/home-blue/admin-reports.html` (git-ignored, local only).
 - **Admin sign-in (Phase 1, 2026-12-21, committed):** `admin-dashboard/`, from mockup concept A. Backend CORS needs the
   dashboard origin (`http://localhost:5173` locally); `Retry-After` is unreadable (60 s used).
-- **Provider-independent AI tool calling: Phase 4 (config, docs) completed 2026-12-22 (D6 accepted).** Plan: vault
-  `Decisions/Provider-Independent AI Tool Calling Architecture.md`. Phases 0-4 committed (`96b7ab8`, `55a40e0`, `a867a3f`). New: `AI_PROVIDER` (only `gemini`), `AI_*` flow limits falling back to `GEMINI_*` (no
-  Render change needed). Passed: backend Vitest 2916/2916, `tsc`, ESLint 0 errors. Not run: DB tests, live Gemini.
-  **Phase 5 (OpenAI) not started: wait for the user to ask.** Its prerequisite (plan §13,
-  Gemini schema check: `type` a single string, `additionalProperties` `false`, bare `null` branch) is done 2026-12-22,
-  **uncommitted, awaiting review**; full Vitest 2928/2928, `tsc` passed, ESLint 0 errors. **Separate follow-up:** tool results are cut at 4000 chars.
-- **Gemini 503 retry (pushed in `66c6805`, 2026-12-18; Render deploy not checked):** `services/ai/providers/gemini.ts` retries
+- **Provider-independent AI tool calling: Phase 5 (OpenAI adapter) built 2026-12-22, uncommitted, awaiting review.**
+  Plan: vault `Decisions/Provider-Independent AI Tool Calling Architecture.md`. Phases 0-4 and the schema-check
+  prerequisite are committed (through `047cb22`). `AI_PROVIDER=openai` uses `providers/openai.ts` (Responses API,
+  `openai@7.80.0`, strict tools); Gemini stays the default. `OPENAI_MODEL` has no default (user has not chosen one).
+  Mocked tests only: backend Vitest 2991/2991, `tsc` (both configs), ESLint clean. Not run: DB tests, any live Gemini or
+  OpenAI call. **Do not set `openai` on Render** (Phase 6, privacy/D9 not approved). Review: `include` removed; token
+  ceiling 32768; Render Node 22.24.0 is fine. **Open:** 5 older `npm audit` findings, via the `prisma` CLI, not loaded
+  by the server's Prisma client; not fixed. Tool results are cut at 4000 chars.
+- **Gemini 503 retry (pushed in `66c6805`, 2026-12-18; in Render's live `047cb22`, checked 2026-12-22):** `services/ai/providers/gemini.ts` retries
   only 500/503/504, at most 2 times under one shared `GEMINI_TIMEOUT_MS` deadline; never 429; **no fallback model**
   (needs separate approval). Mocked tests only; no live recovery observed. `CONTEXT.md` §14.5.
 - **Blue theme redesign, all screens (2026-12-14 to 12-17): committed and pushed** (through `748e0d8`). Welcome / Log in /
@@ -59,9 +61,9 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
 
 ## 2. Git state
 
-- Branch `feat/backend-setup`, level with `origin/feat/backend-setup` (checked 2026-12-22); `HEAD` is `a867a3f`.
-  Render auto-deploys pushes to this branch; push only when the user asks.
-- Uncommitted (2026-12-22): this file, `CONTEXT.md`, `providers/gemini.ts` and `ai-tool-schema.test.ts`.
+- Branch `feat/backend-setup`; `HEAD` is `047cb22` (checked 2026-12-22). Render auto-deploys pushes to this branch;
+  push only when the user asks.
+- Uncommitted (2026-12-22): Phase 5 (backend provider, config, diagnostics, tests, `package*.json`, `.env.example`, `CONTEXT.md`) and this file.
 - `core.autocrlf=true` with no `.gitattributes`: see `CONTEXT.md` §14.6 before relying on a fresh checkout.
 - `fixit-backend/flow-docs/` is local only (git-ignored); after backend changes run
   `node flow-docs/shared/build-source.cjs` from `fixit-backend/`. Obsidian vault `D:\fixit-vault` mirrors this file in
@@ -166,7 +168,7 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 
 ## 10. Next action
 
-1. **Gemini retry (pushed in `66c6805`):** check the Render deploy and watch real chats for 503 recovery.
+1. **AI Phase 5:** user review and acceptance, then commit on request (a push deploys). Also watch Gemini 503 recovery.
 2. **QA test on the preview APK** on QA's own phone against Render. Check that the APK was built with
    `EXPO_PUBLIC_API_URL` = the Render HTTPS URL; read the `[ocr-sticker:provider]` lines in the Render log. Render OCR
    baselines are in the vault, `OCR/Render Baselines/` (two `ocrtest` accounts there still need cleanup).
@@ -194,5 +196,4 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 | `admin-login.html` mockup, concept A "Split brand panel": web admin sign-in with its Lottie and Remotion; success redirects to the dashboard (user replied `approved A`; HTML mockup, no Penpot board) | 2026-12-21 |
 | `intake-saved.html` mockup: saved-appliance "New diagnosis" form in the blue theme (user replied `approved`; HTML mockup, no Penpot board; built 2026-12-18, not device-tested) | 2026-12-18 |
 | Saved Appliances empty state: blue app icon replaces the visor logo (user chat request; no board) | 2026-12-21 |
-
 Database test, commit and live provider approvals do not carry over to a new session.

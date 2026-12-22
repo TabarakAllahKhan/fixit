@@ -31,6 +31,7 @@
     "groq-sdk": "^1.6.0",
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.5.0",
+    "openai": "7.80.0",
     "pg": "^8.23.1",
     "sharp": "^0.35.6",
     "swagger-ui-express": "^5.0.1",

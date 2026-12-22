@@ -1,0 +1,207 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`strict tool schemas > converts the diagnosis tools 1`] = `
+[
+  {
+    "description": "Look up error-code candidates for the trusted appliance brand. Use when an error code is known or suspected. A brand + code match does not confirm the appliance: only candidates marked trusted are authoritative, and a code with several meanings for this brand is returned untrusted.",
+    "name": "search_error_codes",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "codes": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 16,
+                "minLength": 1,
+                "type": "string",
+              },
+              "maxItems": 8,
+              "type": "array",
+            },
+            {
+              "type": "null",
+            },
+          ],
+          "description": "Exact code-like tokens to look up. Omit to use clues already in the conversation.",
+        },
+      },
+      "required": [
+        "codes",
+      ],
+      "type": "object",
+    },
+    "strict": true,
+    "type": "function",
+  },
+  {
+    "description": "Retrieve a complete approved, user-safe repair sequence. The backend resolves the error code to an approved record and rejects partial, unreviewed, unsafe or inapplicable sequences.",
+    "name": "get_repair_steps",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "errorCode": {
+          "description": "The manufacturer error code from Backend knowledge candidates (errorCodes[].code), e.g. FE. This is NOT the appliance model number and NOT an internal database UUID; the backend resolves it to the approved record.",
+          "maxLength": 36,
+          "minLength": 1,
+          "type": "string",
+        },
+      },
+      "required": [
+        "errorCode",
+      ],
+      "type": "object",
+    },
+    "strict": true,
+    "type": "function",
+  },
+  {
+    "description": "Search for replacement parts using the backend-trusted appliance identity. Only a suspected component (and optional part number) may be supplied; the backend supplies the trusted brand and model. Use it when the user asks to find or buy a part, or when the evidence supports a failed component. Do not call it when the trusted model number is missing (ask for the model instead), during an immediate hazard, or for a restricted or safety-critical component (capacitors, thermal fuses and safety devices, gas hardware, sealed refrigeration parts, mains wiring, door switches and interlocks, microwave internal parts). Call it at most once per request; after a result, including a disabled, failed or empty one, submit the outcome. Listings do not confirm a fault, do not change the verdict, carry no confirmed price or stock, and are compatible only as far as the result marks them.",
+    "name": "find_replacement_parts",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "component": {
+          "description": "The part the user named; otherwise the suspected component best supported by the diagnosis so far.",
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string",
+        },
+        "partNumber": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+          "description": "Only a part number supplied by a backend tool result or knowledge record. Omit when unknown; never guess one.",
+        },
+      },
+      "required": [
+        "component",
+        "partNumber",
+      ],
+      "type": "object",
+    },
+    "strict": true,
+    "type": "function",
+  },
+  {
+    "description": "Finish the turn with the user-facing reply and proposed diagnostic state. Always use this tool instead of plain final text. reply and outcome are mandatory; omit optional fields that do not apply (or send null). Use READY_FOR_CONFIRMATION only after giving concrete safe troubleshootingSteps the user can try and then report back on; never use FIXED (only the user can confirm a fix). Use NEEDS_CLARIFICATION while information is missing; reserve TECHNICIAN_REQUIRED for immediate hazards or confirmed professional-only work. Never include dangerous repair instructions in reply, followUpQuestion or troubleshootingSteps.",
+    "name": "submit_diagnosis_outcome",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "component": {
+          "anyOf": [
+            {
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+          "description": "Component for parts discovery, or null/omitted when no part is needed.",
+        },
+        "diagnosticFacts": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string",
+              },
+              "type": "array",
+            },
+            {
+              "type": "null",
+            },
+          ],
+          "description": "Observed diagnostic facts, or null/omitted when there are none.",
+        },
+        "followUpQuestion": {
+          "anyOf": [
+            {
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+          "description": "One short diagnostic question, or null/omitted when none is needed. Omit for terminal outcomes such as TECHNICIAN_REQUIRED or UNRESOLVED.",
+        },
+        "outcome": {
+          "enum": [
+            "NEEDS_CLARIFICATION",
+            "NEEDS_MODEL_NUMBER",
+            "READY_FOR_CONFIRMATION",
+            "NEEDS_PART",
+            "TECHNICIAN_REQUIRED",
+            "UNRESOLVED",
+            "FIXED",
+          ],
+          "type": "string",
+        },
+        "partNumber": {
+          "anyOf": [
+            {
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+          "description": "Part number only when a backend tool result or knowledge record supplied it, or null/omitted when unknown. Never guess one.",
+        },
+        "reply": {
+          "description": "The complete user-facing answer for this turn. Required in every call.",
+          "type": "string",
+        },
+        "suspectedComponents": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string",
+              },
+              "type": "array",
+            },
+            {
+              "type": "null",
+            },
+          ],
+          "description": "Suspected component names, or null/omitted when there are none.",
+        },
+        "troubleshootingSteps": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string",
+              },
+              "type": "array",
+            },
+            {
+              "type": "null",
+            },
+          ],
+          "description": "Up to 8 concrete, safe, non-invasive steps the user can do now (settings, cleaning accessible filters, checking the door is latched, resetting a tripped breaker), or null/omitted when none. Required for READY_FOR_CONFIRMATION unless approved repair steps were returned or the user reports the problem is solved. Never include opening panels, live electrical, gas, refrigerant or safety-device work.",
+        },
+      },
+      "required": [
+        "reply",
+        "outcome",
+        "followUpQuestion",
+        "suspectedComponents",
+        "diagnosticFacts",
+        "component",
+        "partNumber",
+        "troubleshootingSteps",
+      ],
+      "type": "object",
+    },
+    "strict": true,
+    "type": "function",
+  },
+]
+`;

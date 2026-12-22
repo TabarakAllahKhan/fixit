@@ -46,6 +46,12 @@ process.env.GEMINI_THINKING_LEVEL = 'minimal';
 process.env.GEMINI_MAX_TOOL_ROUNDS = '2';
 process.env.GEMINI_MAX_TOOL_CALLS = '3';
 process.env.GEMINI_HISTORY_LIMIT = '12';
+// Gemini unless a suite selects OpenAI itself, whatever the shell exports.
+delete process.env.AI_PROVIDER;
+delete process.env.OPENAI_API_KEY;
+delete process.env.OPENAI_MODEL;
+delete process.env.OPENAI_TIMEOUT_MS;
+delete process.env.OPENAI_MAX_OUTPUT_TOKENS;
 process.env.FIX_CONFIRMATION_TTL_SECONDS = '600';
 process.env.PARTS_PROVIDER = 'none';
 process.env.PARTS_ALLOWED_DOMAINS = 'samsung.com,lg.com,partselect.com';

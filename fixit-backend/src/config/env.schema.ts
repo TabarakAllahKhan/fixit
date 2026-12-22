@@ -21,7 +21,7 @@ const optionalTrimmedString = z.preprocess(
 
 // The credential each diagnosis provider needs. Only the selected provider's
 // is required in production.
-const AI_PROVIDER_CREDENTIALS = { gemini: 'GOOGLE_API_KEY' } as const;
+const AI_PROVIDER_CREDENTIALS = { gemini: 'GOOGLE_API_KEY', openai: 'OPENAI_API_KEY' } as const;
 
 // Limits of the diagnosis flow itself, whichever provider runs it. Each AI_*
 // name falls back to the GEMINI_* name it replaces, then to the default.
@@ -107,11 +107,11 @@ export const envSchema = z
     GROQ_MAX_COMPLETION_TOKENS: z.coerce.number().int().min(256).max(8_192).default(1_200),
     GROQ_REASONING_EFFORT: z.enum(['none', 'default', 'low', 'medium', 'high']).default('low'),
 
-    // The diagnosis provider. Gemini is the only one, and there is no fallback
-    // to another provider.
+    // The diagnosis provider. Gemini is the default, and there is no fallback
+    // from one provider to another.
     AI_PROVIDER: z.preprocess(
       (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
-      z.enum(['gemini']).default('gemini'),
+      z.enum(['gemini', 'openai']).default('gemini'),
     ),
     // Bounds on one diagnosis turn and on the history sent with it.
     AI_MAX_TOOL_ROUNDS: aiFlowLimit(5),
@@ -131,6 +131,14 @@ export const envSchema = z
     GEMINI_MAX_TOOL_ROUNDS: flowLimit(5),
     GEMINI_MAX_TOOL_CALLS: flowLimit(10),
     GEMINI_HISTORY_LIMIT: flowLimit(50),
+    // OpenAI, used only when AI_PROVIDER=openai. Backend-only credential; never
+    // log it. The model has no default: choosing it is a deliberate decision.
+    OPENAI_API_KEY: optionalTrimmedString,
+    OPENAI_MODEL: optionalTrimmedString,
+    OPENAI_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(30_000),
+    // Includes reasoning tokens on a reasoning model, so the ceiling leaves room
+    // to raise it for one without a code change.
+    OPENAI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(256).max(32_768).default(3_000),
     // Restricted follow-up window after a refused dangerous request, counted
     // in prior USER turns and independent of AI_HISTORY_LIMIT. The safety
     // module never uses fewer than 6 turns, whatever is configured here.
@@ -232,6 +240,14 @@ export const envSchema = z
           ctx.addIssue({ code: 'custom', path: [name], message: `${name} is required when MAIL_PROVIDER=brevo` });
         }
       }
+    }
+
+    if (value.AI_PROVIDER === 'openai' && !value.OPENAI_MODEL) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['OPENAI_MODEL'],
+        message: 'OPENAI_MODEL is required when AI_PROVIDER=openai',
+      });
     }
 
     if (value.NODE_ENV !== 'production') return;

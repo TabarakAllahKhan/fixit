@@ -33,7 +33,7 @@ citations, parts compatibility, confirmation challenges, persistence and complet
 | Database | PostgreSQL (Neon) via Prisma 7.10.1 + `@prisma/adapter-pg` (keep `prisma`, `@prisma/client`, adapter in lockstep; Prisma 8 renames `@default(uuid(7))`) |
 | Validation | Zod 4 (env, requests, tool I/O, AI outcomes, persisted JSON) |
 | Auth | bcryptjs hashes, HS256 JWT access tokens (`sub` = user id, 15 min), opaque SHA-256-hashed rotating refresh tokens (30 days) |
-| Diagnosis AI | Provider chosen by `AI_PROVIDER` (only `gemini`, the default): Gemini Interactions API (`@google/genai`), model locked to `gemini-3.5-flash-lite`; bounded tool loop with forced final `submit_diagnosis_outcome`. Tools are provider-neutral; each provider has an adapter (§3) |
+| Diagnosis AI | Provider chosen by `AI_PROVIDER`: `gemini` (default; Interactions API, `@google/genai`, model locked to `gemini-3.5-flash-lite`) or `openai` (Responses API, `openai` 7.80.0; never run live); bounded tool loop with forced final `submit_diagnosis_outcome`. Tools are provider-neutral; each provider has an adapter (§3) |
 | Optional providers | Groq (`groq-sdk`) only for opt-in browser research (`RESEARCH_PROVIDER`), parts search (`PARTS_PROVIDER=groq_browser`) and sticker OCR (`OCR_STICKER_PROVIDER=groq`); all off by default. Groq is **not** a diagnosis provider (tool-calling attempts failed 2026-11-23) |
 | OCR | Local `tesseract.js` 7 (both OCR endpoints) + `sharp` 0.35 (preprocessing). `/ocr/sticker` can use Groq Vision first (`OCR_STICKER_PROVIDER=groq`, §7.2). Photos never persisted |
 | Tests | Vitest 5 + Supertest 7. `npm test` DB-free; `test:db` isolated `fixit-test` only; `test:ocr-real` real Tesseract on local fixtures |
@@ -55,7 +55,7 @@ fixit-backend/
 │  │  ├─ diagnosis.service.ts     # AI turns (/messages, /initial-reply), idempotency, confirm/complete
 │  │  ├─ ai/                      # orchestrator, prompt, safety, appliance-identity, parts-intent, turn-context, types (neutral)
 │  │  │  ├─ tools/                #   canonical tool definitions (Zod), schema compiler, executor
-│  │  │  └─ providers/            #   gemini.ts adapter, errors.ts, index.ts (selects by AI_PROVIDER)
+│  │  │  └─ providers/            #   gemini.ts and openai.ts adapters, errors.ts, index.ts (selects by AI_PROVIDER)
 │  │  ├─ knowledge.service.ts     # approval/scope/safety-aware KB retrieval
 │  │  ├─ research.service.ts, parts.service.ts, groq.service.ts   # optional, off by default
 │  │  ├─ appliance-scan.service.ts                 # error-code OCR
@@ -636,8 +636,9 @@ complete returnable sequence (LG `FE`, `TOP_LOAD`). Not promoted to production.
 | Password reset | `PASSWORD_RESET_HMAC_SECRET` (≥32; required in production; must differ from `JWT_ACCESS_SECRET`; unset → 503), `PASSWORD_RESET_CODE_TTL_MINUTES` 15, `PASSWORD_RESET_MAX_ATTEMPTS` 5, `PASSWORD_RESET_RESEND_COOLDOWN_SECONDS` 60, `PASSWORD_RESET_MAX_PER_HOUR` 5, `PASSWORD_RESET_MIN_RESPONSE_MS` 1500 |
 | Mail | `MAIL_PROVIDER` none \| console \| brevo (default none; production requires brevo), `MAIL_TIMEOUT_MS` 5000 (1000–10000), `BREVO_API_KEY` and `BREVO_SENDER_EMAIL` (required when brevo), `BREVO_SENDER_NAME` `Fixit` |
 | Rate limits | `RATE_LIMIT_ENABLED` true, `RATE_LIMIT_WINDOW_MS` 60000, `RATE_LIMIT_AUTH_MAX` 30, `RATE_LIMIT_MESSAGE_MAX` 60, `TRUST_PROXY_HOPS` 0 (0–5, digits only; verified Render value unknown) |
-| Diagnosis AI | `AI_PROVIDER` `gemini` (only value; no fallback provider), `AI_MAX_TOOL_ROUNDS` 2 (1–5), `AI_MAX_TOOL_CALLS` 3 (1–10), `AI_HISTORY_LIMIT` 12 (1–50), `SAFETY_FOLLOW_UP_USER_TURNS` 6 (never fewer than 6). The older `GEMINI_MAX_TOOL_ROUNDS`, `GEMINI_MAX_TOOL_CALLS`, `GEMINI_HISTORY_LIMIT` apply when the `AI_*` name is unset or empty |
+| Diagnosis AI | `AI_PROVIDER` `gemini` (default) \| `openai` (no fallback between providers), `AI_MAX_TOOL_ROUNDS` 2 (1–5), `AI_MAX_TOOL_CALLS` 3 (1–10), `AI_HISTORY_LIMIT` 12 (1–50), `SAFETY_FOLLOW_UP_USER_TURNS` 6 (never fewer than 6). The older `GEMINI_MAX_TOOL_ROUNDS`, `GEMINI_MAX_TOOL_CALLS`, `GEMINI_HISTORY_LIMIT` apply when the `AI_*` name is unset or empty |
 | Gemini | `GOOGLE_API_KEY` (required in production when `AI_PROVIDER=gemini`), `GEMINI_MODEL` (locked), `GEMINI_TIMEOUT_MS` 30000, `GEMINI_MAX_OUTPUT_TOKENS` 3000, `GEMINI_THINKING_LEVEL` minimal |
+| OpenAI | Read only when `AI_PROVIDER=openai`: `OPENAI_API_KEY` (required in production), `OPENAI_MODEL` (required, no default), `OPENAI_TIMEOUT_MS` 30000, `OPENAI_MAX_OUTPUT_TOKENS` 3000 (256–32768; includes reasoning tokens) |
 | Diagnosis | `FIX_CONFIRMATION_TTL_SECONDS` 600, `ALLOW_UNREVIEWED_KNOWLEDGE` false (startup failure in production) |
 | Optional Groq | `GROQ_API_KEY` (required in production only when a Groq research or parts provider is enabled; Vision OCR without it falls back to Tesseract), `GROQ_MODEL` `openai/gpt-oss-20b`, `GROQ_TIMEOUT_MS`, `GROQ_MAX_RETRIES` (other `GROQ_*` bounds are legacy, validated but unused) |
 | Research / parts | `RESEARCH_PROVIDER` (off by default) + `RESEARCH_*` allowlists/bounds; `PARTS_PROVIDER` none \| groq_browser, `PARTS_ALLOWED_DOMAINS`, `PARTS_MAX_RESULTS`, `PARTS_TIMEOUT_MS` |
@@ -739,10 +740,18 @@ Mobile clients must reach the API at `http://<LAN-IP>:3000` (`EXPO_PUBLIC_API_UR
   `submit_diagnosis_outcome`; trusted appliance context is injected, not a tool.
 - Provider-independent tools: each is defined once (`services/ai/tools/`), Fixit validates and
   runs it, and `services/ai/providers/` adapters only translate formats (they never run tools,
-  read identity or drop schema keywords). Gemini is the default and only provider; no automatic
+  read identity or drop schema keywords). Gemini is the default; OpenAI is selectable but not
+  approved for production traffic (live evaluation and privacy review pending). No automatic
   fallback; one call per round. An adapter's schema check also rejects a `type` that is not a single
   string, an `additionalProperties` other than `false` and a nullable `null` branch holding more than
-  its `type`; the OpenAI adapter must do the same.
+  its `type`; both adapters do.
+- OpenAI adapter: strict function calling; optional properties are sent as required and nullable, and
+  `null` is removed at exactly those paths before Zod. Stateless (`store: false`, output items
+  replayed). The SDK's retry is off; the adapter retries only 500/503/504, at most 2 times under one
+  `OPENAI_TIMEOUT_MS` deadline. `include` is not sent: OpenAI returns reasoning `encrypted_content`
+  by default when `store` is `false` (docs checked 2026-12-22; no live call). Running out of output
+  tokens before a complete tool call fails the turn (502), with no retry. OpenAI suggests reserving
+  25,000 tokens when first trying a reasoning model.
 - Sticker OCR (approved 2026-12-12): Groq Vision is the primary reader when enabled, Tesseract is the fallback
   (§7.2). No result merging, and a Vision model number is never `DETECTED`.
 - Open decisions: D6 (parts provider enablement in production; a separate deployment decision), D7
@@ -1147,6 +1156,9 @@ for eventual production. Before deployment:
 - Take a **Neon snapshot before any QA traffic**.
 
 **Backend / Render settings (planned list; verify against the live service):**
+- Checked read-only 2026-12-22: root `fixit-backend/`, build `npm ci --include=dev && npm run build`, start
+  `npm start`, Node 22.24.0 (from `NODE_VERSION=22`), auto-deploy on commits pushed to `feat/backend-setup`, live
+  commit `047cb22`, no health check path. Environment variable values were not read.
 - Review env vars: with `NODE_ENV=production` the server refuses to start without `PASSWORD_RESET_HMAC_SECRET`,
   `MAIL_PROVIDER=brevo`, the Brevo key and sender, and `GOOGLE_API_KEY` (`CONTEXT.md` §9).
 - `TRUST_PROXY_HOPS` exists (default 0). Set it only after Render's hop count is verified from evidence; if it cannot

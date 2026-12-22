@@ -471,8 +471,40 @@ describe('AI provider configuration', () => {
     expect(parseEnv({ ...baseEnv, AI_PROVIDER: 'gemini' }).data?.AI_PROVIDER).toBe('gemini');
   });
 
-  it('rejects a provider that does not exist yet', () => {
-    expect(failingPaths({ ...baseEnv, AI_PROVIDER: 'openai' })).toContain('AI_PROVIDER');
+  it('rejects a provider that does not exist', () => {
+    expect(failingPaths({ ...baseEnv, AI_PROVIDER: 'anthropic' })).toContain('AI_PROVIDER');
+  });
+
+  it('does not need any OpenAI setting while Gemini is selected', () => {
+    const result = parseEnv(baseEnv);
+    expect(result.success).toBe(true);
+    expect(result.data?.OPENAI_MODEL).toBeUndefined();
+    expect(result.data?.OPENAI_TIMEOUT_MS).toBe(30_000);
+    expect(result.data?.OPENAI_MAX_OUTPUT_TOKENS).toBe(3_000);
+  });
+
+  it('accepts an OpenAI output limit large enough for a reasoning model', () => {
+    const result = parseEnv({ ...baseEnv, OPENAI_MAX_OUTPUT_TOKENS: '25000' });
+    expect(result.data?.OPENAI_MAX_OUTPUT_TOKENS).toBe(25_000);
+    expect(failingPaths({ ...baseEnv, OPENAI_MAX_OUTPUT_TOKENS: '32769' })).toContain('OPENAI_MAX_OUTPUT_TOKENS');
+  });
+
+  it('requires a model when OpenAI is selected, with no default', () => {
+    expect(failingPaths({ ...baseEnv, AI_PROVIDER: 'openai' })).toContain('OPENAI_MODEL');
+    expect(failingPaths({ ...baseEnv, AI_PROVIDER: 'openai', OPENAI_MODEL: ' ' })).toContain('OPENAI_MODEL');
+    expect(parseEnv({ ...baseEnv, AI_PROVIDER: 'openai', OPENAI_MODEL: 'test-model' }).success).toBe(true);
+  });
+
+  it('requires the OpenAI key, not the Google one, in production with OpenAI', () => {
+    const paths = failingPaths({
+      ...baseEnv,
+      NODE_ENV: 'production',
+      AI_PROVIDER: 'openai',
+      OPENAI_MODEL: 'test-model',
+      GOOGLE_API_KEY: '',
+    });
+    expect(paths).toContain('OPENAI_API_KEY');
+    expect(paths).not.toContain('GOOGLE_API_KEY');
   });
 
   it('keeps the GEMINI_* limit names working', () => {
