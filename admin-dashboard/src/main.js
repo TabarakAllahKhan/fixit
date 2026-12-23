@@ -3,6 +3,7 @@ import './styles/base.css';
 import './styles/login.css';
 import './styles/responsive.css';
 import './styles/dashboard.css';
+import { getAdmin } from './auth/auth.js';
 import { renderDashboard } from './views/dashboard/dashboard.js';
 import { renderLogin } from './views/login.js';
 
@@ -15,12 +16,16 @@ function mount() {
   return screen;
 }
 
-function showLogin() {
-  document.title = 'Fixit — Admin sign-in';
-  renderLogin(mount(), {
-    onSignedIn: (admin) => renderDashboard(mount(), admin, { onSignedOut: showLogin }),
-  });
+function showDashboard(admin) {
+  renderDashboard(mount(), admin, { onSignedOut: showLogin });
 }
 
-// The token lives in memory only, so every page load starts signed out.
-showLogin();
+function showLogin() {
+  document.title = 'Fixit — Admin sign-in';
+  renderLogin(mount(), { onSignedIn: showDashboard });
+}
+
+// A stored session survives a refresh.
+const admin = getAdmin();
+if (admin) showDashboard(admin);
+else showLogin();

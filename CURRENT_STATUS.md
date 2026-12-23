@@ -9,6 +9,10 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
 
 ## 1. Now
 
+- **Admin dashboard stays signed in across a refresh (2026-12-23): uncommitted, not deployed to Vercel.** The token and
+  admin are in `sessionStorage` (`fixit.admin.session`); a 401 or sign-out clears it. Checked in Chrome against a fake
+  API (refresh, expiry, sign-out) and `vite build`; not checked against the real backend. No refresh token: the admin
+  token still expires after 30 minutes by default (`ADMIN_ACCESS_TOKEN_TTL_SECONDS`).
 - **Parts from any HTTPS site (2026-12-23): uncommitted, awaiting review; not deployed, no live search run**
   (`CONTEXT.md` §12). The domain allowlist no longer hides listings; it only gates `VERIFIED`. A listing must name the
   whole part or carry the exact part number; a model match alone no longer counts. A broad name takes the one more

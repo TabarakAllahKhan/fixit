@@ -666,7 +666,7 @@ Serves the separate Vercel dashboard for reviewing `AiResponseReport` rows. Inde
 - **Tokens:** HS256 JWT, `ADMIN_JWT_SECRET`, audience `fixit-admin`, `type: admin-access`, claim `tv` = tokenVersion,
   30 min default. `services/adminToken.service.ts`. Mobile tokens (other secret, audience `fixit-app`) never validate here
   and the reverse. Sent as `Authorization: Bearer`; no cookies, so CORS needs only the dashboard origin in
-  `CORS_ALLOWED_ORIGINS` (`PATCH` is already allowed). The dashboard should keep the token in memory.
+  `CORS_ALLOWED_ORIGINS` (`PATCH` is already allowed). The dashboard keeps the token in `sessionStorage` (survives refresh, cleared with the tab).
 - **Middleware** `requireAdmin`: verifies the token, loads the `Admin` row (one PK lookup), rejects a deleted admin or
   `tv !== tokenVersion`. Logout increments `tokenVersion` (revokes all of that admin's tokens). No refresh tokens: after
   expiry the admin logs in again.
