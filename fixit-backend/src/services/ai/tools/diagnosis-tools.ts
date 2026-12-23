@@ -62,13 +62,28 @@ async function resolveErrorCodeId(
   return { status: 'matched', id: matches[0]!.id };
 }
 
+// "fan motor" becomes "evaporator fan motor" when that is the only suspected
+// component ending in the requested name. With none, or several, it stays broad.
+function moreSpecificComponent(component: string, input: OrchestratorInput): string {
+  // A restricted name is left as asked, so the turn is handled as restricted.
+  if (isRestrictedForPurchase(input, component)) return component;
+  const suffix = ` ${component.trim().toLowerCase()}`;
+  const specific = new Set(
+    input.context.suspectedComponents
+      .map((item) => item.trim().toLowerCase())
+      .filter((item) => item.endsWith(suffix) && !isRestrictedForPurchase(input, item)),
+  );
+  return specific.size === 1 ? [...specific][0]! : component;
+}
+
 export async function lookupParts(
   request: { component: string; partNumber?: string | null },
   input: OrchestratorInput,
   state: ToolState,
 ): Promise<PartsDto> {
   const trustedIdentity = input.identity;
-  state.partsComponent = request.component;
+  const component = moreSpecificComponent(request.component, input);
+  state.partsComponent = component;
   const done = (status: NonNullable<ToolState['partsStatus']>, parts: PartsDto): PartsDto => {
     state.partsStatus = status;
     state.parts = parts;
@@ -102,7 +117,7 @@ export async function lookupParts(
       brand: trustedIdentity.brand,
       modelNumber: trustedIdentity.modelNumber,
       modelSource: trustedIdentity.modelSource,
-      component: request.component,
+      component,
       ...(request.partNumber?.trim() ? { partNumber: request.partNumber.trim() } : {}),
     });
     return done(parts.note === PARTS_DISABLED_NOTE ? 'DISABLED' : 'RAN', parts);

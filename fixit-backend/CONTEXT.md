@@ -641,7 +641,7 @@ complete returnable sequence (LG `FE`, `TOP_LOAD`). Not promoted to production.
 | OpenAI | Read only when `AI_PROVIDER=openai`: `OPENAI_API_KEY` (required in production), `OPENAI_MODEL` (required, no default), `OPENAI_TIMEOUT_MS` 30000, `OPENAI_MAX_OUTPUT_TOKENS` 3000 (256–32768; includes reasoning tokens) |
 | Diagnosis | `FIX_CONFIRMATION_TTL_SECONDS` 600, `ALLOW_UNREVIEWED_KNOWLEDGE` false (startup failure in production) |
 | Optional Groq | `GROQ_API_KEY` (required in production only when a Groq research or parts provider is enabled; Vision OCR without it falls back to Tesseract), `GROQ_MODEL` `openai/gpt-oss-20b`, `GROQ_TIMEOUT_MS` and `GROQ_MAX_RETRIES` (no current effect: parts, research and Vision set their own timeout and do not retry; other `GROQ_*` bounds are legacy, validated but unused) |
-| Research / parts | `RESEARCH_PROVIDER` (off by default) + `RESEARCH_*` allowlists/bounds; `PARTS_PROVIDER` none \| groq_browser, `PARTS_ALLOWED_DOMAINS`, `PARTS_MAX_RESULTS`, `PARTS_TIMEOUT_MS` |
+| Research / parts | `RESEARCH_PROVIDER` (off by default) + `RESEARCH_*` allowlists/bounds; `PARTS_PROVIDER` none \| groq_browser, `PARTS_ALLOWED_DOMAINS` (`VERIFIED` label only), `PARTS_MAX_RESULTS`, `PARTS_TIMEOUT_MS` |
 | OCR | `OCR_STICKER_ENABLED` true, `OCR_STICKER_PROVIDER` tesseract \| groq (default tesseract), `OCR_VISION_MODEL` `qwen/qwen3.8-27b` (only value), `OCR_VISION_TIMEOUT_MS` 8000, `OCR_VISION_DAILY_LIMIT` 200; `groq` uses `GROQ_API_KEY` |
 
 Test-only (`.env.test`, git-ignored): `TEST_DATABASE_URL`, `TEST_DIRECT_URL`, `RUN_DB_TESTS=1`;
@@ -773,7 +773,7 @@ Mobile clients must reach the API at `http://<LAN-IP>:3000` (`EXPO_PUBLIC_API_UR
   apply, so a transient 5xx is not retried (SDK retries would also retry 429 and sleep past the deadline). Our timer
   raises `GroqTimeoutError` (504 `AI_TIMEOUT`), decided by the aborted signal, never by the error name, and no timeout
   is retried. `parts.search` logs `elapsedMs`, `timeoutMs`, `timedOut`, `toolsExecuted`, `parseFailures`, the raw and
-  survivor counts, and up to 50 rejected hosts per stage with counts (allowlist: per raw result; relevance: per
+  survivor counts, and up to 50 rejected hosts per stage with counts (URL: per raw result; relevance: per
   distinct page). `groq.provider_failure` carries the three timing fields. A failed lookup logs no `parts.search`.
   By default it omits the provider's free text (`omitProviderText`): no message or failed generation, type and code only
   when they are fixed identifiers, request id only from the response headers. The SDK's own timer is set 1 s behind
@@ -785,10 +785,19 @@ Mobile clients must reach the API at `http://<LAN-IP>:3000` (`EXPO_PUBLIC_API_UR
   does not show the part is unavailable or incompatible. After a search with no listings, `withoutPartsAbsence` removes
   model claims that cite a database or say the part is not found, sold or compatible; hedged and advice sentences
   stay, as does safety or technician advice that shares a sentence with a claim. English patterns only, and only on the turn that searched.
-- Listing rules (`parts.service.ts`): one listing per URL, keeping the richer page text. `VERIFIED` needs the
+- Sources (2026-12-23): the search is not restricted to any site (no `include_domains`) and any public HTTPS URL
+  may be listed if it passes the relevance rule below. `PARTS_ALLOWED_DOMAINS` now only decides who can earn `VERIFIED`.
+  Research keeps its own allowlists. `parts.search` logs `urlSurvivors` and `urlRejected` (formerly `allowlist…`).
+- Listing rules (`parts.service.ts`): one listing per URL, keeping the richer page text. `VERIFIED` needs a listed source and the
   exact model, the part and compatibility wording in the same line or sentence; questions and "check / if /
-  make sure" wording do not count. A listing that never names the part carries
-  `PARTS_COMPONENT_UNVERIFIED_REASON`; when none names it, "I found" claims are removed from the reply.
+  make sure" wording do not count.
+- Relevance (2026-12-23): a listing is shown only with the exact part number, or every word of the part name in one
+  line or sentence. For display, plurals count, as do fan/blower, indoor/evaporator/IDU and outdoor/condenser/ODU, and
+  filler words ("assembly", "genuine", "replacement") are not required; `VERIFIED` still needs the requested words.
+  A title naming only the other unit (outdoor for indoor) is dropped unless it has the exact part number. The appliance
+  model alone is not enough, so a model catalogue that does not name the part is dropped.
+- Broad names (2026-12-23): `lookupParts` searches the one stored suspected component that ends in the requested name
+  ("fan motor" → "evaporator fan motor"); with none or several, the requested name is kept.
 - Phase C live check (2026-12-07, simulated Samsung RF28T5001SR; 2 Groq searches, 2 Gemini requests): the
   connection worked, restricted and disabled paths made no call. Found three defects (`VERIFIED` possible
   from unrelated words; fetched page text dropped on a duplicate URL; a model catalogue announced as the

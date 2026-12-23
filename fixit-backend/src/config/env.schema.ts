@@ -149,6 +149,8 @@ export const envSchema = z
     FIX_CONFIRMATION_TTL_SECONDS: z.coerce.number().int().min(60).max(86_400).default(600),
     // Disabled by default. Enable only for controlled browser-search testing.
     PARTS_PROVIDER: z.enum(['none', 'groq_browser']).default('none'),
+    // Only these sources can earn the VERIFIED label. Listings from any other
+    // HTTPS site are still searched for and shown.
     PARTS_ALLOWED_DOMAINS: z
       .string()
       .trim()

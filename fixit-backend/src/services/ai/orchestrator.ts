@@ -31,7 +31,6 @@ import { getAiProvider, getDiagnosisTools } from './providers/index.js';
 import { buildDiagnosisPrompt } from './prompt.js';
 import {
   claimsCompatibility,
-  claimsFoundComponent,
   withoutPartsAbsence,
   claimsPartsResults,
   claimsPartsSearch,
@@ -39,7 +38,6 @@ import {
   detectPartsRequest,
   mentionsRepairWork,
   namedPartReply,
-  PARTS_COMPONENT_UNVERIFIED_REASON,
   partsClauses,
 } from './parts-intent.js';
 import {
@@ -248,8 +246,6 @@ const PARTS_FAILED_NOTE =
 const PARTS_EMPTY_NOTE =
   "I searched the web, but no result passed Fixit's source checks, so I have no listing to show. This does not mean the part is unavailable or incompatible. A technician or authorised parts seller can check using your exact model number.";
 const PARTS_UNVERIFIED_NOTE = 'The listings found are unverified.';
-const PARTS_COMPONENT_UNVERIFIED_NOTE =
-  'I could not verify that any of these pages lists the part you asked about. They are unverified related pages.';
 const PARTS_VERIFIED_NOTE = 'Check each listing against your model before buying.';
 const PARTS_UNCONFIRMED_FAULT_NOTE =
   'These listings are for reference only: it has not been confirmed that this part is faulty.';
@@ -365,10 +361,6 @@ function eligibleComponent(
   ].find((item): item is string => Boolean(item?.trim()) && !isRestrictedForPurchase(input, item!));
 }
 
-function noListingNamesPart(candidates: PartsDto['candidates']): boolean {
-  return candidates.length > 0 && candidates.every((item) => item.reason === PARTS_COMPONENT_UNVERIFIED_REASON);
-}
-
 function partsRequestNotes(
   input: OrchestratorInput,
   state: ToolState,
@@ -382,10 +374,7 @@ function partsRequestNotes(
   if (candidates.length === 0) return [PARTS_EMPTY_NOTE];
   const notes = candidates.some((candidate) => candidate.compatibility === 'VERIFIED')
     ? [PARTS_VERIFIED_NOTE]
-    : [
-        noListingNamesPart(candidates) ? PARTS_COMPONENT_UNVERIFIED_NOTE : PARTS_UNVERIFIED_NOTE,
-        COMPATIBILITY_NOTE,
-      ];
+    : [PARTS_UNVERIFIED_NOTE, COMPATIBILITY_NOTE];
   if (outcome === 'TECHNICIAN_REQUIRED') notes.push(PARTS_TECHNICIAN_NOTE);
   else if (outcome !== 'NEEDS_PART') notes.push(PARTS_UNCONFIRMED_FAULT_NOTE);
   return notes;
@@ -1125,9 +1114,6 @@ function decideOutcome(
   const falsePartsClaim = (sentence: string): boolean =>
     (!searchRan && claimsPartsSearch(sentence)) ||
     (candidates.length === 0 && claimsPartsResults(sentence)) ||
-    // Listings that never name the part are not a find of that part.
-    (noListingNamesPart(candidates) &&
-      (claimsPartsResults(sentence) || claimsFoundComponent(sentence, state.partsComponent ?? ''))) ||
     // Parts results carry no price, so an amount is unsourced on any turn.
     claimsPrice(sentence) ||
     (intent.active && !candidates.some((item) => item.compatibility === 'VERIFIED') && claimsCompatibility(sentence));

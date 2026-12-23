@@ -9,15 +9,16 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
 
 ## 1. Now
 
-- **Parts listings under safety responses (2026-12-23): uncommitted, awaiting review; not deployed or device-tested**
-  (`CONTEXT.md` §12). Backend plus `src/lib/diagnosis-chat.ts`.
+- **Parts from any HTTPS site (2026-12-23): uncommitted, awaiting review; not deployed, no live search run**
+  (`CONTEXT.md` §12). The domain allowlist no longer hides listings; it only gates `VERIFIED`. A listing must name the
+  whole part or carry the exact part number; a model match alone no longer counts. A broad name takes the one more
+  specific suspected component, and the unused "unverified related pages" orchestrator handling is removed.
+- **Parts listings under safety responses: committed (`201f593`); not device-tested** (`CONTEXT.md` §12).
 - **Empty parts-search wording: committed (`d1b2ee9`).**
 - **Safety block diagnostics: committed (`22b7feb`) and deployed 2026-12-23.** The Gree parts test that day logged no
-  `ai.safety_block`. All 33 search results were rejected by the domain allowlist. A trust-based replacement for the
-  allowlist is to be investigated separately; not approved to build. The 2026-12-22 Dawlance block is still unexplained.
+  `ai.safety_block`. All 33 search results were rejected by the domain allowlist. The 2026-12-22 Dawlance block is still unexplained.
 - **Parts search timeout, diagnostics and Groq log privacy: committed (`5d54857`) and deployed 2026-12-22.**
-  `PARTS_LISTING_DOMAINS` (`electrocare.pk`, `babastrader.com`, `pakref.com`) is deferred until the new production
-  logs are reviewed.
+  The deferred `PARTS_LISTING_DOMAINS` idea is no longer needed.
 - **Admin backend and reports dashboard: deployed (dashboard on Vercel, backend on Render) and working, including on the
   user's phone (user-reported 2026-12-21).** Backend: `/admin/auth/{login,logout,me}`, `/admin/reports` (list, detail,
   `PATCH …/status`), `npm run admin:create`; contracts in `CONTEXT.md` §9a. The first admin is on **development only**
@@ -49,9 +50,9 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
 
 ## 2. Git state
 
-- Branch `feat/backend-setup`; `HEAD` is `d1b2ee9` (checked 2026-12-23; remote not re-checked). Push only when the
-  user asks (Render auto-deploys it). Uncommitted: parts listings under safety responses (backend source and tests,
-  `CONTEXT.md`, `src/lib/diagnosis-chat.ts` and its test) and this file.
+- Branch `feat/backend-setup`; `HEAD` is `201f593` (checked 2026-12-23; remote not re-checked). Push only when the
+  user asks (Render auto-deploys it). Uncommitted: parts from any HTTPS site (backend source, tests, `CONTEXT.md`,
+  `README.md`, `.env.example`), `PROJECT_PLAN.md` and this file.
 - `core.autocrlf=true` with no `.gitattributes`: see `CONTEXT.md` §14.6 before relying on a fresh checkout.
 - `fixit-backend/flow-docs/` is local only (git-ignored); after backend changes run
   `node flow-docs/shared/build-source.cjs` from `fixit-backend/`. Obsidian vault `D:\fixit-vault` mirrors this file in
@@ -79,6 +80,7 @@ tested. Resend limit is 3 code requests per email per hour (kept by the user); t
 
 | Check (latest run) | Result |
 | --- | --- |
+| Parts from any site (2026-12-23): backend `typecheck`, `typecheck:test`, `npx vitest run --testTimeout=30000`; root `tsc`, `vitest run src`; ESLint on changed `.ts` | clean; clean; 75 files, 3,114/3,114; clean; 317/317; 0 errors (6 `import/first` warnings) |
 | Parts under safety (2026-12-23): backend `typecheck`, `typecheck:test`, Vitest; root `tsc`, `vitest run src`; ESLint on changed `.ts` | clean; clean; 3,103/3,103; clean; 317/317; 0 errors (2 warnings) |
 | Parts wording (2026-12-23): backend `typecheck`, `typecheck:test`, ESLint on changed `.ts` files, `npx vitest run --testTimeout=30000` | clean; clean; 0 errors (4 warnings); 75 files, 3,096/3,096 |
 | Safety block log (2026-12-23): backend `typecheck`, `typecheck:test`, ESLint on changed `.ts` files, `npx vitest run --testTimeout=30000` | clean; clean; 0 errors (5 warnings); 75 files, 3,040/3,040 |
@@ -158,8 +160,9 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 
 ## 10. Next action
 
-1. **Parts under safety:** user review, then commit on request (a push deploys). Then investigate source validation
-   (allowlist versus trust-based; the relevance check is too loose to widen sources). Also watch Gemini 503 recovery.
+1. **Parts from any site:** user review, then commit on request (a push deploys). Then one live Gree search to check
+   result quality: the stricter name match may hide listings that use other names for the part. Also watch Gemini
+   503 recovery.
 2. **QA test on the preview APK** on QA's own phone against Render. Check that the APK was built with
    `EXPO_PUBLIC_API_URL` = the Render HTTPS URL; read the `[ocr-sticker:provider]` lines in the Render log. Render OCR
    baselines are in the vault, `OCR/Render Baselines/` (two `ocrtest` accounts there still need cleanup).

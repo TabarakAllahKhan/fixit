@@ -1,11 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { env } from '../../src/config/env.js';
 import { HttpError } from '../../src/utils/httpError.js';
-import { PARTS_COMPONENT_UNVERIFIED_REASON } from '../../src/services/ai/parts-intent.js';
 import { detectModelSafetyCategories } from '../../src/services/ai/safety.js';
 import { liveGroqBrowserResponse } from '../fixtures/groqBrowserLiveResponse.js';
 import {
-  L1_CATALOGUE_URL,
   L2_MODEL_PAGE_TITLE,
   L2_MODEL_PAGE_URL,
   L2_OPENED_PAGE_TEXT,
@@ -77,11 +75,16 @@ describe('isValidPartsUrl', () => {
     expect(isValidPartsUrl('https://partselect.com/parts/ap123456')).toBe(true);
   });
 
-  it('rejects non-HTTPS, credentialed, IP, and non-allowlisted URLs', () => {
+  it('accepts HTTPS URLs on hosts outside the allowlist', () => {
+    expect(isValidPartsUrl('https://greecomfort.com/parts')).toBe(true);
+    expect(isValidPartsUrl('https://www.greehvac.ca/parts')).toBe(true);
+  });
+
+  it('rejects non-HTTPS, credentialed, IP, and single-label URLs', () => {
     expect(isValidPartsUrl('http://lg.com/parts')).toBe(false);
     expect(isValidPartsUrl('https://user:pass@lg.com/parts')).toBe(false);
     expect(isValidPartsUrl('https://127.0.0.1/parts')).toBe(false);
-    expect(isValidPartsUrl('https://evil.example/parts')).toBe(false);
+    expect(isValidPartsUrl('https://localhost/parts')).toBe(false);
     expect(isValidPartsUrl('not a url')).toBe(false);
   });
 });
@@ -185,9 +188,9 @@ describe('searchReplacementParts', () => {
                     content: 'Genuine drain pump part AP123456 fits model WT-H7550.',
                   },
                   {
-                    title: 'Universal pump',
+                    title: 'Universal drain pump',
                     url: 'https://www.lg.com/universal-pump',
-                    content: 'A generic replacement pump with no model reference.',
+                    content: 'This drain pump is not compatible with every washer.',
                   },
                   {
                     title: 'Unsafe source',
@@ -213,7 +216,6 @@ describe('searchReplacementParts', () => {
       expect.objectContaining({
         tools: [{ type: 'browser_search' }],
         tool_choice: 'required',
-        search_settings: { include_domains: ['lg.com', 'partselect.com'] },
         messages: expect.arrayContaining([
           expect.objectContaining({ role: 'user', content: buildPartsQuery(query) }),
         ]),
@@ -222,6 +224,8 @@ describe('searchReplacementParts', () => {
       // Parts lookup uses its own bounded, configurable timeout.
       { timeoutMs: env.PARTS_TIMEOUT_MS, maxRetries: 0, omitProviderText: true },
     );
+    // The search is not restricted to any list of sites.
+    expect(createChatCompletionMock.mock.calls[0]?.[0]).not.toHaveProperty('search_settings');
     expect(result.modelNumberUsed).toBe('WT-H7550');
     expect(result.candidates).toHaveLength(2);
     expect(result.candidates[0]).toMatchObject({
@@ -235,6 +239,176 @@ describe('searchReplacementParts', () => {
     });
     expect(result.candidates[1]?.partNumber).toBeUndefined();
     expect(result.candidates.every((candidate) => isValidPartsUrl(candidate.url))).toBe(true);
+  });
+
+  it('shows relevant Gree listings from unfamiliar sites without claiming they fit', async () => {
+    env.PARTS_PROVIDER = 'groq_browser';
+    const listing = (title: string, url: string, content?: string) => ({ title, url, content });
+    createChatCompletionMock.mockResolvedValue({
+      choices: [
+        {
+          message: {
+            executed_tools: [
+              {
+                browser_results: [
+                  listing('Gree fan motor', 'https://www.greecomfort.com/fan-motor'),
+                  listing(
+                    'Fan motor for GWH12QC',
+                    'https://greehvac.ca/fan-motor',
+                    'This fan motor is compatible with GWH12QC.',
+                  ),
+                  listing('Condenser fan motor $89', 'https://unknown-seller.example/p/7'),
+                  listing('Gree warranty terms', 'https://greecomfort.com/warranty'),
+                  listing('Gree fan motor', 'http://greecomfort.com/insecure'),
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    });
+
+    const { candidates } = await searchReplacementParts({
+      brand: 'Gree',
+      modelNumber: 'GWH12QC',
+      modelSource: 'APPLIANCE',
+      component: 'fan motor',
+    });
+
+    expect(candidates.map((candidate) => candidate.url)).toEqual([
+      'https://www.greecomfort.com/fan-motor',
+      'https://greehvac.ca/fan-motor',
+      'https://unknown-seller.example/p/7',
+    ]);
+    // A fit statement from a site outside the list does not earn VERIFIED.
+    expect(candidates.every((candidate) => candidate.compatibility === 'POSSIBLE_MATCH')).toBe(true);
+    for (const candidate of candidates) {
+      expect(candidate.reason).toContain('technician or the parts seller');
+    }
+    // The wording is scanned with the model's own text; it must not block the turn.
+    expect(detectModelSafetyCategories(candidates.map((candidate) => candidate.reason))).toEqual([]);
+  });
+
+  describe('part name matching', () => {
+    const shown = async (component: string, titles: string[], partNumber?: string, content = '') => {
+      env.PARTS_PROVIDER = 'groq_browser';
+      env.PARTS_MAX_RESULTS = 20;
+      createChatCompletionMock.mockResolvedValue({
+        choices: [
+          {
+            message: {
+              executed_tools: [
+                {
+                  browser_results: titles.map((title, index) => ({
+                    title,
+                    url: `https://seller.example/p/${index}`,
+                    content,
+                  })),
+                },
+              ],
+            },
+          },
+        ],
+      });
+      const { candidates } = await searchReplacementParts({
+        brand: 'Gree',
+        modelNumber: 'GWH12QC',
+        modelSource: 'APPLIANCE',
+        component,
+        ...(partNumber ? { partNumber } : {}),
+      });
+      return candidates.map((candidate) => candidate.partName);
+    };
+
+    it('drops a page titled for the other unit even when its text names the wanted part', async () => {
+      const titles = ['Outdoor fan motor', 'Condenser fan motor', 'Indoor and outdoor fan motors'];
+      expect(await shown('indoor fan motor', titles, undefined, 'Related products: indoor fan motor')).toEqual([
+        'Indoor and outdoor fan motors',
+      ]);
+    });
+
+    it('keeps an exact part number whatever the title says', async () => {
+      expect(await shown('indoor fan motor', ['Outdoor fan motor 1501308'], '1501308')).toEqual([
+        'Outdoor fan motor 1501308',
+      ]);
+    });
+
+    it('does not require filler words and accepts IDU', async () => {
+      expect(await shown('indoor fan motor assembly', ['IDU fan motor'])).toEqual(['IDU fan motor']);
+    });
+
+    it('keeps alternative names for the same part', async () => {
+      const titles = [
+        'Indoor fan motor',
+        'Indoor blower motor',
+        'Evaporator fan motor',
+        'Fan motor for indoor unit',
+        'Indoor Fan Motors',
+      ];
+      expect(await shown('indoor fan motor', titles)).toEqual(titles);
+    });
+
+    it('drops other motors and pages that match only the model', async () => {
+      expect(
+        await shown('indoor fan motor', [
+          'Outdoor fan motor',
+          'Condenser fan motor GWH12QC',
+          'Blower motor',
+          'Universal motor',
+          'Fan motor',
+          'Indoor temperature sensor for GWH12QC',
+          'GWH12QC parts list',
+        ]),
+      ).toEqual([]);
+    });
+
+    it('keeps the exact part number whatever the listing is called', async () => {
+      expect(await shown('indoor fan motor', ['Motor 1501308', 'Motor 15013089'], '1501308')).toEqual([
+        'Motor 1501308',
+      ]);
+    });
+
+    it('does not verify a fit statement that uses another name for the part', () => {
+      const gree = {
+        brand: 'Gree',
+        modelNumber: 'GWH12QC',
+        modelSource: 'APPLIANCE' as const,
+        component: 'indoor fan motor',
+      };
+      const classify = (sourceText: string) =>
+        classifyCompatibility({ query: gree, sourceText, trustedSource: true });
+
+      expect(classify('This indoor fan motor fits GWH12QC.')).toBe('VERIFIED');
+      expect(classify('This indoor blower motor fits GWH12QC.')).toBe('POSSIBLE_MATCH');
+    });
+  });
+
+  it('words an unknown match so that it does not trip the safety gate', async () => {
+    env.PARTS_PROVIDER = 'groq_browser';
+    createChatCompletionMock.mockResolvedValue({
+      choices: [
+        {
+          message: {
+            executed_tools: [
+              {
+                browser_results: [
+                  {
+                    title: 'Drain pump',
+                    url: 'https://seller.example/pump',
+                    content: 'This drain pump does not fit all models.',
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    });
+
+    const { candidates } = await searchReplacementParts(query);
+
+    expect(candidates[0]).toMatchObject({ compatibility: 'UNKNOWN' });
+    expect(detectModelSafetyCategories([candidates[0]!.reason])).toEqual([]);
   });
 
   it('requires exact model information before enabling search', async () => {
@@ -446,18 +620,18 @@ describe('searchReplacementParts', () => {
       expect(modelPage[0]).toMatchObject({ partName: L2_MODEL_PAGE_TITLE, partNumber: 'DA97-13015J' });
     });
 
-    it('says the L1 model catalogue was not verified to list the fan motor', async () => {
+    it('shows the fan motor listing and not the L1 model catalogue that omits it', async () => {
       createChatCompletionMock.mockResolvedValue(phaseCFanMotorResponse);
 
       const { candidates } = await searchReplacementParts(samsung('evaporator fan motor'));
 
+      // The listing outside the allowlist is shown, and not as verified. The
+      // catalogue matches the model only.
       expect(candidates).toHaveLength(1);
       expect(candidates[0]).toMatchObject({
-        url: L1_CATALOGUE_URL,
+        url: 'https://partsdr.com/part/da31-00334c-evaporator-fan-motor',
         compatibility: 'POSSIBLE_MATCH',
-        reason: PARTS_COMPONENT_UNVERIFIED_REASON,
       });
-      expect(candidates[0]?.partNumber).toBeUndefined();
     });
   });
 
@@ -542,7 +716,7 @@ describe('searchReplacementParts diagnostics', () => {
     expect(entry).toMatchObject({
       level: 'info',
       rawResults: 5,
-      allowlistSurvivors: 2,
+      urlSurvivors: 3,
       relevanceSurvivors: 1,
       capped: false,
       elapsedMs: expect.any(Number),
@@ -550,16 +724,22 @@ describe('searchReplacementParts diagnostics', () => {
       timedOut: false,
       toolsExecuted: 1,
       parseFailures: 0,
-      allowlistRejected: {
-        count: 3,
+      urlRejected: {
+        count: 2,
         hosts: [
-          { host: 'gree.example', count: 1 },
           { host: 'shop.example', count: 1 },
           { host: 'lg.com', count: 1 },
         ],
         unparsed: 0,
       },
-      relevanceRejected: { count: 1, hosts: [{ host: 'lg.com', count: 1 }], unparsed: 0 },
+      relevanceRejected: {
+        count: 2,
+        hosts: [
+          { host: 'gree.example', count: 1 },
+          { host: 'lg.com', count: 1 },
+        ],
+        unparsed: 0,
+      },
     });
 
     const line = JSON.stringify(info.mock.calls);
@@ -589,9 +769,9 @@ describe('searchReplacementParts diagnostics', () => {
     expect(result.candidates).toEqual([]);
     expect(loggedLines(info)[0]).toMatchObject({
       rawResults: 0,
-      allowlistSurvivors: 0,
+      urlSurvivors: 0,
       relevanceSurvivors: 0,
-      allowlistRejected: { count: 0, hosts: [] },
+      urlRejected: { count: 0, hosts: [] },
     });
     info.mockRestore();
   });
@@ -628,14 +808,14 @@ describe('searchReplacementParts diagnostics', () => {
       toolsExecuted: 1,
       parseFailures: 0,
       rawResults: 62,
-      allowlistSurvivors: 0,
+      urlSurvivors: 0,
       relevanceSurvivors: 0,
       capped: false,
-      allowlistRejectedUrls: [...urls, 'https://h59.example/y', 'https://h59.example/z'],
+      urlRejectedUrls: [...urls, 'https://h59.example/y', 'https://h59.example/z'],
       relevanceRejectedHosts: [],
     });
 
-    const rejected = loggedLines(info)[0]?.allowlistRejected as { count: number; hosts: unknown[] };
+    const rejected = loggedLines(info)[0]?.urlRejected as { count: number; hosts: unknown[] };
     expect(rejected.count).toBe(62);
     expect(rejected.hosts).toHaveLength(50);
     expect(rejected.hosts[0]).toEqual({ host: 'h59.example', count: 3 });

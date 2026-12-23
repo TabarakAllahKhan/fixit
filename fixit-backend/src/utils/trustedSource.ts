@@ -1,8 +1,9 @@
 import { isIP } from 'node:net';
 
 // Pure host/URL validation shared by parts discovery and research. The
-// provider's domain hint is never a trust boundary: callers must validate each
-// returned URL against an explicit allowlist using these helpers.
+// provider's domain hint is never a trust boundary. Research validates each
+// returned URL against an explicit allowlist; parts listings need only a public
+// HTTPS URL and use their allowlist for the VERIFIED label alone.
 
 const DOMAIN_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const TLD_LABEL = /^(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$/;
@@ -57,7 +58,13 @@ export type ValidatedAllowedUrl = {
   domain: string;
 };
 
-export function parseAllowedHttpsUrl(value: unknown, domains: readonly string[]): ValidatedAllowedUrl | null {
+export type ValidatedHttpsUrl = {
+  url: string;
+  hostname: string;
+};
+
+// HTTPS on a named host: no credentials, port, IP address or single-label host.
+export function parseHttpsUrl(value: unknown): ValidatedHttpsUrl | null {
   if (typeof value !== 'string') return null;
   const raw = value.trim();
   if (!raw || raw.length > 2_048 || CONTROL_CHARACTERS.test(raw) || raw.includes('\\')) return null;
@@ -74,13 +81,18 @@ export function parseAllowedHttpsUrl(value: unknown, domains: readonly string[])
 
   const hostname = normalizeHostname(parsed.hostname);
   if (!hostname) return null;
-  const domain = matchAllowedDomain(hostname, domains);
-  if (!domain) return null;
 
   // Rebuild with the normalized hostname so trailing dots and uppercase input
   // cannot survive into the returned URL or the deduplication key.
   parsed.hostname = hostname;
-  return { url: parsed.toString(), hostname, domain };
+  return { url: parsed.toString(), hostname };
+}
+
+export function parseAllowedHttpsUrl(value: unknown, domains: readonly string[]): ValidatedAllowedUrl | null {
+  const validated = parseHttpsUrl(value);
+  if (!validated) return null;
+  const domain = matchAllowedDomain(validated.hostname, domains);
+  return domain ? { ...validated, domain } : null;
 }
 
 // A conservative source identity key: host is normalized, trailing slashes and

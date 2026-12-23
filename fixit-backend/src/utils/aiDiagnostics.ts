@@ -302,15 +302,15 @@ export type PartsSearchDiagnostics = RequestTiming & {
   parseFailures: number;
   // Provider results that parsed, before any filtering.
   rawResults: number;
-  // Distinct pages on an allowlisted HTTPS host.
-  allowlistSurvivors: number;
-  // Pages that named the model, the part number or the component.
+  // Distinct pages with a valid HTTPS URL.
+  urlSurvivors: number;
+  // Pages that named the component or carried the exact part number.
   relevanceSurvivors: number;
   // True when PARTS_MAX_RESULTS stopped the loop before every page was judged.
   capped: boolean;
   // Raw result URLs, host part only. Anything that is not a valid hostname is
   // counted, never printed.
-  allowlistRejectedUrls: readonly string[];
+  urlRejectedUrls: readonly string[];
   relevanceRejectedHosts: readonly string[];
 };
 
@@ -355,10 +355,10 @@ export function logPartsSearch(details: PartsSearchDiagnostics): void {
     toolsExecuted: details.toolsExecuted,
     parseFailures: details.parseFailures,
     rawResults: details.rawResults,
-    allowlistSurvivors: details.allowlistSurvivors,
+    urlSurvivors: details.urlSurvivors,
     relevanceSurvivors: details.relevanceSurvivors,
     capped: details.capped,
-    allowlistRejected: hostSummary(details.allowlistRejectedUrls.map(hostOf)),
+    urlRejected: hostSummary(details.urlRejectedUrls.map(hostOf)),
     relevanceRejected: hostSummary(details.relevanceRejectedHosts.map((host) => normalizeHostname(host) ?? undefined)),
   });
 }

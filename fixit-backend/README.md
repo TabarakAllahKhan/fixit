@@ -67,9 +67,9 @@ Browser origins must be listed in `CORS_ALLOWED_ORIGINS`. Native clients do not 
 1. Set `PARTS_PROVIDER=groq_browser`.
 2. Keep `GROQ_MODEL=openai/gpt-oss-20b` (or `openai/gpt-oss-120b`); Groq browser search supports these GPT-OSS models.
 3. Set `GROQ_API_KEY` to a valid key. No separate browser-search provider or credential is required.
-4. Optionally narrow `PARTS_ALLOWED_DOMAINS` and `PARTS_MAX_RESULTS`.
+4. Optionally set `PARTS_MAX_RESULTS`, and `PARTS_ALLOWED_DOMAINS` (the only sources that can be labelled `VERIFIED`).
 
-The provider uses Chat Completions with `tools: [{ type: "browser_search" }]`, not Structured Outputs. Compatibility is classified by backend code from returned titles/content; the model never supplies compatibility. Results are limited to HTTPS URLs on allowlisted domains, deduplicated, and filtered for relevance. Provider failures degrade to zero candidates and do not fail the diagnosis turn.
+The provider uses Chat Completions with `tools: [{ type: "browser_search" }]`, not Structured Outputs. Compatibility is classified by backend code from returned titles/content; the model never supplies compatibility. Results from any site are kept when they have a valid HTTPS URL, deduplicated, and filtered for relevance: a result must carry the exact part number or name the whole part (a few common alternative words count, and a title for the other unit is dropped); the appliance model alone is not enough. Provider failures degrade to zero candidates and do not fail the diagnosis turn.
 
 ## Automated checks
 

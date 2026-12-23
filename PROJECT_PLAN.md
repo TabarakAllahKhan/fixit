@@ -249,7 +249,8 @@ decision, not a repeat of the same confirmation challenge.
   prices, stock or compatibility.
 - Compatibility levels: `VERIFIED`, `POSSIBLE_MATCH`, `UNKNOWN`. When
   compatibility is unverified, say so and recommend professional verification.
-- Parts lookups use allowlisted URLs and have a configurable timeout.
+- Parts lookups show relevant HTTPS listings from any site; the domain allowlist only limits which sources can be
+  labelled `VERIFIED` (approved 2026-12-23). Lookups have a configurable timeout.
 - There is no e-commerce or affiliate system.
 - Parts discovery is independent of technician escalation (Phase A
   implemented 2026-12-07, reviewed and accepted). An explicit user

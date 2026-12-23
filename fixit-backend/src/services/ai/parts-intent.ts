@@ -9,12 +9,6 @@ block and the trusted-model rule still apply to it.
 // compares against it so "disabled" is never reported as a completed search.
 export const PARTS_DISABLED_NOTE = 'Parts search is disabled by configuration.';
 
-// Written by parts.service on a listing whose evidence never names the requested
-// part, such as a model's parts catalogue. The orchestrator compares against it
-// so that such a listing is never announced as the part.
-export const PARTS_COMPONENT_UNVERIFIED_REASON =
-  'Related parts page. It was not verified that it lists the requested part.';
-
 export type PartsRequest =
   | { kind: 'NONE' }
   | { kind: 'CANCEL' }
@@ -137,18 +131,6 @@ export function claimsPartsSearch(sentence: string): boolean {
 export function claimsPartsResults(sentence: string): boolean {
   const text = sentence.replace(/[‘’ʼ]/g, "'");
   return RESULT_CLAIMS.some((pattern) => pattern.test(text));
-}
-
-// "I found the fan motor": a find claim that names the part without using any of
-// the listing words above.
-export function claimsFoundComponent(sentence: string, component: string): boolean {
-  const noun = component.trim().split(/\s+/).pop()?.replace(/[^A-Za-z0-9]/g, '');
-  if (!noun) return false;
-  const text = sentence.replace(/[‘’ʼ]/g, "'");
-  return (
-    /\b(?:i|we)(?:'ve| have)?(?:\s+(?:also|now|just))?\s+(?:found|located)\b/i.test(text) &&
-    new RegExp(String.raw`\b${noun}s?\b`, 'i').test(text)
-  );
 }
 
 // What an empty web search cannot show: that a database was consulted, or that

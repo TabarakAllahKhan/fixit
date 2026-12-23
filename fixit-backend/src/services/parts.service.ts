@@ -1,5 +1,5 @@
 import { env } from '../config/env.js';
-import { PARTS_COMPONENT_UNVERIFIED_REASON, PARTS_DISABLED_NOTE } from './ai/parts-intent.js';
+import { PARTS_DISABLED_NOTE } from './ai/parts-intent.js';
 import { createChatCompletion } from './groq.service.js';
 import {
   compatibilitySchema,
@@ -11,10 +11,9 @@ import { inspectBrowserResults } from '../utils/groqBrowserResponse.js';
 import { containsExactToken } from '../utils/textMatching.js';
 import {
   canonicalUrlKey,
-  isValidAllowedHttpsUrl,
   matchAllowedDomain,
   parseAllowedDomains,
-  parseAllowedHttpsUrl,
+  parseHttpsUrl,
 } from '../utils/trustedSource.js';
 
 // The model reads this note, so it says what an empty result can and cannot show.
@@ -31,12 +30,14 @@ export type PartsQuery = {
   partNumber?: string;
 };
 
-function domainList(): string[] {
+// Sources whose fit statements may be labelled VERIFIED. It never decides
+// whether a listing is searched for or shown.
+function verifiedDomainList(): string[] {
   return parseAllowedDomains(env.PARTS_ALLOWED_DOMAINS);
 }
 
 export function isValidPartsUrl(value: string): boolean {
-  return isValidAllowedHttpsUrl(value, domainList());
+  return parseHttpsUrl(value) !== null;
 }
 
 function componentTokens(component: string): string[] {
@@ -73,10 +74,50 @@ function statements(text: string): string[] {
   return text.split(/\r?\n|(?<=[.!?;])\s+/);
 }
 
+// The few words sellers commonly swap in appliance part names.
+const EQUIVALENT_WORDS = [
+  ['fan', 'blower'],
+  ['indoor', 'evaporator', 'idu'],
+  ['outdoor', 'condenser', 'odu'],
+];
+// Words in a requested name that do not change which part it is.
+const FILLER_WORDS = new Set(['assembly', 'genuine', 'oem', 'original', 'new', 'spare', 'replacement', 'part', 'parts']);
+
+// For deciding what to show: also accepts a plural or a common alternative word.
+function mentionsWord(text: string, word: string): boolean {
+  const lower = word.toLowerCase();
+  const alternatives = EQUIVALENT_WORDS.find((group) => group.includes(lower)) ?? [lower];
+  return alternatives.some((item) =>
+    [item, `${item}s`, `${item}es`].some((form) => containsExactToken(text, form)),
+  );
+}
+
+// The exact part number, or every word of the part's name. Matching only some of
+// the words ("outdoor fan motor" for "indoor fan motor") is a different part.
 function namesPart(text: string, query: PartsQuery): boolean {
   if (query.partNumber && containsExactToken(text, query.partNumber)) return true;
   const tokens = componentTokens(query.component);
   return tokens.length > 0 && tokens.every((token) => containsExactToken(text, token));
+}
+
+// The looser test for what to show: alternative words and plurals count, filler
+// words are not required, and the words must share one line or sentence.
+function listsPart(text: string, query: PartsQuery): boolean {
+  if (query.partNumber && containsExactToken(text, query.partNumber)) return true;
+  const words = componentTokens(query.component).filter((word) => !FILLER_WORDS.has(word.toLowerCase()));
+  return words.length > 0 && statements(text).some((line) => words.every((word) => mentionsWord(line, word)));
+}
+
+// A title for the other unit's part ("Outdoor fan motor" for an indoor one),
+// whatever the rest of the page mentions.
+function titledForOtherUnit(title: string, component: string): boolean {
+  return [
+    ['indoor', 'outdoor'],
+    ['outdoor', 'indoor'],
+  ].some(
+    ([wanted, other]) =>
+      mentionsWord(component, wanted!) && !mentionsWord(title, wanted!) && mentionsWord(title, other!),
+  );
 }
 
 export function classifyCompatibility(input: {
@@ -85,7 +126,7 @@ export function classifyCompatibility(input: {
   trustedSource: boolean;
 }): PartCandidateDto['compatibility'] {
   const exactModel = containsExactToken(input.sourceText, input.query.modelNumber);
-  const partEvidence = namesPart(input.sourceText, input.query);
+  const partEvidence = listsPart(input.sourceText, input.query);
 
   // An explicit statement of non-compatibility must never become a match.
   if (NEGATED_COMPATIBILITY.test(input.sourceText)) return 'UNKNOWN';
@@ -107,9 +148,9 @@ function compatibilityReason(compatibility: PartCandidateDto['compatibility']): 
     return 'Allowlisted source explicitly confirms the exact model and relevant replacement part.';
   }
   if (compatibility === 'POSSIBLE_MATCH') {
-    return 'Credible source appears relevant, but exact model/part compatibility is not conclusive.';
+    return 'Appears relevant, but it is not confirmed to fit your model. Ask a technician or the parts seller to verify it against the exact model number.';
   }
-  return 'Insufficient evidence; do not rely on this result for compatibility.';
+  return 'Compatibility is unknown. Ask a technician or the parts seller to verify it against the exact model number.';
 }
 
 function sourceNameFromUrl(url: string): string {
@@ -141,7 +182,6 @@ export async function searchReplacementParts(query: PartsQuery): Promise<PartsDt
     };
   }
 
-  const domains = domainList();
   const timeoutMs = env.PARTS_TIMEOUT_MS;
   const startedAt = performance.now();
   const completion = await createChatCompletion({
@@ -159,7 +199,6 @@ export async function searchReplacementParts(query: PartsQuery): Promise<PartsDt
     temperature: 0.2,
     max_completion_tokens: 900,
     reasoning_effort: 'low',
-    search_settings: { include_domains: domains },
   }, undefined, {
     // One attempt, so the lookup cannot outlast its timeout. This gives up the
     // retry of a transient 5xx.
@@ -178,12 +217,11 @@ export async function searchReplacementParts(query: PartsQuery): Promise<PartsDt
     { url: string; hostname: string; title: string; fromSearch: boolean; content: string }
   >();
   const { results: rawResults, toolsExecuted, parseFailures } = inspectBrowserResults(completion);
-  const allowlistRejectedUrls: string[] = [];
+  const urlRejected: string[] = [];
   for (const raw of rawResults) {
-    // The URL hint is best-effort; backend allowlist validation is authoritative.
-    const validated = parseAllowedHttpsUrl(raw.url, domains);
+    const validated = parseHttpsUrl(raw.url);
     if (!validated) {
-      allowlistRejectedUrls.push(raw.url);
+      urlRejected.push(raw.url);
       continue;
     }
     const key = canonicalUrlKey(validated.url);
@@ -198,6 +236,7 @@ export async function searchReplacementParts(query: PartsQuery): Promise<PartsDt
     if (fromSearch && !page.fromSearch) Object.assign(page, { title: raw.title, fromSearch });
   }
 
+  const verifiedDomains = verifiedDomainList();
   const candidates: PartCandidateDto[] = [];
   const relevanceRejectedHosts: string[] = [];
   let capped = false;
@@ -210,16 +249,12 @@ export async function searchReplacementParts(query: PartsQuery): Promise<PartsDt
     const title = truncate(page.title, 200);
     const { content } = page;
     const sourceText = `${title}\n${content}`;
-    const exactModel = containsExactToken(sourceText, query.modelNumber);
     const exactPartNumber = Boolean(
       query.partNumber && containsExactToken(sourceText, query.partNumber),
     );
-    const tokens = componentTokens(query.component);
-    const componentRelevant = tokens.some((token) => containsExactToken(sourceText, token));
-
-    // Reject malformed and clearly irrelevant provider results. Relevant but
-    // inconclusive results are retained with UNKNOWN compatibility.
-    if (!exactModel && !exactPartNumber && !componentRelevant) {
+    // Only a page that names the part is shown. The appliance model alone does
+    // not make an unrelated part relevant. An exact part number always counts.
+    if (!listsPart(sourceText, query) || (!exactPartNumber && titledForOtherUnit(title, query.component))) {
       relevanceRejectedHosts.push(page.hostname);
       continue;
     }
@@ -228,17 +263,15 @@ export async function searchReplacementParts(query: PartsQuery): Promise<PartsDt
       classifyCompatibility({
         query,
         sourceText,
-        trustedSource: matchAllowedDomain(page.hostname, domains) !== null,
+        trustedSource: matchAllowedDomain(page.hostname, verifiedDomains) !== null,
       }),
     );
-    const listsPart = statements(sourceText).some((statement) => namesPart(statement, query));
-
     candidates.push({
       partName: title,
       sourceName: sourceNameFromUrl(page.url),
       url: page.url,
       compatibility,
-      reason: listsPart ? compatibilityReason(compatibility) : PARTS_COMPONENT_UNVERIFIED_REASON,
+      reason: compatibilityReason(compatibility),
       ...(exactPartNumber && query.partNumber ? { partNumber: query.partNumber } : {}),
     });
   }
@@ -251,10 +284,10 @@ export async function searchReplacementParts(query: PartsQuery): Promise<PartsDt
     toolsExecuted,
     parseFailures,
     rawResults: rawResults.length,
-    allowlistSurvivors: pages.size,
+    urlSurvivors: pages.size,
     relevanceSurvivors: candidates.length,
     capped,
-    allowlistRejectedUrls,
+    urlRejectedUrls: urlRejected,
     relevanceRejectedHosts,
   });
 

@@ -23,9 +23,10 @@ vi.mock('../../src/services/knowledge.service.js', async (importOriginal) => {
 import { runDiagnosisTurn, type OrchestratorInput } from '../../src/services/ai/orchestrator.js';
 import {
   detectPartsRequest,
-  PARTS_COMPONENT_UNVERIFIED_REASON,
   PARTS_DISABLED_NOTE,
 } from '../../src/services/ai/parts-intent.js';
+import { lookupParts } from '../../src/services/ai/tools/diagnosis-tools.js';
+import type { ToolState } from '../../src/services/ai/tools/types.js';
 
 const MODEL = 'RF28T5001SR';
 const knowledge: KnowledgeDto = { unverified: false, errorCodes: [], repairSteps: [] };
@@ -953,52 +954,41 @@ describe('auto-completion is unaffected', () => {
   });
 });
 
-describe('listings that do not name the requested part (Phase C, L1)', () => {
-  // Gemini's submitted outcome from the 2026-12-07 live run.
-  const l1Outcome = {
-    reply:
-      'I have found a listing for a replacement evaporator fan motor related to your Samsung model RF28T5001SR. Please note that compatibility must be verified with the seller before purchase.',
-    outcome: 'NEEDS_PART',
-    component: 'evaporator fan motor',
-    partNumber: '2280811',
-    suspectedComponents: ['evaporator fan motor'],
-  };
-  const catalogue = {
-    ...listing('POSSIBLE_MATCH', 'Samsung RF28T5001SR/AA-00 Part List'),
-    reason: PARTS_COMPONENT_UNVERIFIED_REASON,
-  };
-  const run = (reply: string, ...candidates: PartsDto['candidates']) => {
-    script(lookup('evaporator fan motor'), submit({ ...l1Outcome, reply }));
-    return runDiagnosisTurn(
-      input('Please find me a replacement evaporator fan motor', {
-        sessionVerdict: 'TECHNICIAN_REQUIRED',
-        partsSearch: vi.fn().mockResolvedValue(found(...candidates)),
+describe('broad part names and appliance context', () => {
+  const searched = async (suspectedComponents: string[], component = 'fan motor') => {
+    const partsSearch = vi.fn().mockResolvedValue(found(listing('POSSIBLE_MATCH')));
+    script(lookup(component), submit());
+    await runDiagnosisTurn(
+      input(`Please find me a replacement ${component}`, {
+        context: { ...emptyDiagnosisContext(), suspectedComponents },
+        partsSearch,
       }),
     );
+    return partsSearch.mock.calls[0]?.[0].component;
   };
 
-  it('shows the catalogue without announcing the part', async () => {
-    const result = await run(l1Outcome.reply, catalogue);
-
-    expect(result.reply).not.toMatch(/found a listing/i);
-    expect(result.reply).toMatch(/could not verify that any of these pages lists the part/i);
-    expect(result.reply).not.toContain('2280811');
-    expect(result.parts?.candidates).toEqual([catalogue]);
-    expect(result.progress.verdict).toBeNull();
-    expect(result.safety).toBeUndefined();
+  it('uses the one more specific suspected component', async () => {
+    expect(await searched(['evaporator fan motor', 'defrost heater'])).toBe('evaporator fan motor');
   });
 
-  it('removes a find claim that names the part without listing words', async () => {
-    const result = await run('I found the evaporator fan motor for you.', catalogue);
-
-    expect(result.reply).not.toMatch(/found the evaporator/i);
+  it('stays broad when the suspects disagree or none is the same kind of part', async () => {
+    expect(await searched(['evaporator fan motor', 'condenser fan motor'])).toBe('fan motor');
+    expect(await searched(['fan motor capacitor'])).toBe('fan motor');
   });
 
-  it('keeps the claim when a listing does name the part', async () => {
-    const result = await run(l1Outcome.reply, catalogue, listing('POSSIBLE_MATCH', 'Evaporator fan motor'));
+  it('never renames a restricted part to an allowed one', async () => {
+    const partsSearch = vi.fn();
+    const state: ToolState = {};
+    const context = { ...emptyDiagnosisContext(), suspectedComponents: ['waveguide cover'] };
 
-    expect(result.reply).toMatch(/found a listing/i);
-    expect(result.reply).not.toMatch(/could not verify that any of these pages/i);
+    await lookupParts({ component: 'cover' }, input('My microwave is sparking', { context, partsSearch }), state);
+
+    expect(state).toMatchObject({ partsComponent: 'cover', partsStatus: 'RESTRICTED' });
+    expect(partsSearch).not.toHaveBeenCalled();
+  });
+
+  it('keeps the specific part the user named', async () => {
+    expect(await searched(['evaporator fan motor'], 'condenser fan motor')).toBe('condenser fan motor');
   });
 });
 
