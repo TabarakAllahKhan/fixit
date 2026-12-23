@@ -1,4 +1,5 @@
 import { env } from '../config/env.js';
+import type { SafetyCategory } from '../services/ai/safety.js';
 import { normalizeHostname } from './trustedSource.js';
 
 // Structured diagnostics for the AI layer. Only explicitly allowlisted fields
@@ -268,6 +269,27 @@ export function logAiToolFailure(details: ToolFailureDetails): void {
         : undefined,
     zodIssuePaths: details.zodIssuePaths?.map((path) => path.map((segment) => String(segment))),
   });
+}
+
+// Which model-side text made the backend replace a turn with a safety response.
+// Both values are fixed identifiers: the text itself is never passed here.
+export type SafetyBlockDetails = {
+  field:
+    | 'reply'
+    | 'followUpQuestion'
+    | 'diagnosticFacts'
+    | 'repairSteps'
+    | 'troubleshootingSteps'
+    | 'partsNote'
+    | 'partsCandidateReason'
+    | 'component'
+    | 'partsComponent'
+    | 'partsCandidateName';
+  category: SafetyCategory;
+};
+
+export function logAiSafetyBlock({ field, category }: SafetyBlockDetails): void {
+  emit('warn', 'ai.safety_block', { field, category });
 }
 
 const MAX_LOGGED_HOSTS = 50;

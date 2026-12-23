@@ -5,15 +5,18 @@ at the start of every session. Contracts, technical history and lessons are in `
 §14; the long per-feature log of 2026-12-11 to 12-17 is §14.8). Replace stale content rather than appending, and keep
 this file under 200 lines. Do not trust this file blindly: check `git status`.
 
-**Last updated:** 2026-12-22.
+**Last updated:** 2026-12-23.
 
 ## 1. Now
 
-- **Parts search timeout, diagnostics and Groq log privacy (2026-12-22): built and reviewed by the agent, uncommitted,
-  awaiting the user's review; not deployed, no live Groq call.** Timeouts are recognised, a parts lookup is one 10 s
-  attempt, `parts.search` logs show where results were lost, and Groq failure logs omit provider text by default
-  (`CONTEXT.md` §12–13). `PARTS_LISTING_DOMAINS` (`electrocare.pk`, `babastrader.com`, `pakref.com`) is deferred until
-  the new production logs are reviewed.
+- **Safety block diagnostics (2026-12-23): uncommitted, awaiting review; not deployed.** A model-side safety
+  replacement now logs `ai.safety_block` (triggering field and category only; `CONTEXT.md` §12–13). Why: on
+  2026-12-22 a Dawlance 9160LF parts request found one listing, but the turn was replaced by
+  `UNSAFE_MODEL_INSTRUCTION` and the listing dropped; the triggering text is not stored, so the cause is unknown.
+  Also unfixed: the restricted-part filter reads listing page titles, so it can drop an allowed listing.
+- **Parts search timeout, diagnostics and Groq log privacy: committed (`5d54857`) and deployed 2026-12-22.**
+  `PARTS_LISTING_DOMAINS` (`electrocare.pk`, `babastrader.com`, `pakref.com`) is deferred until the new production
+  logs are reviewed.
 - **Admin backend and reports dashboard: deployed (dashboard on Vercel, backend on Render) and working, including on the
   user's phone (user-reported 2026-12-21).** Backend: `/admin/auth/{login,logout,me}`, `/admin/reports` (list, detail,
   `PATCH …/status`), `npm run admin:create`; contracts in `CONTEXT.md` §9a. The first admin is on **development only**
@@ -45,9 +48,9 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
 
 ## 2. Git state
 
-- Branch `feat/backend-setup`; `HEAD` is `dcc8ee9`, level with `origin` (checked 2026-12-22). Push only when the user
-  asks (Render auto-deploys it). Uncommitted: the parts and log-privacy change (backend source, docs, tests including
-  the new `tests/services/groq-privacy.test.ts`) and this file.
+- Branch `feat/backend-setup`; `HEAD` is `5d54857`, level with `origin` (checked 2026-12-22). Push only when the user
+  asks (Render auto-deploys it). Uncommitted: the safety block log (backend source and test, `CONTEXT.md`) and this
+  file.
 - `core.autocrlf=true` with no `.gitattributes`: see `CONTEXT.md` §14.6 before relying on a fresh checkout.
 - `fixit-backend/flow-docs/` is local only (git-ignored); after backend changes run
   `node flow-docs/shared/build-source.cjs` from `fixit-backend/`. Obsidian vault `D:\fixit-vault` mirrors this file in
@@ -75,6 +78,7 @@ tested. Resend limit is 3 code requests per email per hour (kept by the user); t
 
 | Check (latest run) | Result |
 | --- | --- |
+| Safety block log (2026-12-23): backend `typecheck`, `typecheck:test`, ESLint on changed `.ts` files, `npx vitest run --testTimeout=30000` | clean; clean; 0 errors (5 warnings); 75 files, 3,040/3,040 |
 | Parts and log privacy (2026-12-22): backend `typecheck`, `typecheck:test`, root ESLint on changed `.ts` files, Vitest | clean; clean; 0 errors (warnings only); 75 files, 3,028/3,028 with `--testTimeout=30000` |
 | Admin API (2026-12-21, agent-run, DB-free): backend `tsc --noEmit` (+ test tsconfig), full `npm test`, ESLint on admin files | clean; 67 files, 2,855/2,855; 0 errors |
 | Chat rebuild (2026-12-18): frontend `tsc`, lint, Vitest | clean; clean; 316 pass |
@@ -151,8 +155,8 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 
 ## 10. Next action
 
-1. **Parts and log privacy:** user review, then commit on request (a push deploys); then read the new `parts.search`
-   logs and decide on listing-only domains. Also watch Gemini 503 recovery.
+1. **Safety block log:** user review, then commit on request (a push deploys); then repeat the parts question in a new
+   chat and read `ai.safety_block`. Also watch Gemini 503 recovery.
 2. **QA test on the preview APK** on QA's own phone against Render. Check that the APK was built with
    `EXPO_PUBLIC_API_URL` = the Render HTTPS URL; read the `[ocr-sticker:provider]` lines in the Render log. Render OCR
    baselines are in the vault, `OCR/Render Baselines/` (two `ocrtest` accounts there still need cleanup).

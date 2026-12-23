@@ -778,6 +778,9 @@ Mobile clients must reach the API at `http://<LAN-IP>:3000` (`EXPO_PUBLIC_API_UR
   By default it omits the provider's free text (`omitProviderText`): no message or failed generation, type and code only
   when they are fixed identifiers, request id only from the response headers. The SDK's own timer is set 1 s behind
   ours, so a limit above its 60 s default is still reported as our timeout.
+- Safety block log (2026-12-23): when model-side text makes the backend replace a turn, `ai.safety_block` logs one
+  line per category with `field` (the field whose addition first produces it, since the detector carries subjects
+  across texts) and `category` only, never the text or user content. User-reported hazards are not logged.
 - Listing rules (`parts.service.ts`): one listing per URL, keeping the richer page text. `VERIFIED` needs the
   exact model, the part and compatibility wording in the same line or sentence; questions and "check / if /
   make sure" wording do not count. A listing that never names the part carries

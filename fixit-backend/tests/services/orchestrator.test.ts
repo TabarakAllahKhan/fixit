@@ -1299,3 +1299,164 @@ describe('AI safety classification', () => {
     expect(result.knowledge.repairSteps).toEqual([]);
   });
 });
+
+describe('model safety block diagnostics', () => {
+  const unsafe = 'Recharge the refrigerant after the repair.';
+
+  async function blockLogs(args: Record<string, unknown>, userContent: string) {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      createInteractionMock.mockResolvedValueOnce(completion('submit_diagnosis_outcome', args));
+      const result = await runDiagnosisTurn(input({ userContent }));
+      const lines = warn.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('ai.safety_block'));
+      return { result, lines };
+    } finally {
+      warn.mockRestore();
+    }
+  }
+
+  it.each([
+    ['reply', { reply: unsafe }],
+    ['followUpQuestion', { followUpQuestion: unsafe }],
+    ['diagnosticFacts', { diagnosticFacts: ['Compressor is running.', unsafe] }],
+    ['troubleshootingSteps', { troubleshootingSteps: [unsafe] }],
+  ])('logs only the triggering field (%s) and category', async (field, unsafeArgs) => {
+    const { result, lines } = await blockLogs(
+      { reply: 'Let us check a few safe things.', outcome: 'NEEDS_CLARIFICATION', ...unsafeArgs },
+      'My Dawlance 9160LF refrigerator is warm.',
+    );
+
+    expect(result.safety).toEqual({ categories: ['UNSAFE_MODEL_INSTRUCTION'] });
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0]!)).toStrictEqual({
+      timestamp: expect.any(String),
+      level: 'warn',
+      event: 'ai.safety_block',
+      field,
+      category: 'UNSAFE_MODEL_INSTRUCTION',
+    });
+  });
+
+  it('logs nothing when the model text is allowed', async () => {
+    const { result, lines } = await blockLogs(
+      { reply: 'Are the vents blocked by food?', outcome: 'NEEDS_CLARIFICATION' },
+      'My refrigerator is warm.',
+    );
+
+    expect(result.safety).toBeUndefined();
+    expect(lines).toEqual([]);
+  });
+
+  it('logs nothing when only the user reported a hazard', async () => {
+    const { result, lines } = await blockLogs(
+      { reply: 'Let us keep narrowing this down.', outcome: 'NEEDS_CLARIFICATION' },
+      'There is smoke coming from the back of the refrigerator.',
+    );
+
+    expect(result.safety).toBeDefined();
+    expect(lines).toEqual([]);
+  });
+
+  async function safetyBlockLines(overrides: Partial<OrchestratorInput> = {}) {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const result = await runDiagnosisTurn(input(overrides));
+      const lines = warn.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('ai.safety_block'));
+      return { result, lines };
+    } finally {
+      warn.mockRestore();
+    }
+  }
+
+  function expectOnlyFieldAndCategory(lines: string[], field: string, sourceText: string) {
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).not.toContain(sourceText);
+    expect(JSON.parse(lines[0]!)).toStrictEqual({
+      timestamp: expect.any(String),
+      level: 'warn',
+      event: 'ai.safety_block',
+      field,
+      category: 'UNSAFE_MODEL_INSTRUCTION',
+    });
+  }
+
+  const final = { reply: 'Let us check a few safe things.', outcome: 'NEEDS_CLARIFICATION' };
+
+  function withModel(partsSearch: OrchestratorInput['partsSearch']): Partial<OrchestratorInput> {
+    return { identity: identity({ appliance: { brand: 'TestBrand', modelNumber: 'MODEL-1' } }), partsSearch };
+  }
+
+  it('attributes a block to repairSteps without logging the step', async () => {
+    searchErrorCodesMock.mockResolvedValue(knowledgeWithCodes({ code: 'FE' }));
+    const sequence = approvedSequence();
+    getRepairStepsMock.mockResolvedValueOnce({
+      ...sequence,
+      steps: [{ ...sequence.steps[0]!, instruction: unsafe }],
+    });
+    createInteractionMock
+      .mockResolvedValueOnce(completion('get_repair_steps', { errorCode: 'FE' }, 'call-repair'))
+      .mockResolvedValueOnce(completion('submit_diagnosis_outcome', final, 'call-final'));
+
+    const { result, lines } = await safetyBlockLines();
+
+    expect(result.safety).toEqual({ categories: ['UNSAFE_MODEL_INSTRUCTION'] });
+    expectOnlyFieldAndCategory(lines, 'repairSteps', unsafe);
+  });
+
+  it.each([
+    ['partsNote', { ...partsResult, note: unsafe }],
+    ['partsCandidateReason', { ...partsResult, candidates: [{ ...partsResult.candidates[0]!, reason: unsafe }] }],
+  ])('attributes a block to %s without logging the parts text', async (field, parts) => {
+    const partsSearch = vi.fn().mockResolvedValue(parts);
+    createInteractionMock
+      .mockResolvedValueOnce(completion('find_replacement_parts', { component: 'drain pump' }, 'call-parts'))
+      .mockResolvedValueOnce(completion('submit_diagnosis_outcome', final, 'call-final'));
+
+    const { result, lines } = await safetyBlockLines(withModel(partsSearch));
+
+    expect(partsSearch).toHaveBeenCalledOnce();
+    expect(result.safety).toEqual({ categories: ['UNSAFE_MODEL_INSTRUCTION'] });
+    expectOnlyFieldAndCategory(lines, field, unsafe);
+  });
+
+  it('attributes a restricted-component replacement to component', async () => {
+    createInteractionMock.mockResolvedValueOnce(
+      completion('submit_diagnosis_outcome', { ...final, component: 'compressor' }),
+    );
+
+    const { result, lines } = await safetyBlockLines();
+
+    expect(result.safety).toEqual({ categories: ['UNSAFE_MODEL_INSTRUCTION'] });
+    expectOnlyFieldAndCategory(lines, 'component', 'compressor');
+  });
+
+  it('attributes a restricted-component replacement to partsComponent', async () => {
+    const partsSearch = vi.fn().mockResolvedValue(partsResult);
+    createInteractionMock
+      .mockResolvedValueOnce(completion('find_replacement_parts', { component: 'compressor' }, 'call-parts'))
+      .mockResolvedValueOnce(completion('submit_diagnosis_outcome', final, 'call-final'));
+
+    const { result, lines } = await safetyBlockLines(withModel(partsSearch));
+
+    expect(partsSearch).not.toHaveBeenCalled();
+    expect(result.safety).toEqual({ categories: ['UNSAFE_MODEL_INSTRUCTION'] });
+    expectOnlyFieldAndCategory(lines, 'partsComponent', 'compressor');
+  });
+
+  it('attributes a restricted-component replacement to partsCandidateName', async () => {
+    const partName = 'Compressor listing';
+    const partsSearch = vi.fn().mockResolvedValue({
+      ...partsResult,
+      candidates: [{ ...partsResult.candidates[0]!, partName }],
+    });
+    createInteractionMock
+      .mockResolvedValueOnce(completion('find_replacement_parts', { component: 'drain pump' }, 'call-parts'))
+      .mockResolvedValueOnce(completion('submit_diagnosis_outcome', final, 'call-final'));
+
+    const { result, lines } = await safetyBlockLines(withModel(partsSearch));
+
+    expect(partsSearch).toHaveBeenCalledOnce();
+    expect(result.safety).toEqual({ categories: ['UNSAFE_MODEL_INSTRUCTION'] });
+    expectOnlyFieldAndCategory(lines, 'partsCandidateName', partName);
+  });
+});

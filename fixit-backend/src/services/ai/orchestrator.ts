@@ -1,5 +1,5 @@
 import { env } from '../../config/env.js';
-import { logAiToolFailure } from '../../utils/aiDiagnostics.js';
+import { logAiSafetyBlock, logAiToolFailure, type SafetyBlockDetails } from '../../utils/aiDiagnostics.js';
 import { ForcedToolNotCalledError } from '../../utils/aiErrors.js';
 import { HttpError } from '../../utils/httpError.js';
 import { containsExactToken } from '../../utils/textMatching.js';
@@ -937,6 +937,25 @@ function isPartJustified(
 const WET_KB_FOLLOW_UP =
   'Once the power is off at the circuit breaker and the water has been cleaned up, let me know and we can continue with the next checks.';
 
+type SafetyFieldText = readonly [SafetyBlockDetails['field'], string];
+
+// Diagnostics only, run after a block is already decided. The detector carries
+// subjects from one text into the next, so each category is attributed to the
+// field whose addition first produces it, not to a field checked on its own.
+function logModelSafetyBlock(
+  fields: readonly SafetyFieldText[],
+  categories: readonly SafetyCategory[],
+  options: Parameters<typeof detectModelSafetyCategories>[1],
+): void {
+  const pending = new Set(categories);
+  for (let end = 1; end <= fields.length && pending.size > 0; end += 1) {
+    const found = detectModelSafetyCategories(fields.slice(0, end).map(([, text]) => text), options);
+    for (const category of found) {
+      if (pending.delete(category)) logAiSafetyBlock({ field: fields[end - 1]![0], category });
+    }
+  }
+}
+
 function decideOutcome(
   input: OrchestratorInput,
   final: SubmitDiagnosisOutcome,
@@ -959,20 +978,25 @@ function decideOutcome(
   // Every user-visible text field is checked, including provider-written
   // parts notes and candidate reasons (fourth review, CR-B).
   const userSafety = assessTurnSafety(input);
+  const modelTexts: SafetyFieldText[] = [
+    ['reply', final.reply],
+    ['followUpQuestion', final.followUpQuestion ?? ''],
+    ...(final.diagnosticFacts ?? []).map((text): SafetyFieldText => ['diagnosticFacts', text]),
+    ...(kbSequence ? kbSequence.steps : input.knowledge.repairSteps).map(
+      (step): SafetyFieldText => ['repairSteps', step.instruction],
+    ),
+    ...(final.troubleshootingSteps ?? []).map((text): SafetyFieldText => ['troubleshootingSteps', text]),
+    ['partsNote', state.parts?.note ?? ''],
+    ...(state.parts?.candidates ?? []).map((candidate): SafetyFieldText => ['partsCandidateReason', candidate.reason]),
+  ];
+  const safetyOptions = { restrictedFamilies, microwave };
   const modelCategories = detectModelSafetyCategories(
-    [
-      final.reply,
-      final.followUpQuestion ?? '',
-      ...(final.diagnosticFacts ?? []),
-      ...(kbSequence ? kbSequence.steps : input.knowledge.repairSteps).map((step) => step.instruction),
-      ...(final.troubleshootingSteps ?? []),
-      state.parts?.note ?? '',
-      ...(state.parts?.candidates ?? []).map((candidate) => candidate.reason),
-    ],
-    { restrictedFamilies, microwave },
+    modelTexts.map(([, text]) => text),
+    safetyOptions,
   );
   const categories = mergeSafetyCategories(userSafety.categories, modelCategories);
   if (categories.length > 0) {
+    logModelSafetyBlock(modelTexts, modelCategories, safetyOptions);
     const hazard = hazardResult(input, categories, userSafety.sticky);
     // An unsafe model draft does not answer or cancel the user's request.
     return { ...hazard, nextContext: withPendingParts(hazard.nextContext, input, intent, false) };
@@ -1015,6 +1039,15 @@ function decideOutcome(
       state.parts = { ...state.parts, candidates: state.parts.candidates.filter((item) => !restricted(item.partName)) };
     }
   } else if (proposedParts.some(restricted)) {
+    const isProposed = (part: string | null | undefined): boolean => Boolean(part?.trim()) && restricted(part!);
+    logAiSafetyBlock({
+      field: isProposed(final.component)
+        ? 'component'
+        : isProposed(state.partsComponent)
+          ? 'partsComponent'
+          : 'partsCandidateName',
+      category: 'UNSAFE_MODEL_INSTRUCTION',
+    });
     return hazardResult(input, ['UNSAFE_MODEL_INSTRUCTION'], userSafety.sticky);
   }
 
