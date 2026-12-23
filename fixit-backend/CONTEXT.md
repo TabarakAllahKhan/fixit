@@ -808,6 +808,10 @@ Mobile clients must reach the API at `http://<LAN-IP>:3000` (`EXPO_PUBLIC_API_UR
   wording the safety gate flags as `UNSAFE_REQUEST` (no other or earlier hazard, no repair-work wording);
   everything else keeps the hazard path. If Gemini picks a restricted part for a request, another eligible
   suspect is searched; with none, `TECHNICIAN_REQUIRED`.
+- Parts under a safety response (2026-12-23): an explicit (or resumed pending) request still searches during a
+  current or sticky hazard, with no AI call and only for an unrestricted part, and keeps the listings when an
+  unsafe model draft is discarded. The safety message and verdict are unchanged; parts notes and citations follow
+  it. Listings are dropped if their provider note or reason is itself unsafe. The app shows parts beside safety.
 - Never access production; DB tests only on `fixit-test` with the guard. Never print secrets,
   keys or full DB URLs. Never read `.env`.
 - Do not weaken Zod validation, knowledge approval, exact model scope, `USER_SAFE` filtering,

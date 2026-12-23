@@ -59,7 +59,7 @@ const CANCEL_PATTERNS: readonly RegExp[] = [
 
 // The user's own name for the part, e.g. "defrost thermal fuse".
 const NAMED_COMPONENT = new RegExp(
-  String.raw`\b(?:${ARTICLE}|${FRESH}|me|buy|order|purchase|source|for)\s+((?:(?!(?:${ARTICLE}|${FRESH}|me|for|my|your|this|that)\b)[\w-]+\s+){0,3}?${NOUN})\b`,
+  String.raw`\b(?:${ARTICLE}|${FRESH}|me|buy|order|purchase|source|for)\s+((?:(?!(?:${ARTICLE}|${FRESH}|me|for|my|your|this|that)\b)[\w-]+\s+){0,3}?${NOUN})\b(?!\s+${NOUN}\b)`,
   'i',
 );
 

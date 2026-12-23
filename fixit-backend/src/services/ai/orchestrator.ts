@@ -391,6 +391,43 @@ function partsRequestNotes(
   return notes;
 }
 
+function partsCitations(parts: PartsDto | undefined): CitationDto[] {
+  return (parts?.candidates ?? []).map((candidate) => ({
+    title: candidate.sourceName,
+    url: candidate.url,
+    sourceKind: 'SEARCH_RESULT',
+  }));
+}
+
+// A safety response never hides what the user's own parts request found. The
+// safety message and escalation stand; only the listings that passed the usual
+// checks and the backend's own parts notes are added to them.
+function withRequestedParts(
+  input: OrchestratorInput,
+  hazard: OrchestratorResult,
+  state: ToolState,
+  intent: PartsIntent,
+): OrchestratorResult {
+  const handled = Boolean(state.partsStatus) && state.partsStatus !== 'NO_MODEL';
+  const nextContext = withPendingParts(hazard.nextContext, input, intent, intent.active && handled);
+  const providerTexts = [state.parts?.note ?? '', ...(state.parts?.candidates ?? []).map((item) => item.reason)];
+  if (!intent.active || state.partsStatus === 'RESTRICTED' || detectModelSafetyCategories(providerTexts).length > 0) {
+    return { ...hazard, nextContext };
+  }
+  const parts = state.parts && {
+    ...state.parts,
+    candidates: state.parts.candidates.filter((item) => !isRestrictedForPurchase(input, item.partName)),
+  };
+  const notes = partsRequestNotes(input, { ...state, parts }, 'TECHNICIAN_REQUIRED');
+  return {
+    ...hazard,
+    reply: truncate([hazard.reply, ...notes].join('\n\n'), 4000),
+    ...(parts ? { parts } : {}),
+    citations: dedupeCitations([...hazard.citations, ...partsCitations(parts)]),
+    nextContext,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Troubleshooting, resolution and failure signals
 // ---------------------------------------------------------------------------
@@ -999,9 +1036,8 @@ function decideOutcome(
   const categories = mergeSafetyCategories(userSafety.categories, modelCategories);
   if (categories.length > 0) {
     logModelSafetyBlock(modelTexts, modelCategories, safetyOptions);
-    const hazard = hazardResult(input, categories, userSafety.sticky);
-    // An unsafe model draft does not answer or cancel the user's request.
-    return { ...hazard, nextContext: withPendingParts(hazard.nextContext, input, intent, false) };
+    // An unsafe model draft is discarded; what the user asked to find is not.
+    return withRequestedParts(input, hazardResult(input, categories, userSafety.sticky), state, intent);
   }
 
   // CR-3 / CR-C: a restricted component (magnetron, capacitor, thermal fuse,
@@ -1312,11 +1348,7 @@ function decideOutcome(
 
   const citations = dedupeCitations([
     ...collectKnowledgeCitations(safeKnowledge),
-    ...(state.parts?.candidates ?? []).map<CitationDto>((candidate) => ({
-      title: candidate.sourceName,
-      url: candidate.url,
-      sourceKind: 'SEARCH_RESULT',
-    })),
+    ...partsCitations(state.parts),
     ...researchCitations(input.research),
   ]);
 
@@ -1402,12 +1434,18 @@ async function ensureRequestedLookup(
 }
 
 export async function runDiagnosisTurn(input: OrchestratorInput): Promise<OrchestratorResult> {
-  // An active hazard is answered by the backend alone: no provider call, no
-  // research and no model-generated troubleshooting text.
+  // An active hazard is answered by the backend alone: no AI provider call, no
+  // research and no model-generated troubleshooting text. A parts search the
+  // user asked for still runs, for a part that may be searched.
   const userSafety = assessTurnSafety(input);
   if (userSafety.categories.length > 0) {
     if (isRestrictedPurchaseOnly(input, userSafety)) return restrictedPartResult(input, 'NEEDS_CLARIFICATION');
-    return hazardResult(input, userSafety.categories, userSafety.sticky);
+    const hazard = hazardResult(input, userSafety.categories, userSafety.sticky);
+    const requested = resolvePartsIntent(input);
+    const found: ToolState = {};
+    if (!requestsRestrictedPart(input, requested)) await ensureRequestedLookup(input, undefined, found, requested);
+    else found.partsStatus = 'RESTRICTED';
+    return withRequestedParts(input, hazard, found, requested);
   }
 
   const intent = resolvePartsIntent(input);

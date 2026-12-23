@@ -109,10 +109,17 @@ describe('replacement parts', () => {
     expect(details.parts?.[0]).toMatchObject({ url: null, compatibility: 'UNKNOWN' });
   });
 
-  it('shows nothing for empty or malformed candidates, or next to a safety response', () => {
+  it('shows nothing for empty or malformed candidates', () => {
     expect(withParts({ note: 'none', candidates: [] }).parts).toBeUndefined();
     expect(withParts({ candidates: [null, { sourceName: 'x' }] }).parts).toBeUndefined();
-    expect(withParts({ candidates: [candidate] }, { safety: { categories: ['GAS'] } }).parts).toBeUndefined();
+  });
+
+  it('keeps listings next to a safety response, without troubleshooting steps', () => {
+    const details = withParts(
+      { note: 'Unverified lookup.', candidates: [candidate] },
+      { safety: { categories: ['ELECTRICAL'] }, troubleshooting: { steps: ['Open the unit'] } },
+    );
+    expect(details).toMatchObject({ safety: true, troubleshootingSteps: [], parts: [candidate] });
   });
 
   it('never calls an unverified part a match', () => {

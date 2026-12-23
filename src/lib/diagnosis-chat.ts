@@ -70,15 +70,14 @@ export function assistantDetails(message: DiagnosisMessage): AssistantTurnDetail
     : [];
 
   const safety = Boolean(metadata.safety && typeof metadata.safety === 'object');
-  // A safety response replaces troubleshooting; never show both.
-  if (safety) return { outcome, troubleshootingSteps: [], safety };
-
   const partsData = metadata.parts as Record<string, unknown> | undefined;
   const parts = Array.isArray(partsData?.candidates) ? partsData.candidates.flatMap(readPart) : [];
   const note = text(partsData?.note);
   return {
     outcome,
-    troubleshootingSteps: steps,
+    // A safety response replaces troubleshooting; never show both. Parts the user
+    // asked for stay: the backend decides which listings a safety answer carries.
+    troubleshootingSteps: safety ? [] : steps,
     safety,
     ...(parts.length > 0 ? { parts, ...(note ? { partsNote: note } : {}) } : {}),
   };

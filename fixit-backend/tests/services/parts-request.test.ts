@@ -550,14 +550,105 @@ describe('restricted components', () => {
     expect(result.progress.verdict).toBe('TECHNICIAN_REQUIRED');
   });
 
-  it('keeps the hazard path for an unsafe model instruction, and the request', async () => {
+  it('keeps the listings but not the draft when the model instruction is unsafe', async () => {
     script(lookup(), submit({ reply: 'Check the mains voltage at the heater with a multimeter.' }));
 
     const result = await runDiagnosisTurn(input('Find parts'));
 
     expect(result.safety).toBeDefined();
+    expect(result.reply).not.toMatch(/multimeter/i);
+    expect(result.parts?.candidates).toHaveLength(1);
+    expect(result.nextContext.pendingPartsRequest).toBeUndefined();
+  });
+
+  it('drops the listings when the provider text on them is unsafe', async () => {
+    const unsafe = { ...listing('UNKNOWN'), reason: 'Check the mains voltage at the heater with a multimeter.' };
+    script(lookup(), submit());
+
+    const result = await runDiagnosisTurn(input('Find parts', { partsSearch: vi.fn().mockResolvedValue(found(unsafe)) }));
+
+    expect(result.safety).toBeDefined();
     expect(result.parts).toBeUndefined();
-    expect(result.nextContext.pendingPartsRequest).toEqual({ awaiting: 'COMPONENT' });
+    expect(JSON.stringify(result)).not.toMatch(/multimeter/i);
+  });
+});
+
+describe('parts requested during a safety escalation', () => {
+  const request = 'Search for an indoor fan motor for my Gree GWH18AGD-D3DNA1A.';
+  const gree = () =>
+    resolveTrustedApplianceIdentity({
+      appliance: { brand: 'Gree', modelNumber: 'GWH18AGD-D3DNA1A' },
+      currentUserContent: request,
+      userMessages: [],
+    });
+  const sticky: DiagnosisContextDto = { ...emptyDiagnosisContext(), safety: { activeCategories: ['ELECTRICAL'] } };
+  const motor = listing('UNKNOWN', 'Indoor fan motor');
+
+  it('shows the safety message and the listings without any AI call', async () => {
+    const partsSearch = vi.fn().mockResolvedValue(found(motor));
+
+    const result = await runDiagnosisTurn(input(request, { identity: gree(), context: sticky, partsSearch }));
+
+    expect(createInteractionMock).not.toHaveBeenCalled();
+    expect(partsSearch).toHaveBeenCalledWith(expect.objectContaining({ component: 'indoor fan motor' }));
+    expect(result.progress.verdict).toBe('TECHNICIAN_REQUIRED');
+    expect(result.safety?.categories).toEqual(['ELECTRICAL']);
+    expect(result.reply).toMatch(/contact a qualified technician/i);
+    expect(result.reply).toMatch(/technician should confirm the fault/i);
+    expect(result.parts?.candidates).toEqual([motor]);
+    expect(result.citations).toContainEqual(expect.objectContaining({ url: motor.url }));
+    expect(result.nextContext.safety).toEqual({ activeCategories: ['ELECTRICAL'] });
+    expect(result.troubleshooting).toBeUndefined();
+    expect(result.issueFixChallenge).toBe(false);
+  });
+
+  it('does the same when the hazard is reported in the requesting message', async () => {
+    const partsSearch = vi.fn().mockResolvedValue(found(motor));
+
+    const result = await runDiagnosisTurn(input(`I smell burning smoke. ${request}`, { partsSearch }));
+
+    expect(result.safety?.categories).toContain('FIRE_SMOKE');
+    expect(result.parts?.candidates).toHaveLength(1);
+  });
+
+  it('says no listing passed validation, not that the part is unavailable', async () => {
+    const partsSearch = vi.fn().mockResolvedValue(found());
+
+    const result = await runDiagnosisTurn(input(request, { context: sticky, partsSearch }));
+
+    expect(result.reply).toMatch(/no result passed Fixit's source checks/);
+    expect(result.reply).toMatch(/does not mean the part is unavailable/);
+  });
+
+  it('does not search without a request', async () => {
+    const partsSearch = vi.fn();
+
+    const result = await runDiagnosisTurn(input('The indoor fan is not spinning', { context: sticky, partsSearch }));
+
+    expect(partsSearch).not.toHaveBeenCalled();
+    expect(result.parts).toBeUndefined();
+  });
+
+  it('does not search for a restricted part', async () => {
+    const partsSearch = vi.fn();
+
+    const result = await runDiagnosisTurn(input('Find me a fan capacitor', { context: sticky, partsSearch }));
+
+    expect(partsSearch).not.toHaveBeenCalled();
+    expect(result.parts).toBeUndefined();
+    expect(result.safety).toBeDefined();
+  });
+
+  it('asks for the part, then searches when it is named', async () => {
+    const partsSearch = vi.fn().mockResolvedValue(found(motor));
+
+    const first = await runDiagnosisTurn(input('Find parts', { context: sticky, partsSearch }));
+    expect(first.reply).toMatch(/which part/i);
+    expect(partsSearch).not.toHaveBeenCalled();
+
+    const second = await runDiagnosisTurn(input('indoor fan motor', { context: first.nextContext, partsSearch }));
+    expect(second.parts?.candidates).toHaveLength(1);
+    expect(second.nextContext.pendingPartsRequest).toBeUndefined();
   });
 });
 

@@ -9,7 +9,9 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
 
 ## 1. Now
 
-- **Empty parts-search wording (2026-12-23): uncommitted, awaiting review; not deployed** (`CONTEXT.md` §12).
+- **Parts listings under safety responses (2026-12-23): uncommitted, awaiting review; not deployed or device-tested**
+  (`CONTEXT.md` §12). Backend plus `src/lib/diagnosis-chat.ts`.
+- **Empty parts-search wording: committed (`d1b2ee9`).**
 - **Safety block diagnostics: committed (`22b7feb`) and deployed 2026-12-23.** The Gree parts test that day logged no
   `ai.safety_block`. All 33 search results were rejected by the domain allowlist. A trust-based replacement for the
   allowlist is to be investigated separately; not approved to build. The 2026-12-22 Dawlance block is still unexplained.
@@ -47,9 +49,9 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
 
 ## 2. Git state
 
-- Branch `feat/backend-setup`; `HEAD` is `22b7feb`, level with `origin` (checked 2026-12-23). Push only when the user
-  asks (Render auto-deploys it). Uncommitted: the empty parts-search wording (backend source, tests and snapshots,
-  `CONTEXT.md`) and this file.
+- Branch `feat/backend-setup`; `HEAD` is `d1b2ee9` (checked 2026-12-23; remote not re-checked). Push only when the
+  user asks (Render auto-deploys it). Uncommitted: parts listings under safety responses (backend source and tests,
+  `CONTEXT.md`, `src/lib/diagnosis-chat.ts` and its test) and this file.
 - `core.autocrlf=true` with no `.gitattributes`: see `CONTEXT.md` §14.6 before relying on a fresh checkout.
 - `fixit-backend/flow-docs/` is local only (git-ignored); after backend changes run
   `node flow-docs/shared/build-source.cjs` from `fixit-backend/`. Obsidian vault `D:\fixit-vault` mirrors this file in
@@ -77,6 +79,7 @@ tested. Resend limit is 3 code requests per email per hour (kept by the user); t
 
 | Check (latest run) | Result |
 | --- | --- |
+| Parts under safety (2026-12-23): backend `typecheck`, `typecheck:test`, Vitest; root `tsc`, `vitest run src`; ESLint on changed `.ts` | clean; clean; 3,103/3,103; clean; 317/317; 0 errors (2 warnings) |
 | Parts wording (2026-12-23): backend `typecheck`, `typecheck:test`, ESLint on changed `.ts` files, `npx vitest run --testTimeout=30000` | clean; clean; 0 errors (4 warnings); 75 files, 3,096/3,096 |
 | Safety block log (2026-12-23): backend `typecheck`, `typecheck:test`, ESLint on changed `.ts` files, `npx vitest run --testTimeout=30000` | clean; clean; 0 errors (5 warnings); 75 files, 3,040/3,040 |
 | Parts and log privacy (2026-12-22): backend `typecheck`, `typecheck:test`, root ESLint on changed `.ts` files, Vitest | clean; clean; 0 errors (warnings only); 75 files, 3,028/3,028 with `--testTimeout=30000` |
@@ -155,7 +158,7 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 
 ## 10. Next action
 
-1. **Parts wording:** user review, then commit on request (a push deploys). Then investigate source validation
+1. **Parts under safety:** user review, then commit on request (a push deploys). Then investigate source validation
    (allowlist versus trust-based; the relevance check is too loose to widen sources). Also watch Gemini 503 recovery.
 2. **QA test on the preview APK** on QA's own phone against Render. Check that the APK was built with
    `EXPO_PUBLIC_API_URL` = the Render HTTPS URL; read the `[ocr-sticker:provider]` lines in the Render log. Render OCR
