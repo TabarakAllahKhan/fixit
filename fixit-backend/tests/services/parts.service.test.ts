@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { env } from '../../src/config/env.js';
 import { HttpError } from '../../src/utils/httpError.js';
 import { PARTS_COMPONENT_UNVERIFIED_REASON } from '../../src/services/ai/parts-intent.js';
+import { detectModelSafetyCategories } from '../../src/services/ai/safety.js';
 import { liveGroqBrowserResponse } from '../fixtures/groqBrowserLiveResponse.js';
 import {
   L1_CATALOGUE_URL,
@@ -25,6 +26,7 @@ import {
   buildPartsQuery,
   classifyCompatibility,
   isValidPartsUrl,
+  PARTS_NO_SOURCES_NOTE,
   searchReplacementParts,
 } from '../../src/services/parts.service.js';
 import { logPartsSearch } from '../../src/utils/aiDiagnostics.js';
@@ -481,6 +483,25 @@ describe('searchReplacementParts', () => {
     await expect(searchReplacementParts(query)).rejects.toMatchObject({
       code: 'AI_RATE_LIMITED',
     });
+  });
+});
+
+describe('empty search note', () => {
+  it('calls it a web search and does not report the part unavailable or incompatible', async () => {
+    env.PARTS_PROVIDER = 'groq_browser';
+    createChatCompletionMock.mockResolvedValue({ choices: [] });
+
+    const result = await searchReplacementParts(query);
+
+    expect(result.candidates).toEqual([]);
+    expect(result.note).toBe(PARTS_NO_SOURCES_NOTE);
+    expect(result.note).toContain('web search, not a parts database');
+    expect(result.note).toContain('does not show that the part is unavailable or incompatible');
+  });
+
+  // The note is scanned with the model's own text; it must not block the turn.
+  it('does not trip the safety gate', () => {
+    expect(detectModelSafetyCategories([PARTS_NO_SOURCES_NOTE])).toEqual([]);
   });
 });
 

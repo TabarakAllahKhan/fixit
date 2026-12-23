@@ -151,6 +151,86 @@ export function claimsFoundComponent(sentence: string, component: string): boole
   );
 }
 
+// What an empty web search cannot show: that a database was consulted, or that
+// the part does not exist, is not sold or does not fit. Advice and hedged
+// sentences ("do not order a part until ...", "this does not mean ...") stay.
+const ABSENCE_HEDGE =
+  /\b(?:if|whether|unless|until|before|should|must|may|might|(?:does(?:n't| not)|do(?:n't| not))(?: necessarily)? (?:mean|prove|show))\b/i;
+
+export function claimsPartsAbsence(sentence: string, component: string): boolean {
+  const noun = component.trim().split(/\s+/).pop()?.replace(/[^A-Za-z0-9]/g, '');
+  const item = String.raw`(?:parts?(?!\s+numbers?)|spares?|listings?|replacements?|sellers?|suppliers?${noun ? `|${noun}s?` : ''})`;
+  // Words between, without crossing into another clause or a "that is" clause.
+  const gap = String.raw`(?:(?!\b(?:that|which)\b)[^.!?,;]){0,60}?`;
+  const negated = String.raw`(?:\b(?:is|are|was|were)(?:n't|\s+not|\s+no\s+longer)|'(?:s|re)\s+(?:not|no\s+longer))`;
+  // "not made of metal" describes the part; it says nothing about supply.
+  const supplied = String.raw`(?:available|compatible|sold|stocked|(?:made|manufactured)(?!\s+(?:of|from|to)\b))`;
+  const missing = String.raw`(?:${negated}\s+(?:[\w-]+\s+){0,2}?${supplied}|(?:(?:does|do)(?:n't|\s+not)|no\s+longer)\s+exists?)`;
+  const gone = String.raw`(?:unavailable|incompatible|discontinued)`;
+  const patterns = [
+    String.raw`\bdatabase\b`,
+    String.raw`\bno\s+(?:[\w-]+\s+){0,4}?${item}\b${gap}\b(?:found|available|exists?|located|listed|returned|compatible)\b`,
+    String.raw`\bthere\s+(?:is|are|was|were)\s+no\s+(?:[\w-]+\s+){0,4}?${item}\b`,
+    String.raw`(?:\b(?:not|unable to|failed to)|n't)\s+(?:been able to\s+)?(?:find|locate)\b${gap}\b${item}\b`,
+    String.raw`\b${item}\b${gap}(?:${missing}|\b${gone})\b`,
+    // Adjacent, so that "the cause of the motor noise was not found" stays.
+    String.raw`\b${item}\s+(?:(?:was|were)(?:n't|\s+not)|(?:could(?:n't|\s+not)|can(?:not|'t))\s+be)\s+(?:found|located)\b`,
+    // "it" or "that one" standing for the part.
+    String.raw`\b(?:it|they|(?:this|that) one)\s*(?:${missing}|(?:\b(?:is|are|was|were|has been|have been)|'(?:s|re))\s+(?:[\w-]+\s+)?${gone})\b`,
+  ].map((pattern) => new RegExp(pattern, 'i'));
+  // Hedges count per clause, so "none were found, so you should ..." is still a claim.
+  // A clause that opens with "when" or "once" states a condition, not a finding.
+  return sentence
+    .replace(/[‘’ʼ]/g, "'")
+    .split(CLAUSE_BREAK)
+    .some(
+      (clause) =>
+        !ABSENCE_HEDGE.test(clause) &&
+        !/^\s*(?:when|once|in case)\b/i.test(clause) &&
+        patterns.some((pattern) => pattern.test(clause)),
+    );
+}
+
+// Where a claim can be cut away from advice that shares its sentence. "and"
+// splits only before an instruction or a new subject with a modal, so that
+// "parts and accessories" stays whole.
+const CLAUSE_BREAK =
+  /([,;]|\s[-–—]\s|—|\bbut\b|\bbecause\b|\bsince\b|\bso\b(?!\s+far)|\band\b(?=\s+(?:(?:please\s+)?(?:unplug|disconnect|switch|turn|stop|keep|do not|don't)\b|(?:you|it|(?:a|an|the|your)(?:\s+[\w-]+){1,3}?)\s+(?:should|must|may|might|needs?|will need)\b)))/i;
+// Safety wording, or a referral. Merely mentioning a technician is neither.
+const SAFETY_ADVICE =
+  /\b(?:unplug\w*|disconnect\w*|(?:switch|turn|power)\w*\b[^,.;]{0,30}?\boff|(?:keep|leave)\s+(?:it|the|your)|avoid|stop|do not|don't|never|(?:ask|call|contact|consult|have|get|book|arrange)\b[^,.;]{0,30}?\b(?:technician|professional|electrician)|(?:technician|professional|electrician)\b[^,.;]{0,30}?\b(?:should|must|needs?|can|will))\b/i;
+// A lead-in that conditions or softens the advice after it.
+const ADVICE_LEAD_IN =
+  /\b(?:if|when|unless|until|before|after|once|while|should|may|might|could|can|maybe|perhaps|possibly|consider|precaution|safety)\b/i;
+
+// Removes an absence claim from one sentence. What follows is kept from the
+// first safety or referral advice on, with any condition or hedge before it.
+// Without such advice the whole sentence goes. Advice that cannot be cut apart
+// from the claim keeps the sentence as written: losing it would be worse.
+export function withoutPartsAbsence(sentence: string, component: string): string {
+  if (!claimsPartsAbsence(sentence, component)) return sentence;
+  // Clauses sit at even indexes, the breaks that follow them at odd ones.
+  const pieces = sentence.split(CLAUSE_BREAK);
+  let rest = '';
+  let advised = false;
+  for (let index = 0; index < pieces.length; index += 2) {
+    const clause = pieces[index]!;
+    const safety = SAFETY_ADVICE.test(clause.replace(/[‘’ʼ]/g, "'"));
+    if (claimsPartsAbsence(clause, component)) {
+      if (safety) return sentence;
+      continue;
+    }
+    advised ||= safety;
+    if (advised || ADVICE_LEAD_IN.test(clause)) rest += clause + (pieces[index + 1] ?? '');
+  }
+  if (!advised) return '';
+  const advice = rest
+    .replace(/^(?:[\s,;.!?–—-]|\b(?:so|and|but|because|since|however|therefore|unfortunately)\b)+/i, '')
+    .replace(/(?:[\s,;.!?–—-]|\b(?:so|and|but|because|since)\b)+$/i, '');
+  // A question stays a question.
+  return `${advice.charAt(0).toUpperCase()}${advice.slice(1)}${/\?\s*$/.test(sentence) ? '?' : '.'}`;
+}
+
 // Parts results carry no price, so any amount in model wording is unsourced.
 export function claimsPrice(sentence: string): boolean {
   return /[$£€]\s?\d|\b\d+(?:\.\d+)?\s?(?:usd|dollars|pounds|euros)\b/i.test(sentence);

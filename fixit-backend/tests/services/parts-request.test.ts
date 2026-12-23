@@ -621,9 +621,166 @@ describe('honest results', () => {
 
     const result = await runDiagnosisTurn(input('Find parts', { partsSearch: vi.fn().mockResolvedValue(found()) }));
 
-    expect(result.reply).toMatch(/found no validated listings/i);
+    expect(result.reply).toContain("no result passed Fixit's source checks");
+    expect(result.reply).toContain('does not mean the part is unavailable or incompatible');
+    expect(result.reply).toMatch(/technician or authorised parts seller/);
     expect(result.reply).not.toMatch(/here are/i);
     expect(result.nextContext.pendingPartsRequest).toBeUndefined();
+  });
+
+  const technician = 'A qualified technician will need to confirm the diagnosis.';
+
+  it('removes a database claim after an empty search and keeps the technician advice', async () => {
+    script(
+      lookup('indoor fan motor'),
+      submit({
+        reply: `A parts search was run for the indoor fan motor, but no compatible parts were found in the database. ${technician}`,
+      }),
+    );
+
+    const result = await runDiagnosisTurn(input('Find parts', { partsSearch: vi.fn().mockResolvedValue(found()) }));
+
+    expect(result.reply.startsWith(technician)).toBe(true);
+    expect(result.reply).not.toMatch(/database|were found/i);
+    expect(result.reply).toContain('I searched the web');
+  });
+
+  it.each([
+    'No compatible parts are available for your model.',
+    'There are no replacement parts for this unit.',
+    'I could not find any compatible parts.',
+    'We couldn\u2019t locate a heater for it.',
+    'The defrost heater is not compatible with your model.',
+    'This part is currently unavailable.',
+    'That heater has been discontinued.',
+    'Nothing came up in our parts database.',
+    'No compatible parts were found, so a specialist should source it.',
+    'It doesn\u2019t exist.',
+    'It isn\u2019t sold.',
+    'This part isn\u2019t available.',
+    'That one is no longer made.',
+    'The part could not be found.',
+    'No replacement was found so you should give up on it.',
+  ])('removes "%s" after an empty search', async (claim) => {
+    script(lookup(), submit({ reply: `${claim} ${technician}` }));
+
+    const result = await runDiagnosisTurn(input('Find parts', { partsSearch: vi.fn().mockResolvedValue(found()) }));
+
+    expect(result.reply).not.toContain(claim);
+    expect(result.reply).toContain(technician);
+  });
+
+  it.each([
+    'No part should be ordered before a technician finds it compatible.',
+    'This does not mean the part is unavailable.',
+    'A heater that is not compatible can damage the unit.',
+    'The heater may be discontinued.',
+    'No part should be fitted by anyone but a technician.',
+    'I could not find the part number in your message.',
+    'The defrost heater is an internal part.',
+    'Compatibility has not been confirmed.',
+    'A technician should check the part.',
+    'It is not made of metal.',
+    'The cause of the heater fault was not found.',
+  ])('keeps "%s" after an empty search', async (advice) => {
+    script(lookup(), submit({ reply: advice }));
+
+    const result = await runDiagnosisTurn(input('Find parts', { partsSearch: vi.fn().mockResolvedValue(found()) }));
+
+    expect(result.reply).toContain(advice);
+  });
+
+  it.each([
+    ['This part is not available, so keep the fridge unplugged until a technician arrives.', 'Keep the fridge unplugged until a technician arrives.'],
+    ['Unplug the fridge, but this part isn\u2019t sold.', 'Unplug the fridge.'],
+    ['It doesn\u2019t exist and do not open the back panel.', 'Do not open the back panel.'],
+    ['No parts were found - switch the appliance off at the wall.', 'Switch the appliance off at the wall.'],
+    ['Unfortunately, it isn\u2019t sold, so, if you smell burning, turn it off.', 'If you smell burning, turn it off.'],
+    ['It doesn\u2019t exist, so keep the door closed.', 'Keep the door closed.'],
+    ['This part isn\u2019t available and you should unplug the fridge.', 'You should unplug the fridge.'],
+    ['The motor is discontinued, but you should have a technician inspect the unit.', 'You should have a technician inspect the unit.'],
+    ['This part doesn\u2019t exist and the refrigerator should remain unplugged.', 'The refrigerator should remain unplugged.'],
+    ['Unplug the fridge because the part is unavailable.', 'Unplug the fridge.'],
+    ['The motor is discontinued, so the fridge is beyond repair, but ask a technician.', 'Ask a technician.'],
+    ['It isn\u2019t sold, so you may want to, as a precaution, unplug it.', 'You may want to, as a precaution, unplug it.'],
+    ['It isn\u2019t sold, so should you call a technician?', 'Should you call a technician?'],
+    ['It isn\u2019t sold, so do not open the panel, or touch the wiring.', 'Do not open the panel, or touch the wiring.'],
+  ])('keeps the safety advice from "%s"', async (reply, advice) => {
+    script(lookup('evaporator fan motor'), submit({ reply }));
+
+    const result = await runDiagnosisTurn(input('Find parts', { partsSearch: vi.fn().mockResolvedValue(found()) }));
+
+    expect(result.reply.startsWith(`${advice}\n\n`)).toBe(true);
+    expect(result.reply).toContain('authorised parts seller');
+  });
+
+  it.each([
+    'The part is unavailable and leave the fridge unplugged.',
+    'The part is unavailable and please have a technician check it.',
+    'Keep the fridge unplugged while the part is unavailable.',
+    'Unplug the fridge as the part is unavailable.',
+  ])('keeps "%s" as written, its advice being inseparable from the claim', async (reply) => {
+    script(lookup(), submit({ reply }));
+
+    const result = await runDiagnosisTurn(input('Find parts', { partsSearch: vi.fn().mockResolvedValue(found()) }));
+
+    expect(result.reply.startsWith(`${reply}\n\n`)).toBe(true);
+  });
+
+  it('adds no manufacturer documentation note for a removed availability claim', async () => {
+    script(lookup(), submit({ reply: `This part is unavailable. ${technician}` }));
+
+    const result = await runDiagnosisTurn(input('Find parts', { partsSearch: vi.fn().mockResolvedValue(found()) }));
+
+    expect(result.reply).not.toContain('This part is unavailable.');
+    expect(result.reply).not.toContain('manufacturer documentation');
+  });
+
+  it.each([
+    'The part is unavailable, and it may need replacement.',
+    'The part is unavailable and it may need replacement.',
+    'No parts were found, and your technician was right about the noise.',
+  ])('drops "%s", which holds no safety advice', async (reply) => {
+    script(lookup(), submit({ reply: `${reply} ${technician}` }));
+
+    const result = await runDiagnosisTurn(input('Find parts', { partsSearch: vi.fn().mockResolvedValue(found()) }));
+
+    expect(result.reply.startsWith(technician)).toBe(true);
+  });
+
+  it.each([
+    'Compatibility hasn\u2019t been confirmed, so ask a technician to verify it.',
+    'When a part is discontinued, call a technician.',
+  ])('keeps the uncertainty or condition in "%s"', async (reply) => {
+    script(lookup(), submit({ reply }));
+
+    const result = await runDiagnosisTurn(input('Find parts', { partsSearch: vi.fn().mockResolvedValue(found()) }));
+
+    expect(result.reply.startsWith(`${reply}\n\n`)).toBe(true);
+  });
+
+  it.each([
+    ['failed or timed out', vi.fn().mockRejectedValue(new Error('timeout'))],
+    ['is disabled', vi.fn().mockResolvedValue({ note: PARTS_DISABLED_NOTE, candidates: [] })],
+  ])('does not treat a search that %s as an empty result', async (_label, partsSearch) => {
+    const reply = 'The original part is discontinued.';
+    script(lookup(), submit({ reply }));
+
+    const result = await runDiagnosisTurn(input('Find parts', { partsSearch }));
+
+    expect(result.reply).toContain(reply);
+    expect(result.reply).not.toContain('I searched the web');
+  });
+
+  it('leaves such wording alone when the search returned listings', async () => {
+    const advice = 'The original part is discontinued.';
+    script(lookup(), submit({ reply: advice }));
+
+    const result = await runDiagnosisTurn(
+      input('Find parts', { partsSearch: vi.fn().mockResolvedValue(found(listing('UNKNOWN'))) }),
+    );
+
+    expect(result.reply).toContain(advice);
   });
 
   it('removes a search claim when no lookup happened at all', async () => {

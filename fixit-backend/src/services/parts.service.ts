@@ -17,6 +17,10 @@ import {
   parseAllowedHttpsUrl,
 } from '../utils/trustedSource.js';
 
+// The model reads this note, so it says what an empty result can and cannot show.
+export const PARTS_NO_SOURCES_NOTE =
+  'This was a web search, not a parts database. No result passed validation. That does not show that the part is unavailable or incompatible; compatibility remains unknown.';
+
 export type PartsQuery = {
   brand: string;
   modelNumber: string;
@@ -257,7 +261,7 @@ export async function searchReplacementParts(query: PartsQuery): Promise<PartsDt
   return {
     note:
       candidates.length === 0
-        ? 'No validated parts sources were returned. Compatibility remains unknown.'
+        ? PARTS_NO_SOURCES_NOTE
         : 'Compatibility was classified from source evidence by the backend; verify with the seller before purchase.',
     modelNumberUsed: query.modelNumber,
     candidates,

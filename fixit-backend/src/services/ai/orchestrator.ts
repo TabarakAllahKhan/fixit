@@ -32,6 +32,7 @@ import { buildDiagnosisPrompt } from './prompt.js';
 import {
   claimsCompatibility,
   claimsFoundComponent,
+  withoutPartsAbsence,
   claimsPartsResults,
   claimsPartsSearch,
   claimsPrice,
@@ -244,7 +245,8 @@ const PARTS_DISABLED_REPLY_NOTE =
   'Parts search is not available right now, so no listings were searched. The manufacturer or an authorised parts seller can check using your exact model number.';
 const PARTS_FAILED_NOTE =
   'Parts search did not work just now, so no listings could be checked. Ask me to find parts again to retry.';
-const PARTS_EMPTY_NOTE = 'The parts search found no validated listings for your model.';
+const PARTS_EMPTY_NOTE =
+  "I searched the web, but no result passed Fixit's source checks, so I have no listing to show. This does not mean the part is unavailable or incompatible. A technician or authorised parts seller can check using your exact model number.";
 const PARTS_UNVERIFIED_NOTE = 'The listings found are unverified.';
 const PARTS_COMPONENT_UNVERIFIED_NOTE =
   'I could not verify that any of these pages lists the part you asked about. They are unverified related pages.';
@@ -1099,6 +1101,13 @@ function decideOutcome(
       const plug = dropSentences(current, containsUnplugInstruction);
       removed.plug ||= plug.removed;
       current = plug.text;
+    }
+    // An empty web search proves nothing about availability or fit. This is not a
+    // manufacturer claim, so it adds no note about manufacturer documentation.
+    if (searchRan && candidates.length === 0) {
+      const sentences = splitSentences(current);
+      const kept = sentences.map((sentence) => withoutPartsAbsence(sentence, state.partsComponent ?? ''));
+      current = kept.filter(Boolean).join(' ').trim();
     }
     const claim = dropSentences(dropSentences(current, falsePartsClaim).text, claimCheck);
     removed.claim ||= claim.removed;

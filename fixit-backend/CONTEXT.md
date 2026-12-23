@@ -781,6 +781,10 @@ Mobile clients must reach the API at `http://<LAN-IP>:3000` (`EXPO_PUBLIC_API_UR
 - Safety block log (2026-12-23): when model-side text makes the backend replace a turn, `ai.safety_block` logs one
   line per category with `field` (the field whose addition first produces it, since the detector carries subjects
   across texts) and `category` only, never the text or user content. User-reported hazards are not logged.
+- Empty search wording (2026-12-23): the note to the user and to Gemini calls it a web search and says an empty result
+  does not show the part is unavailable or incompatible. After a search with no listings, `withoutPartsAbsence` removes
+  model claims that cite a database or say the part is not found, sold or compatible; hedged and advice sentences
+  stay, as does safety or technician advice that shares a sentence with a claim. English patterns only, and only on the turn that searched.
 - Listing rules (`parts.service.ts`): one listing per URL, keeping the richer page text. `VERIFIED` needs the
   exact model, the part and compatibility wording in the same line or sentence; questions and "check / if /
   make sure" wording do not count. A listing that never names the part carries
