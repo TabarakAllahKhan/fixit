@@ -9,6 +9,10 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
 
 ## 1. Now
 
+- **Expo SDK 58 updates (2026-12-24): uncommitted; APK rebuild pending (user runs it).** `expo install --fix`: `expo`
+  58.1.5, `react-native` 0.88.2, worklets 0.13.3, `expo-router` 58.1.2, `@expo/ui` 58.2.1 and patches. Passed: `tsc`,
+  lint, Vitest 317/317, Expo Doctor 20/20, Android JS export. **Not run:** native build, device check. Root
+  `npm audit`: 10 (1 critical, 3 high), the same before and after the update.
 - **Admin dashboard converted to React + Vite (2026-12-24): uncommitted, awaiting review, not deployed.** Plain JS
   (React 19, `@remotion/player`, `lottie-web`); same CSS, API client, auth and hash routes. The three clips now run in
   Remotion (`admin-dashboard/src/remotion/`, motion from the `mockups/home-blue/` mockups). Verified: old vs new in
