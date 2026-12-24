@@ -1,5 +1,5 @@
-import { icon } from './icons.js';
-import { mountLottie } from './motion.js';
+import { Icon } from './Icon.jsx';
+import { LottieFile } from './LottieFile.jsx';
 
 const BANNERS = {
   invalid: {
@@ -12,7 +12,8 @@ const BANNERS = {
     tone: 'warn',
     lottie: 'timer',
     title: 'Too many sign-in attempts',
-    text: 'Sign-in is paused to keep the dashboard safe. Try again in <b class="tabnum" data-countdown aria-live="off"></b>.',
+    text: 'Sign-in is paused to keep the dashboard safe.',
+    countdown: true,
   },
   unavailable: {
     tone: 'info',
@@ -40,19 +41,28 @@ const BANNERS = {
   },
 };
 
-// Shows one banner in `slot`, or clears it. All copy is static.
-export function showBanner(slot, kind) {
+// One sign-in banner, or nothing. `wait` is the lock-out time left.
+export function Banner({ kind, wait }) {
   const banner = BANNERS[kind];
-  if (!banner) {
-    slot.replaceChildren();
-    return;
-  }
-  const art = banner.lottie ? '<span class="lottie" aria-hidden="true"></span>' : icon(banner.icon);
-  const role = kind === 'success' ? 'status' : 'alert';
-  slot.innerHTML = `
-    <div class="lalert ${banner.tone}" role="${role}">
-      ${art}
-      <div><b>${banner.title}</b><span>${banner.text}</span></div>
-    </div>`;
-  if (banner.lottie) mountLottie(slot.querySelector('.lottie'), banner.lottie);
+  if (!banner) return null;
+  return (
+    <div className={`lalert ${banner.tone}`} role={kind === 'success' ? 'status' : 'alert'}>
+      {banner.lottie ? <LottieFile name={banner.lottie} /> : <Icon name={banner.icon} />}
+      <div>
+        <b>{banner.title}</b>
+        <span>
+          {banner.text}
+          {banner.countdown && (
+            <>
+              {' Try again in '}
+              <b className="tabnum" aria-live="off">
+                {wait}
+              </b>
+              .
+            </>
+          )}
+        </span>
+      </div>
+    </div>
+  );
 }

@@ -116,6 +116,27 @@ body {
   align-items: center;
 }
 
+/* Remotion clips (remotion/Clip.jsx). flow-root keeps the content's margins inside the measured box. */
+.clip {
+  position: relative;
+  display: flow-root;
+}
+.clip-frame {
+  display: flow-root;
+  width: 100%;
+}
+.clip-final {
+  display: flow-root;
+}
+.clip-player {
+  position: absolute;
+  inset: 0;
+}
+.qp-clip {
+  width: 100%;
+  max-width: 440px;
+}
+
 .tabnum {
   font-variant-numeric: tabular-nums;
 }

@@ -258,7 +258,8 @@ dialog.dialog::backdrop { background: rgba(11, 27, 63, 0.45); }
 @keyframes pulse { 50% { background: var(--skeleton); } }
 
 /* Review queue bar */
-.queue { margin-top: 16px; padding: 16px 24px; display: flex; flex-direction: column; gap: 12px; }
+.queue { margin-top: 16px; padding: 16px 24px; }
+.queue-body { display: flex; flex-direction: column; gap: 12px; }
 .queue-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px; font-weight: 700; }
 .queue-head span { font-size: 13px; font-weight: 600; color: var(--text-muted); }
 .queue-head b { font-size: 15px; color: var(--text-primary); }
@@ -272,7 +273,7 @@ dialog.dialog::backdrop { background: rgba(11, 27, 63, 0.45); }
 /* Report timeline */
 .trail { margin-top: 16px; list-style: none; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .trail li { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; }
-.trail li + li::before { content: ''; position: absolute; top: 19px; right: 50%; width: 100%; height: 3px; background: var(--border); }
+.trail li + li::before { content: ''; position: absolute; top: 19px; right: 50%; width: 100%; height: 3px; background: var(--border); transform: scaleX(var(--line, 1)); transform-origin: left; }
 .trail .stop { position: relative; z-index: 1; width: 40px; height: 40px; margin-bottom: 6px; border-radius: 14px; display: grid; place-items: center; font-weight: 700; background: var(--brand-soft); color: var(--brand); border: 2px solid var(--surface); }
 .trail li:last-child .stop { border-color: currentColor; }
 .trail b { font-size: 13px; line-height: 1.3; }

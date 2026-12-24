@@ -1,4 +1,5 @@
-const PATHS = {
+// SVG path markup for <Icon name="…">.
+export const PATHS = {
   lock: '<rect x="5.5" y="10.5" width="13" height="9.5" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
   mail: '<rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="m4.5 7 7.5 6 7.5-6"/>',
   eye: '<path d="M2.5 12S6 6.5 12 6.5 21.5 12 21.5 12 18 17.5 12 17.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.7"/>',
@@ -44,15 +45,3 @@ const PATHS = {
   signout:
     '<path d="M14 4.5H7A2.5 2.5 0 0 0 4.5 7v10A2.5 2.5 0 0 0 7 19.5h7"/><path d="M10.5 12H20M16.5 8l4 4-4 4"/>',
 };
-
-// Returns static markup only; never pass user data through it.
-export function icon(name, size = 'sm') {
-  return `<svg class="ico ${size}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${PATHS[name]}</svg>`;
-}
-
-// Fills the `<i data-icon="name">` placeholders of a static HTML view.
-export function renderIcons(root) {
-  root.querySelectorAll('[data-icon]').forEach((node) => {
-    node.outerHTML = icon(node.dataset.icon, node.dataset.size);
-  });
-}

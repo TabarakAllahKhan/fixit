@@ -5,14 +5,16 @@ at the start of every session. Contracts, technical history and lessons are in `
 §14; the long per-feature log of 2026-12-11 to 12-17 is §14.8). Replace stale content rather than appending, and keep
 this file under 200 lines. Do not trust this file blindly: check `git status`.
 
-**Last updated:** 2026-12-23.
+**Last updated:** 2026-12-24.
 
 ## 1. Now
 
-- **Admin dashboard stays signed in across a refresh (2026-12-23): uncommitted, not deployed to Vercel.** The token and
-  admin are in `sessionStorage` (`fixit.admin.session`); a 401 or sign-out clears it. Checked in Chrome against a fake
-  API (refresh, expiry, sign-out) and `vite build`; not checked against the real backend. No refresh token: the admin
-  token still expires after 30 minutes by default (`ADMIN_ACCESS_TOKEN_TTL_SECONDS`).
+- **Admin dashboard converted to React + Vite (2026-12-24): uncommitted, awaiting review, not deployed.** Plain JS
+  (React 19, `@remotion/player`, `lottie-web`); same CSS, API client, auth and hash routes. The three clips now run in
+  Remotion (`admin-dashboard/src/remotion/`, motion from the `mockups/home-blue/` mockups). Verified: old vs new in
+  headless Chrome against a fake API (flows match; only clock, toast-fade and anti-aliasing pixel differences), real
+  local backend for CORS, 400 and 401 only, 42 backend admin tests. **Not run:** a real admin sign-in. JS is now 819 KB
+  (251 KB gzipped, was 63). Remotion needs a paid licence for companies with more than 3 people. Sign-in survives a refresh (`sessionStorage`, committed `1d495d4`); the admin token expires after 30 minutes by default.
 - **Parts from any HTTPS site (2026-12-23): uncommitted, awaiting review; not deployed, no live search run**
   (`CONTEXT.md` §12). The domain allowlist no longer hides listings; it only gates `VERIFIED`. A listing must name the
   whole part or carry the exact part number; a model match alone no longer counts. A broad name takes the one more

@@ -1,5 +1,3 @@
-import { icon } from './icons.js';
-
 // Labels for the backend's enum values.
 export const REASONS = {
   UNSAFE_ADVICE: { label: 'Unsafe advice', icon: 'shield-x' },
@@ -24,16 +22,9 @@ export const VERDICTS = {
   UNRESOLVED: 'Unresolved',
 };
 
-// Every server or user value goes through this before reaching innerHTML.
-export const escapeHtml = (value) =>
-  String(value ?? '').replace(
-    /[&<>"']/g,
-    (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char],
-  );
-
 // The first 8 characters of a UUIDv7 are its timestamp and repeat within about a
 // minute, so the short form also shows the random tail.
-export const shortId = (id) => escapeHtml(`${id.slice(0, 8)}…${id.slice(-4)}`);
+export const shortId = (id) => `${id.slice(0, 8)}…${id.slice(-4)}`;
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -64,12 +55,6 @@ export function timeAgo(iso) {
   const days = Math.round(hours / 24);
   return `${days} day${days > 1 ? 's' : ''} ago`;
 }
-
-export const statusPill = (status, large) =>
-  `<span class="st ${escapeHtml(status)}${large ? ' lg' : ''}"><i></i>${escapeHtml(STATUSES[status]?.label ?? status)}</span>`;
-
-export const reasonChip = (reason, large) =>
-  `<span class="rs ${escapeHtml(reason)}${large ? ' lg' : ''}">${icon(REASONS[reason]?.icon ?? 'note')}${escapeHtml(REASONS[reason]?.label ?? reason)}</span>`;
 
 export function errorText(error) {
   if (error.status === 0) return 'Can’t reach the server. Check your connection and that the Fixit server is running.';

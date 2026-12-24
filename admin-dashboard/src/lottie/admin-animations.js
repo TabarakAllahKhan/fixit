@@ -1,8 +1,5 @@
 // Hand-authored Lottie icons from the approved mockup (admin-lottie.js; `flag`
 // from lottie-anims.js). Each plays once and replays on hover.
-import lottie from 'lottie-web/build/player/lottie_light';
-import { prefersReducedMotion } from './motion.js';
-
 const C = {
   white: [1, 1, 1],
   brand: [0.043, 0.361, 0.941], // #0B5CF0
@@ -125,30 +122,5 @@ ANIMS.flag = () => {
   return comp('flag', 60, [pole, cloth]);
 };
 
-const mounted = new Set();
-
-export const animation = (name, size = 28) =>
-  `<span class="lottie" style="width:${size}px;height:${size}px;display:inline-block;flex:none" data-anim="${name}" aria-hidden="true"></span>`;
-
-// Mounts every `data-anim` node under `root` and frees the ones no longer shown.
-export function mountAnimations(root) {
-  for (const entry of mounted) {
-    if (!entry.node.isConnected) {
-      entry.item.destroy();
-      mounted.delete(entry);
-    }
-  }
-  const still = prefersReducedMotion();
-  root.querySelectorAll('[data-anim]:empty').forEach((node) => {
-    const item = lottie.loadAnimation({
-      container: node,
-      renderer: 'svg',
-      loop: false,
-      autoplay: !still,
-      animationData: ANIMS[node.dataset.anim](),
-    });
-    mounted.add({ node, item });
-    if (still) item.addEventListener('DOMLoaded', () => item.goToAndStop(item.totalFrames - 1, true));
-    else (node.closest('[data-replay]') ?? node).addEventListener('mouseenter', () => item.goToAndPlay(0, true));
-  });
-}
+// The Lottie JSON for one icon. A fresh object each time: lottie-web mutates it.
+export const animationData = (name) => ANIMS[name]();
