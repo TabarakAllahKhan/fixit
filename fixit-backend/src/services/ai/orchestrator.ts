@@ -34,12 +34,21 @@ import {
   withoutPartsAbsence,
   claimsPartsResults,
   claimsPartsSearch,
+  asksToRetrySearch,
   claimsPrice,
   detectPartsRequest,
   mentionsRepairWork,
   namedPartReply,
+  namesAPart,
   partsClauses,
 } from './parts-intent.js';
+import {
+  asksToSearchLocally,
+  claimsNoSiteAccess,
+  countryName,
+  detectRequestedCountry,
+  requestedCountry,
+} from './parts-location.js';
 import {
   assessUserSafetyState,
   buildSafetyResponse,
@@ -130,6 +139,8 @@ type PartsIntent = {
   awaiting?: 'MODEL' | 'COMPONENT';
   clause?: string;
   component?: string;
+  // Search the previous part again; the user named no other.
+  repeat?: boolean;
 };
 
 type ToolCallLike = Pick<ToolCall, 'name'>;
@@ -251,15 +262,44 @@ const PARTS_UNCONFIRMED_FAULT_NOTE =
   'These listings are for reference only: it has not been confirmed that this part is faulty.';
 const PARTS_TECHNICIAN_NOTE =
   'These listings are for reference only. A technician should confirm the fault before anything is bought.';
+const NO_NEW_SEARCH_NOTE =
+  'No new parts search ran for that message, so I cannot say what sites in your country have. The parts search is a web search that can include a country: ask me to search websites in that country.';
+const NO_COUNTRY_SEARCH_NOTE = 'The parts search was a general web search with no country specified.';
 const PARTS_COMPONENT_FOLLOW_UP = 'Which part would you like me to search for?';
 
 function resolvePartsIntent(input: OrchestratorInput): PartsIntent {
   const request = detectPartsRequest(input.userContent);
   if (request.kind === 'CANCEL') return { active: false, current: false };
   const pending = input.context.pendingPartsRequest;
+  const previous = input.context.lastSearchedPart ?? input.context.lastPartsQuery?.component;
   if (request.kind === 'REQUEST') {
-    const component = request.component ?? pending?.component;
-    return { active: true, current: true, clause: request.clause, ...(component ? { component } : {}) };
+    const named = request.component ?? pending?.component;
+    const repeat =
+      !named &&
+      Boolean(previous) &&
+      !namesAPart(request.clause) &&
+      (asksToRetrySearch(request.clause) || detectRequestedCountry(input.userContent) !== undefined);
+    const component = named ?? (repeat ? previous : undefined);
+    return {
+      active: true,
+      current: true,
+      clause: request.clause,
+      ...(component ? { component } : {}),
+      ...(repeat ? { repeat } : {}),
+    };
+  }
+  // "search Pakistani websites" repeats the earlier search for that country.
+  const clauses = partsClauses(input.userContent);
+  if ((previous || pending) && asksToSearchLocally(clauses)) {
+    const clause = clauses.join('; ');
+    const another = namesAPart(clause);
+    const component = another ? undefined : (pending?.component ?? previous);
+    return {
+      active: true,
+      current: true,
+      clause,
+      ...(component ? { component, repeat: true } : {}),
+    };
   }
   // A user who reports the appliance fixed no longer needs the part.
   if (!pending || classifyResolution(input.userContent) === 'EXPLICIT') return { active: false, current: false };
@@ -283,8 +323,17 @@ function withPendingParts(
   input: OrchestratorInput,
   intent: PartsIntent,
   handled: boolean,
+  state: ToolState = {},
 ): DiagnosisContextDto {
   const { pendingPartsRequest: _previous, ...rest } = context;
+  if (intent.active || intent.awaiting || state.partsStatus) {
+    const country = requestedCountry(input);
+    if (country) rest.partsCountry = country;
+    else delete rest.partsCountry;
+  }
+  if (state.partsComponent && (state.partsStatus === 'RAN' || state.partsStatus === 'FAILED')) {
+    rest.lastSearchedPart = truncate(state.partsComponent, 120);
+  }
   if (handled || (!intent.active && !intent.awaiting)) return rest;
   const awaiting = intent.active ? (hasTrustedModel(input.identity) ? 'COMPONENT' : 'MODEL') : intent.awaiting!;
   return {
@@ -361,6 +410,18 @@ function eligibleComponent(
   ].find((item): item is string => Boolean(item?.trim()) && !isRestrictedForPurchase(input, item!));
 }
 
+// What the search for a country actually found.
+function locationNote(input: OrchestratorInput, state: ToolState): string | undefined {
+  const country = countryName(requestedCountry(input));
+  if (!country || state.partsStatus !== 'RAN') return undefined;
+  const candidates = state.parts?.candidates ?? [];
+  if (candidates.length === 0) return `${country} was included in the web search.`;
+  const local = candidates.filter((item) => item.sellerSignal && item.sellerSignal !== 'NONE').length;
+  return local === 0
+    ? `I included ${country} in the web search, but none of these listings shows a sign of a seller there, so they may be international. Seller location and delivery are not confirmed.`
+    : `I included ${country} in the web search. Listings with a sign of a seller there: ${local} of ${candidates.length}, shown first. Seller location and delivery are not confirmed.`;
+}
+
 function partsRequestNotes(
   input: OrchestratorInput,
   state: ToolState,
@@ -371,12 +432,14 @@ function partsRequestNotes(
   if (state.partsStatus === 'FAILED') return [PARTS_FAILED_NOTE];
   if (state.partsStatus !== 'RAN') return [PARTS_NEED_COMPONENT_NOTE];
   const candidates = state.parts?.candidates ?? [];
-  if (candidates.length === 0) return [PARTS_EMPTY_NOTE];
+  const location = locationNote(input, state);
+  if (candidates.length === 0) return [PARTS_EMPTY_NOTE, ...(location ? [location] : [])];
   const notes = candidates.some((candidate) => candidate.compatibility === 'VERIFIED')
     ? [PARTS_VERIFIED_NOTE]
     : [PARTS_UNVERIFIED_NOTE, COMPATIBILITY_NOTE];
   if (outcome === 'TECHNICIAN_REQUIRED') notes.push(PARTS_TECHNICIAN_NOTE);
   else if (outcome !== 'NEEDS_PART') notes.push(PARTS_UNCONFIRMED_FAULT_NOTE);
+  if (location) notes.push(location);
   return notes;
 }
 
@@ -398,7 +461,7 @@ function withRequestedParts(
   intent: PartsIntent,
 ): OrchestratorResult {
   const handled = Boolean(state.partsStatus) && state.partsStatus !== 'NO_MODEL';
-  const nextContext = withPendingParts(hazard.nextContext, input, intent, intent.active && handled);
+  const nextContext = withPendingParts(hazard.nextContext, input, intent, intent.active && handled, state);
   const providerTexts = [state.parts?.note ?? '', ...(state.parts?.candidates ?? []).map((item) => item.reason)];
   if (!intent.active || state.partsStatus === 'RESTRICTED' || detectModelSafetyCategories(providerTexts).length > 0) {
     return { ...hazard, nextContext };
@@ -1108,7 +1171,7 @@ function decideOutcome(
   });
   const trustedParts = trustedPartIdentifiers(input, state.parts);
   const partCheck = unverifiedPartNumber(trustedParts, final.partNumber);
-  const removed = { claim: false, part: false, plug: false };
+  const removed = { claim: false, part: false, plug: false, access: false };
   const searchRan = state.partsStatus === 'RAN';
   const candidates = state.parts?.candidates ?? [];
   const falsePartsClaim = (sentence: string): boolean =>
@@ -1131,7 +1194,9 @@ function decideOutcome(
       const kept = sentences.map((sentence) => withoutPartsAbsence(sentence, state.partsComponent ?? ''));
       current = kept.filter(Boolean).join(' ').trim();
     }
-    const claim = dropSentences(dropSentences(current, falsePartsClaim).text, claimCheck);
+    const access = dropSentences(current, claimsNoSiteAccess);
+    removed.access ||= access.removed;
+    const claim = dropSentences(dropSentences(access.text, falsePartsClaim).text, claimCheck);
     removed.claim ||= claim.removed;
     const part = dropSentences(claim.text, partCheck);
     removed.part ||= part.removed;
@@ -1282,6 +1347,11 @@ function decideOutcome(
   } else if (intent.awaiting === 'MODEL' && outcome === 'NEEDS_MODEL_NUMBER') {
     notes.push(PARTS_NEED_MODEL_NOTE);
   }
+  if (!intent.active) {
+    const location = locationNote(input, state);
+    if (location) notes.push(location);
+    else if (removed.access) notes.push(searchRan ? NO_COUNTRY_SEARCH_NOTE : NO_NEW_SEARCH_NOTE);
+  }
   const baseReply = guardedReply || EMPTY_REPLY_FALLBACK;
   const reply = truncate([baseReply, ...notes].join('\n\n'), 4000);
 
@@ -1306,6 +1376,7 @@ function decideOutcome(
       input,
       intent,
       Boolean(state.partsStatus) && state.partsStatus !== 'NO_MODEL',
+      state,
     ),
     suspectedComponents: mergeUnique(
       input.context.suspectedComponents,
@@ -1443,7 +1514,7 @@ export async function runDiagnosisTurn(input: OrchestratorInput): Promise<Orches
   // and hands each model turn's opaque continuation back to the adapter.
   const provider = getAiProvider();
   const items: ConversationItem[] = [...prompt.items];
-  const state: ToolState = {};
+  const state: ToolState = intent.repeat ? { repeatComponent: intent.component } : {};
   const seenToolCalls = new Set<string>();
   let toolCalls = 0;
 

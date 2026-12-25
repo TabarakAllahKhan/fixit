@@ -81,6 +81,9 @@ export const partCandidateSchema = z.object({
   compatibility: compatibilitySchema,
   reason: z.string().trim().min(1).max(300),
   partNumber: z.string().trim().min(1).max(64).optional(),
+  // Set when the user asked for a country. A hint for ordering, not a
+  // confirmed location.
+  sellerSignal: z.enum(['ADDRESS', 'PAGE_TEXT', 'NONE']).optional(),
 });
 
 export const partsDtoSchema = z.object({
@@ -229,6 +232,10 @@ export const diagnosisContextSchema = z.object({
       awaiting: z.enum(['MODEL', 'COMPONENT']),
     }),
   ),
+  // The country the user asked for parts from, and the part last searched, so
+  // "search Pakistani websites" can run a new search.
+  partsCountry: optionalSection(z.string().regex(/^[A-Z]{2}$/)),
+  lastSearchedPart: optionalSection(z.string().trim().min(1).max(120)),
 });
 
 export const searchErrorCodeArgsSchema = z.object({

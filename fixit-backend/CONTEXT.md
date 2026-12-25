@@ -798,6 +798,39 @@ Mobile clients must reach the API at `http://<LAN-IP>:3000` (`EXPO_PUBLIC_API_UR
   model alone is not enough, so a model catalogue that does not name the part is dropped.
 - Broad names (2026-12-23): `lookupParts` searches the one stored suspected component that ends in the requested name
   ("fan motor" → "evaporator fan motor"); with none or several, the requested name is kept.
+- Seller country (2026-12-24, `parts-location.ts`): a country the user names ("Pakistani websites", "in Pakistan") is
+  added to the query, kept in `context.partsCountry` and lifted by "any country". It never hides a listing. Every
+  result is judged, then likely local sellers (ccTLD or `/pk` path, else country or currency in the text) are ranked
+  first and `PARTS_MAX_RESULTS` applies. `sellerSignal` is a hint: location and delivery are never confirmed, and it
+  is separate from compatibility. "search Pakistani websites" repeats `context.lastSearchedPart` for the trusted
+  model. Model claims of having no access to sites or stores are removed. `parts.search` logs hosts as `kept`,
+  `localSignal`, `excludedByLimit`, `relevanceRejected` and `otherUnitRejected`. English phrases, listed countries only.
+- Country fallback (2026-12-25): when fewer than 3 local part listings survive (one per URL, with a `sellerSignal`,
+  and a title naming the part or a page with the exact part number), one more search runs as brand, appliance type,
+  part, "spare part", country, without the model number. Both searches' pages are judged together against the trusted
+  model, so compatibility rules are unchanged. The appliance type comes only from the user's words
+  (`applianceSearchWords`) and is omitted when unnamed. Each search has its own `PARTS_TIMEOUT_MS`; a failed fallback
+  keeps the first results. `parts.search` logs `localPartListings` and `fallback`: `not_needed`, `succeeded` (the
+  search ran, whatever it found), `failed` or `skipped_rate_limit`.
+- Fallback and Groq's token limit (2026-12-25): a live fallback was rejected with a `tokens` 429 about 154 ms after a
+  9.5 s first search. The fallback is now skipped when the first response's `x-ratelimit-remaining-tokens` is below the
+  fallback's own `max_completion_tokens` (900). No wait, retry or cooldown. **Mitigation only, not checked live:** it
+  is not known whether that header includes `browser_search` tool usage, so the fallback can still be sent and get a
+  429, which keeps the first results. Nor is it known whether a fallback that runs finds Pakistani part listings.
+- Drain wording (2026-12-25): sellers list washing-machine drain hoses as "drain pipe" (seen on Daraz, which Fixit
+  did not show). For a requested drain component the two words count as one only where the page says "washing machine
+  drain pipe/hose" or "drain pipe/hose for ... washing machine", so sink, waste and AC drain pipes stay out. When the
+  country search knows it is a washing machine, the query asks for "drain hose or drain pipe". No extra search.
+  Universal listings stay `POSSIBLE_MATCH` at most. **Not checked live:** Groq may still not find these listings, which
+  no filter change can fix. Listings worded another way ("Drain Pipe - Washing Machine") are still not shown.
+- Daraz first (2026-12-25, user decision; it replaces "no Daraz hardcoding"): for `PK` the `primary` search is
+  `buildMarketplaceQuery` (brand, appliance type, part, "Daraz daraz.pk Pakistan", no model), and the `fallback` search
+  is the ordinary model query for other sellers. It runs whatever the first found, unless the token skip applies, so it
+  costs more tokens and time. `daraz.pk` listings rank first; compatibility rules are unchanged. `browser_search` has no
+  documented domain filter (Groq documents one for Compound models only), so Daraz results are not guaranteed. Other
+  countries are unchanged. **Not checked live.**
+- One `parts.lookup_attempt` line per provider search (`primary`, `fallback`): outcome, elapsed time, and either our
+  error code or the tool count, result count and `remainingTokens`. No query or page text.
 - Phase C live check (2026-12-07, simulated Samsung RF28T5001SR; 2 Groq searches, 2 Gemini requests): the
   connection worked, restricted and disabled paths made no call. Found three defects (`VERIFIED` possible
   from unrelated words; fetched page text dropped on a duplicate URL; a model catalogue announced as the

@@ -78,6 +78,17 @@ export function mentionsRepairWork(userContent: string): boolean {
   return WORK_WORDING.test(userContent);
 }
 
+const ANY_PART_NAME = new RegExp(String.raw`\b${NOUN}\b`, 'i');
+const SEARCH_RETRY = /\b(?:search again|(?:retry|try) (?:the )?(?:parts? )?search)\b/i;
+
+export function namesAPart(text: string): boolean {
+  return ANY_PART_NAME.test(text);
+}
+
+export function asksToRetrySearch(text: string): boolean {
+  return SEARCH_RETRY.test(text);
+}
+
 // Commas and "but" separate "find parts" from unrelated remarks such as
 // "the compressor runs fine", which must not be read as the requested part.
 export function partsClauses(text: string): string[] {

@@ -72,7 +72,8 @@ describe.each(callers)('Groq %s failure logs', (_name, timeoutOf, call) => {
     await call().catch(() => undefined);
     expect(JSON.stringify(createMock.mock.calls[0]?.[0])).toContain(MODEL);
     expect(lines.join('\n')).not.toMatch(PRIVATE);
-    expect(lines).toHaveLength(1);
+    // Parts also writes its own attempt line. The check above covers it too.
+    expect(lines.filter((line) => !line.includes('"parts.lookup_attempt"'))).toHaveLength(1);
     return JSON.parse(lines[0] as string) as Record<string, unknown>;
   }
 

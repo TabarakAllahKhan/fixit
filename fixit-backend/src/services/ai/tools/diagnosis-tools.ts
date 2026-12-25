@@ -1,5 +1,6 @@
 // The canonical diagnosis tools: each is defined once, for every AI provider.
 // Nothing here knows a provider's format or SDK.
+import { applianceSearchWords } from '../../appliance-kind.js';
 import {
   findReplacementPartsArgsSchema,
   getRepairStepsArgsSchema,
@@ -17,7 +18,8 @@ import {
 import { hasTrustedModel } from '../appliance-identity.js';
 import type { OrchestratorInput } from '../orchestrator.js';
 import { PARTS_DISABLED_NOTE } from '../parts-intent.js';
-import { allConversationText, isRestrictedForPurchase } from '../turn-context.js';
+import { requestedCountry } from '../parts-location.js';
+import { allConversationText, isRestrictedForPurchase, userTexts } from '../turn-context.js';
 import { defineTool, type ToolDefinition, type ToolState } from './types.js';
 
 type ErrorCodeResolution =
@@ -82,7 +84,9 @@ export async function lookupParts(
   state: ToolState,
 ): Promise<PartsDto> {
   const trustedIdentity = input.identity;
-  const component = moreSpecificComponent(request.component, input);
+  const requested = state.repeatComponent ?? request.component;
+  const partNumber = state.repeatComponent ? undefined : request.partNumber?.trim();
+  const component = moreSpecificComponent(requested, input);
   state.partsComponent = component;
   const done = (status: NonNullable<ToolState['partsStatus']>, parts: PartsDto): PartsDto => {
     state.partsStatus = status;
@@ -93,7 +97,7 @@ export async function lookupParts(
   // the history window) is never looked up for user purchase. No provider
   // call is made; decideOutcome() turns the turn into a professional-repair
   // response.
-  if (isRestrictedForPurchase(input, request.component)) {
+  if (isRestrictedForPurchase(input, requested)) {
     return done('RESTRICTED', {
       note: 'This component is not safe for a user to replace. A qualified technician must diagnose and replace it.',
       candidates: [],
@@ -113,12 +117,19 @@ export async function lookupParts(
   // Parts discovery is optional. A provider failure must degrade to zero
   // candidates instead of failing an otherwise valid diagnosis turn.
   try {
+    const country = requestedCountry(input);
+    // Only the wording of a country search uses the appliance type.
+    const applianceType =
+      country &&
+      applianceSearchWords([input.sessionSymptom, ...(input.restrictionUserHistory ?? []), ...userTexts(input)]);
     const parts = await input.partsSearch({
       brand: trustedIdentity.brand,
       modelNumber: trustedIdentity.modelNumber,
       modelSource: trustedIdentity.modelSource,
       component,
-      ...(request.partNumber?.trim() ? { partNumber: request.partNumber.trim() } : {}),
+      ...(country ? { country } : {}),
+      ...(applianceType ? { applianceType } : {}),
+      ...(partNumber ? { partNumber } : {}),
     });
     return done(parts.note === PARTS_DISABLED_NOTE ? 'DISABLED' : 'RAN', parts);
   } catch {

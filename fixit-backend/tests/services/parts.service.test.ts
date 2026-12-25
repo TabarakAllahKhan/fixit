@@ -222,7 +222,12 @@ describe('searchReplacementParts', () => {
       }),
       undefined,
       // Parts lookup uses its own bounded, configurable timeout.
-      { timeoutMs: env.PARTS_TIMEOUT_MS, maxRetries: 0, omitProviderText: true },
+      {
+        timeoutMs: env.PARTS_TIMEOUT_MS,
+        maxRetries: 0,
+        omitProviderText: true,
+        onRemainingTokens: expect.any(Function),
+      },
     );
     // The search is not restricted to any list of sites.
     expect(createChatCompletionMock.mock.calls[0]?.[0]).not.toHaveProperty('search_settings');
@@ -813,6 +818,12 @@ describe('searchReplacementParts diagnostics', () => {
       capped: false,
       urlRejectedUrls: [...urls, 'https://h59.example/y', 'https://h59.example/z'],
       relevanceRejectedHosts: [],
+      countryRequested: false,
+      fallback: 'not_needed',
+      keptHosts: [],
+      localSignalHosts: [],
+      excludedByLimitHosts: [],
+      otherUnitRejectedHosts: [],
     });
 
     const rejected = loggedLines(info)[0]?.urlRejected as { count: number; hosts: unknown[] };
@@ -833,6 +844,7 @@ describe('searchReplacementParts diagnostics', () => {
       timeoutMs: env.PARTS_TIMEOUT_MS,
       maxRetries: 0,
       omitProviderText: true,
+      onRemainingTokens: expect.any(Function),
     });
     info.mockRestore();
   });

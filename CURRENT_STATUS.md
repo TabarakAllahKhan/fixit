@@ -5,30 +5,31 @@ at the start of every session. Contracts, technical history and lessons are in `
 §14; the long per-feature log of 2026-12-11 to 12-17 is §14.8). Replace stale content rather than appending, and keep
 this file under 200 lines. Do not trust this file blindly: check `git status`.
 
-**Last updated:** 2026-12-24.
+**Last updated:** 2026-12-25.
 
 ## 1. Now
 
-- **Expo SDK 58 updates (2026-12-24): uncommitted; APK rebuild pending (user runs it).** `expo install --fix`: `expo`
-  58.1.5, `react-native` 0.88.2, worklets 0.13.3, `expo-router` 58.1.2, `@expo/ui` 58.2.1 and patches. Passed: `tsc`,
-  lint, Vitest 317/317, Expo Doctor 20/20, Android JS export. **Not run:** native build, device check. Root
-  `npm audit`: 10 (1 critical, 3 high), the same before and after the update.
-- **Admin dashboard converted to React + Vite (2026-12-24): uncommitted, awaiting review, not deployed.** Plain JS
+- **Parts seller country and fallback search: uncommitted, ready for user review; not deployed** (`CONTEXT.md` §12).
+  The requested country goes into the Groq query, likely local sellers rank first and follow-ups search again. Under 3
+  local part listings, one search runs without the model; it is skipped under 900 tokens left, and a failed or skipped
+  one keeps the first results (`parts.search.fallback`). "Drain pipe" now matches washer drain hoses. Pakistan searches
+  Daraz first, then other sellers (user decision 2026-12-25).
+  **Not checked live:** the token skip, any successful fallback, and whether Groq finds Daraz listings. A live run found
+  no Pakistani part listing and its fallback got a 429.
+- **Expo SDK 58 updates: committed (`5a4ccc2`); APK rebuild pending (user runs it).** `expo` 58.1.5, `react-native`
+  0.88.2. Passed 2026-12-24: `tsc`, lint, Vitest 317/317, Expo Doctor 20/20, Android JS export. **Not run:** native
+  build, device check. Root `npm audit`: 10 (1 critical, 3 high), the same before and after the update.
+- **Admin dashboard converted to React + Vite: committed (`6e8452e`); deployment of this version not recorded.** Plain JS
   (React 19, `@remotion/player`, `lottie-web`); same CSS, API client, auth and hash routes. The three clips now run in
   Remotion (`admin-dashboard/src/remotion/`, motion from the `mockups/home-blue/` mockups). Verified: old vs new in
   headless Chrome against a fake API (flows match; only clock, toast-fade and anti-aliasing pixel differences), real
   local backend for CORS, 400 and 401 only, 42 backend admin tests. **Not run:** a real admin sign-in. JS is now 819 KB
   (251 KB gzipped, was 63). Remotion needs a paid licence for companies with more than 3 people. Sign-in survives a refresh (`sessionStorage`, committed `1d495d4`); the admin token expires after 30 minutes by default.
-- **Parts from any HTTPS site (2026-12-23): uncommitted, awaiting review; not deployed, no live search run**
-  (`CONTEXT.md` §12). The domain allowlist no longer hides listings; it only gates `VERIFIED`. A listing must name the
-  whole part or carry the exact part number; a model match alone no longer counts. A broad name takes the one more
-  specific suspected component, and the unused "unverified related pages" orchestrator handling is removed.
-- **Parts listings under safety responses: committed (`201f593`); not device-tested** (`CONTEXT.md` §12).
-- **Empty parts-search wording: committed (`d1b2ee9`).**
-- **Safety block diagnostics: committed (`22b7feb`) and deployed 2026-12-23.** The Gree parts test that day logged no
-  `ai.safety_block`. All 33 search results were rejected by the domain allowlist. The 2026-12-22 Dawlance block is still unexplained.
-- **Parts search timeout, diagnostics and Groq log privacy: committed (`5d54857`) and deployed 2026-12-22.**
-  The deferred `PARTS_LISTING_DOMAINS` idea is no longer needed.
+- **Parts from any HTTPS site: committed (`2b4c3a1`) and pushed.** The domain allowlist only gates `VERIFIED`; keep it
+  out of search and listing visibility (user, 2026-12-24).
+- **Earlier parts work, committed:** listings under safety responses (`201f593`, not device-tested, `CONTEXT.md` §12),
+  empty-search wording (`d1b2ee9`), and safety-block, timeout and Groq log privacy diagnostics (`22b7feb`, `5d54857`,
+  deployed). The 2026-12-22 Dawlance safety block is still unexplained.
 - **Admin backend and reports dashboard: deployed (dashboard on Vercel, backend on Render) and working, including on the
   user's phone (user-reported 2026-12-21).** Backend: `/admin/auth/{login,logout,me}`, `/admin/reports` (list, detail,
   `PATCH …/status`), `npm run admin:create`; contracts in `CONTEXT.md` §9a. The first admin is on **development only**
@@ -60,9 +61,9 @@ this file under 200 lines. Do not trust this file blindly: check `git status`.
 
 ## 2. Git state
 
-- Branch `feat/backend-setup`; `HEAD` is `201f593` (checked 2026-12-23; remote not re-checked). Push only when the
-  user asks (Render auto-deploys it). Uncommitted: parts from any HTTPS site (backend source, tests, `CONTEXT.md`,
-  `README.md`, `.env.example`), `PROJECT_PLAN.md` and this file.
+- Branch `feat/backend-setup`; `HEAD` and the remote are `5a4ccc2` (checked 2026-12-24; Render built it). Push only
+  when the user asks (Render auto-deploys it). Uncommitted: parts seller country and fallback (backend source, tests,
+  `CONTEXT.md`) and this file.
 - `core.autocrlf=true` with no `.gitattributes`: see `CONTEXT.md` §14.6 before relying on a fresh checkout.
 - `fixit-backend/flow-docs/` is local only (git-ignored); after backend changes run
   `node flow-docs/shared/build-source.cjs` from `fixit-backend/`. Obsidian vault `D:\fixit-vault` mirrors this file in
@@ -90,11 +91,7 @@ tested. Resend limit is 3 code requests per email per hour (kept by the user); t
 
 | Check (latest run) | Result |
 | --- | --- |
-| Parts from any site (2026-12-23): backend `typecheck`, `typecheck:test`, `npx vitest run --testTimeout=30000`; root `tsc`, `vitest run src`; ESLint on changed `.ts` | clean; clean; 75 files, 3,114/3,114; clean; 317/317; 0 errors (6 `import/first` warnings) |
-| Parts under safety (2026-12-23): backend `typecheck`, `typecheck:test`, Vitest; root `tsc`, `vitest run src`; ESLint on changed `.ts` | clean; clean; 3,103/3,103; clean; 317/317; 0 errors (2 warnings) |
-| Parts wording (2026-12-23): backend `typecheck`, `typecheck:test`, ESLint on changed `.ts` files, `npx vitest run --testTimeout=30000` | clean; clean; 0 errors (4 warnings); 75 files, 3,096/3,096 |
-| Safety block log (2026-12-23): backend `typecheck`, `typecheck:test`, ESLint on changed `.ts` files, `npx vitest run --testTimeout=30000` | clean; clean; 0 errors (5 warnings); 75 files, 3,040/3,040 |
-| Parts and log privacy (2026-12-22): backend `typecheck`, `typecheck:test`, root ESLint on changed `.ts` files, Vitest | clean; clean; 0 errors (warnings only); 75 files, 3,028/3,028 with `--testTimeout=30000` |
+| Parts country and fallback (2026-12-25, DB-free): backend `typecheck`, `typecheck:test`, `npx vitest run --testTimeout=30000`; ESLint on changed `.ts` | clean; clean; 78 files, 3,193/3,193; 0 errors (11 warnings) |
 | Admin API (2026-12-21, agent-run, DB-free): backend `tsc --noEmit` (+ test tsconfig), full `npm test`, ESLint on admin files | clean; 67 files, 2,855/2,855; 0 errors |
 | Chat rebuild (2026-12-18): frontend `tsc`, lint, Vitest | clean; clean; 316 pass |
 | Sticker auto-capture on the user's Android phone (user-reported 2026-12-17) | working fine |
@@ -170,9 +167,8 @@ Restart the backend first. The auth screens, the parts search scenario, the inta
 
 ## 10. Next action
 
-1. **Parts from any site:** user review, then commit on request (a push deploys). Then one live Gree search to check
-   result quality: the stricter name match may hide listings that use other names for the part. Also watch Gemini
-   503 recovery.
+1. **Parts seller country and fallback:** user review, then commit on request (a push deploys). Then, with approval,
+   one live "Pakistani websites" follow-up; read `remainingTokens`, `fallback` and `kept` in the parts log lines.
 2. **QA test on the preview APK** on QA's own phone against Render. Check that the APK was built with
    `EXPO_PUBLIC_API_URL` = the Render HTTPS URL; read the `[ocr-sticker:provider]` lines in the Render log. Render OCR
    baselines are in the vault, `OCR/Render Baselines/` (two `ocrtest` accounts there still need cleanup).

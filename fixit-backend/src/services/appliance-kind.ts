@@ -1,8 +1,10 @@
 /*
 Display-only guess of what kind of machine an appliance is, read from its chats.
 
-It only chooses the picture in the app. It is computed on request, never stored,
-and must never feed appliance identity, diagnosis, safety or parts decisions.
+It chooses the picture in the app and, from the user's own words only, adds the
+machine's name to the country parts search wording. It is computed on request, never
+stored, and must never feed appliance identity, diagnosis, safety, compatibility
+or listing decisions.
 */
 
 export type ApplianceKind =
@@ -34,6 +36,24 @@ const NAMES: ReadonlyArray<[ApplianceKind, RegExp]> = [
   ['kettle', /\bkettle\b/i],
   ['tv', /\btv\b|\btelevision\b/i],
 ];
+
+const SEARCH_WORDS: Record<ApplianceKind, string> = {
+  washer: 'washing machine',
+  dishwasher: 'dishwasher',
+  dryer: 'dryer',
+  fridge: 'refrigerator',
+  ac: 'air conditioner',
+  microwave: 'microwave',
+  oven: 'oven',
+  kettle: 'kettle',
+  tv: 'TV',
+};
+
+/** What to call the machine in a web search, if the user's texts name one. */
+export function applianceSearchWords(userTexts: ReadonlyArray<string | null | undefined>): string | undefined {
+  const kind = firstAcross(userTexts.map((text) => text ?? null));
+  return kind ? SEARCH_WORDS[kind] : undefined;
+}
 
 /** The machine named first in one piece of text. */
 function firstNamed(text: string): ApplianceKind | null {

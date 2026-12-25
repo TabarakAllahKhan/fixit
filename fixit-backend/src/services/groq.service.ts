@@ -108,17 +108,28 @@ function toHttpError(error: unknown): HttpError {
   return new HttpError(502, 'AI_INVALID_RESPONSE', 'AI provider returned an invalid response');
 }
 
-async function request(params: CompletionParams, timeoutMs: number): Promise<Completion> {
+async function request(
+  params: CompletionParams,
+  timeoutMs: number,
+  onRemainingTokens?: CompletionOptions['onRemainingTokens'],
+): Promise<Completion> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const completion = await getClient().chat.completions.create(params, {
+    const call = getClient().chat.completions.create(params, {
       signal: controller.signal,
       maxRetries: 0,
       // The SDK has its own timer (60 s by default). Keeping it behind ours
       // means every timeout is reported as ours, up to the 120 s clamp.
       timeout: timeoutMs + SDK_TIMEOUT_MARGIN_MS,
     });
+    const completion = await call;
+    if (onRemainingTokens) {
+      // Optional call: a stubbed client returns a plain promise.
+      const header = (await call.asResponse?.())?.headers.get('x-ratelimit-remaining-tokens');
+      const remaining = header ? Number(header) : Number.NaN;
+      if (Number.isFinite(remaining)) onRemainingTokens(remaining);
+    }
     if ('choices' in completion) return completion;
     throw new Error('Streaming completions are not supported');
   } catch (error) {
@@ -153,6 +164,9 @@ export type CompletionOptions = {
   // The provider-failure log leaves out every field the provider wrote as free
   // text, because input may be quoted back. Only an explicit false includes it.
   omitProviderText?: boolean;
+  // Given the tokens left in the per-minute limit, when a successful response
+  // says so.
+  onRemainingTokens?: (remaining: number) => void;
 };
 
 function boundedInt(value: number | undefined, fallback: number, max: number): number {
@@ -171,7 +185,7 @@ export async function createChatCompletion(
   while (true) {
     const startedAt = performance.now();
     try {
-      return await request(params, timeoutMs);
+      return await request(params, timeoutMs, options?.onRemainingTokens);
     } catch (error) {
       if (attempt < maxRetries && isRetryable(error)) {
         attempt += 1;

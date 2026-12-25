@@ -294,6 +294,8 @@ export function logAiSafetyBlock({ field, category }: SafetyBlockDetails): void 
 
 const MAX_LOGGED_HOSTS = 50;
 
+export type PartsFallback = 'not_needed' | 'succeeded' | 'failed' | 'skipped_rate_limit';
+
 export type PartsSearchDiagnostics = RequestTiming & {
   // Browser tool calls Groq reported (search and page opening). Zero means no
   // search ran.
@@ -306,8 +308,21 @@ export type PartsSearchDiagnostics = RequestTiming & {
   urlSurvivors: number;
   // Pages that named the component or carried the exact part number.
   relevanceSurvivors: number;
-  // True when PARTS_MAX_RESULTS stopped the loop before every page was judged.
+  // True when PARTS_MAX_RESULTS left a matching page out.
   capped: boolean;
+  countryRequested: boolean;
+  // What became of the second search, without the model number. When it ran,
+  // the time and counts cover both searches.
+  fallback: PartsFallback;
+  // Present only when a country was asked for: local listings titled for the part,
+  // after the last search. Fewer than 3 after the first search runs the fallback.
+  localPartListings?: number;
+  // Why each page was or was not shown, by host.
+  keptHosts: readonly string[];
+  // Matching pages with a hint of a seller in the requested country.
+  localSignalHosts: readonly string[];
+  excludedByLimitHosts: readonly string[];
+  otherUnitRejectedHosts: readonly string[];
   // Raw result URLs, host part only. Anything that is not a valid hostname is
   // counted, never printed.
   urlRejectedUrls: readonly string[];
@@ -344,10 +359,44 @@ function hostSummary(hosts: readonly (string | undefined)[]): {
   };
 }
 
-// One line per parts lookup. It carries counts and bare hostnames only: never
-// the query, brand, model, component, part number, URL path or query string,
-// page text, titles or any conversation content.
+export type PartsLookupAttempt = {
+  attempt: 'primary' | 'fallback';
+  elapsedMs: number;
+} & (
+  | {
+      outcome: 'ok';
+      toolCount: number;
+      // Provider results that parsed, before any filtering.
+      resultCount: number;
+      // Tokens left in Groq's per-minute limit, when the response says so.
+      remainingTokens?: number;
+    }
+  // A fixed error code of ours, never the provider's wording.
+  | { outcome: 'failed'; errorCategory: string }
+);
+
+// One line per provider search, so a failed search is told apart from an empty
+// one.
+export function logPartsLookupAttempt(details: PartsLookupAttempt): void {
+  emit('info', 'parts.lookup_attempt', {
+    attempt: details.attempt,
+    outcome: details.outcome,
+    elapsedMs: details.elapsedMs,
+    ...(details.outcome === 'failed'
+      ? { errorCategory: safeToken(details.errorCategory, 'UNKNOWN') }
+      : {
+          toolCount: details.toolCount,
+          resultCount: details.resultCount,
+          ...(details.remainingTokens !== undefined ? { remainingTokens: details.remainingTokens } : {}),
+        }),
+  });
+}
+
+// One line per parts lookup. It carries counts and bare hostnames, never the
+// brand, model, part number, URL path or query string, page text or any
+// conversation content.
 export function logPartsSearch(details: PartsSearchDiagnostics): void {
+  const hosts = (names: readonly string[]) => hostSummary(names.map((name) => normalizeHostname(name) ?? undefined));
   emit('info', 'parts.search', {
     elapsedMs: details.elapsedMs,
     timeoutMs: details.timeoutMs,
@@ -359,6 +408,13 @@ export function logPartsSearch(details: PartsSearchDiagnostics): void {
     relevanceSurvivors: details.relevanceSurvivors,
     capped: details.capped,
     urlRejected: hostSummary(details.urlRejectedUrls.map(hostOf)),
-    relevanceRejected: hostSummary(details.relevanceRejectedHosts.map((host) => normalizeHostname(host) ?? undefined)),
+    countryRequested: details.countryRequested,
+    fallback: details.fallback,
+    ...(details.localPartListings !== undefined ? { localPartListings: details.localPartListings } : {}),
+    kept: hosts(details.keptHosts),
+    localSignal: hosts(details.localSignalHosts),
+    excludedByLimit: hosts(details.excludedByLimitHosts),
+    relevanceRejected: hosts(details.relevanceRejectedHosts),
+    otherUnitRejected: hosts(details.otherUnitRejectedHosts),
   });
 }

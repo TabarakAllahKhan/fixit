@@ -8,6 +8,8 @@ export type ToolState = {
   final?: SubmitDiagnosisOutcome;
   parts?: PartsDto;
   partsComponent?: string;
+  // The part a follow-up search must repeat, whatever the model names.
+  repeatComponent?: string;
   // What happened to the lookup. Only RAN means a search actually completed.
   partsStatus?: 'RAN' | 'DISABLED' | 'FAILED' | 'RESTRICTED' | 'NO_MODEL';
   repairSequence?: ApprovedRepairSequence;
